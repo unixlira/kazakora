@@ -351,7 +351,10 @@ class CatalogController extends Controller
         if ($redirecionamento = $product->redirecionamentoNaKazaKora()) {
             return redirect(Product::enderecoDoRedirecionamento($redirecionamento, $request->getQueryString()), 301);
         }
-        abort_unless($product->naKazaKora(), 404);
+        // Prévia (departamento Pet, 28/11/2026): produto inativo abre só para a equipe
+        // logada, com faixa de prévia e noindex, para revisar a página antes de ligar.
+        $previa = ! $product->naKazaKora() && (bool) $request->user()?->isStaff();
+        abort_unless($product->naKazaKora() || $previa, 404);
 
         $product->load([
             'category:id,name,slug',
@@ -421,7 +424,8 @@ class CatalogController extends Controller
         $variations = Product::query()
             ->whereIn('id', $product->variantGroupIds())
             ->where('id', '!=', $product->id)
-            ->naKazaKora()
+            // Na prévia entram também as opções ainda desligadas (só a equipe vê).
+            ->when($previa, fn ($query) => $query->where('so_ferrakora', false), fn ($query) => $query->naKazaKora())
             ->with([
                 'images' => fn ($query) => $query->where(fn ($q) => $q->where('is_primary', true)->orWhere('is_variant', true))->reorder()->orderByDesc('is_variant')->limit(1),
                 'quantityDiscounts',
@@ -525,6 +529,7 @@ class CatalogController extends Controller
             // precos_cupom: Black Friday automática (2026-11-24), preço com o cupom por quantidade (kits).
             'product' => $product->makeHidden('cost_price')->append(['preco_pix', 'precos_cupom']),
             'variations' => $variations,
+            'previa' => $previa,
             // "Compre 1, o 2º sai por R$ X com o cupom do dia" (LeveDois, 27/11/2026):
             // {code, precos: {id da opção: X}} ou null. Falha aqui nunca derruba a página.
             'leveDois' => rescue(fn () => \App\Modules\Checkout\Support\LeveDois::paraPagina($product, $variations), null),

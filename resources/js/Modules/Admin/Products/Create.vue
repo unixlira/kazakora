@@ -32,6 +32,8 @@ const form = useForm({
     description: props.parent?.description ?? '',
     price: '',
     cost_price: '',
+    fornecedor: '',
+    fornecedor_link: '',
     discount_percentage: null,
     discount_amount: null,
     checkout_discount_percentage: props.parent?.checkout_discount_percentage ?? null,

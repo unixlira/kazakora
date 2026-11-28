@@ -192,7 +192,7 @@ class ProductController extends Controller
         }
 
         return Inertia::render('Admin/Products/Edit', [
-            'product' => $product,
+            'product' => $product->makeVisible(['fornecedor', 'fornecedor_link']),
             'adContent' => $product->adContent()->first(['id', 'fonte', 'gerado_em', 'destaques', 'blocos']),
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             'fiscalData' => $product->fiscalData,
@@ -401,6 +401,9 @@ class ProductController extends Controller
             'rotulo_modelo' => ['nullable', 'string', 'max:100'],
             'price' => ['required', 'numeric', 'min:0'],
             'cost_price' => ['nullable', 'numeric', 'min:0'],
+            // Onde o produto é comprado (28/11/2026): dado interno, fora da página pública.
+            'fornecedor' => ['nullable', 'string', 'max:255'],
+            'fornecedor_link' => ['nullable', 'string', 'max:1000'],
             // "Desconto Site (%)" e "Desconto Checkout (%)" (Pix), pedido 2026-10-18.
             'discount_percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
             // "Desconto Site" em valor fixo (R$), no lugar do % (pedido 2026-10-18).
@@ -430,7 +433,7 @@ class ProductController extends Controller
             $lista = collect(explode(',', (string) $dados['tags']))->map(fn ($t) => trim($t))->filter()->unique()->values()->all();
             $dados['tags'] = $lista ?: null;
         }
-        foreach (['nome_interno', 'seo_title', 'seo_description', 'cta_compra'] as $campo) {
+        foreach (['nome_interno', 'seo_title', 'seo_description', 'cta_compra', 'fornecedor', 'fornecedor_link'] as $campo) {
             if (array_key_exists($campo, $dados)) {
                 $dados[$campo] = filled($dados[$campo]) ? trim($dados[$campo]) : null;
             }

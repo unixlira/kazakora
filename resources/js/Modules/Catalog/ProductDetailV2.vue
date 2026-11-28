@@ -38,6 +38,8 @@ import { ligarEntradas, tabelaDeParcelas, vigiarBotaoCompra } from './brinquedo/
 const props = defineProps({
     product: { type: Object, required: true },
     variations: { type: Array, default: () => [] },
+    // Prévia do produto inativo (só a equipe logada vê, 28/11/2026).
+    previa: { type: Boolean, default: false },
     galeria: { type: Array, default: null },
     // Modelos ligados (2026-10-21): anúncios separados do mesmo grupo.
     modelos: { type: Array, default: () => [] },
@@ -1001,10 +1003,15 @@ const escolherKit = (kit, rolar = false) => {
 </script>
 
 <template>
-    <Head :title="product.seo_title || product.name" />
+    <Head :title="product.seo_title || product.name">
+        <meta v-if="previa" head-key="robots" name="robots" content="noindex, nofollow">
+    </Head>
 
     <AppLayout :sem-faixa-topo="brinquedo" :logo-topo="brinquedo ? LOGO_KORAKIDS : null" :listra-topo="brinquedo">
         <div class="pd2" :class="{ 'pg-brinquedo': brinquedo }">
+            <div v-if="previa" class="bg-gray-900 px-4 py-2 text-center text-sm font-semibold text-white" role="status">
+                Prévia: produto desligado. Só a equipe logada vê esta página.
+            </div>
             <!-- Faixa amarela do topo -->
             <div class="faixa">
                 <span><i class="fas fa-truck-fast"></i> FRETE GRÁTIS</span>

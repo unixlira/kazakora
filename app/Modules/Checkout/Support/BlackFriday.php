@@ -136,7 +136,7 @@ class BlackFriday
      * produto (Oferta do Dia/Relâmpago, cupom de outros produtos, preço zero:
      * brinde e infoproduto grátis não recebem desconto).
      *
-     * @return array{code: string, rotulo: string, ate: ?string, quantidade: int, de: float, cupom: float, plataforma: float, por: float, pix: ?float}|null
+     * @return array{code: string, rotulo: string, ate: ?string, fim: ?string, quantidade: int, de: float, cupom: float, plataforma: float, por: float, pix: ?float}|null
      */
     public static function precos(Product $produto, int $quantidade = 1, bool $comCaixaUnica = true, bool $outroSite = false): ?array
     {
@@ -174,6 +174,8 @@ class BlackFriday
             'code' => $cupom->code,
             'rotulo' => self::rotulo($cupom),
             'ate' => self::ateTexto(),
+            // Fim exato (ISO, Brasília) para o cronômetro real da página de brinquedo (29/11/2026).
+            'fim' => self::ate()?->copy()->setTimezone('America/Sao_Paulo')->toIso8601String(),
             'quantidade' => $quantidade,
             'principal' => $principalVenda ? 'venda' : 'cupom',
             'antes' => $antes,

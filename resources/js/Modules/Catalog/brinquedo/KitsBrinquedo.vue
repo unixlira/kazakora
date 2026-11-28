@@ -7,7 +7,7 @@ import { computed } from 'vue';
 import { formatPrice } from '@/Shared/productCard';
 import Icone from './Icone.vue';
 import { ICONES } from './icones';
-import { acrescimoDoKit, argumentoDoKit, composicaoDoKit, economia, unidadesDoKit, fotoDoKit, itensDoKit, nomeCurtoDoKit, ordenarKits, porUnidade, precoDeDoKit, precoDoKit, selosDosKits, srcsetDoKit } from './kits';
+import { acrescimoDoKit, argumentoDoKit, composicaoDoKit, economia, unidadesDoKit, fotoDoKit, itensDoKit, nomeCurtoDoKit, ordenarKits, porPeca, porUnidade, precoDeDoKit, precoDoKit, rotuloPeca, selosDosKits, srcsetDoKit } from './kits';
 
 const props = defineProps({
     opcoes: { type: Array, required: true },
@@ -48,6 +48,7 @@ const partesDoKit = (kit) => (kit.kit_partes?.length
             <span class="kb-pilulas">
                 <span v-if="kit.kit_acrescenta && acrescimoDoKit(kit, opcoes)" class="kb-pilula azul">só + {{ formatPrice(acrescimoDoKit(kit, opcoes)) }}</span>
                 <span v-else-if="unidadesDoKit(kit) > 1" class="kb-pilula azul">{{ formatPrice(porUnidade(kit)) }} por brinquedo</span>
+                <span v-if="porPeca(kit)" class="kb-pilula verde" data-por-peca>{{ formatPrice(porPeca(kit)) }} por {{ rotuloPeca(kit) }}</span>
                 <span v-if="economia(kit)" class="kb-pilula verde">Economize {{ formatPrice(economia(kit)) }}</span>
             </span>
         </button>
@@ -72,6 +73,7 @@ const partesDoKit = (kit) => (kit.kit_partes?.length
             <div class="kb-kc-chips">
                 <span v-if="kit.kit_acrescenta && acrescimoDoKit(kit, opcoes)" class="kb-pilula azul">só + {{ formatPrice(acrescimoDoKit(kit, opcoes)) }}</span>
                 <span v-else-if="unidadesDoKit(kit) > 1" class="kb-pilula azul">{{ formatPrice(porUnidade(kit)) }} por brinquedo</span>
+                <span v-if="porPeca(kit)" class="kb-pilula verde" data-por-peca>{{ formatPrice(porPeca(kit)) }} por {{ rotuloPeca(kit) }}</span>
                 <span v-if="economia(kit)" class="kb-pilula verde">Economize {{ formatPrice(economia(kit)) }}</span>
             </div>
             <button type="button" class="pb-btn kb-kc-btn" :disabled="kit.stock < 1" :data-kzm="`kit-cartao:${kit.id}`" @click="emit('escolher', kit)">

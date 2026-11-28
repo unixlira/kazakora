@@ -90,6 +90,15 @@ class BlackFridayAutomaticaTest extends TestCase
             ->where('blackfriday.rotulo', '5% OFF'));
     }
 
+    public function test_preco_com_cupom_traz_o_fim_exato_para_o_cronometro_da_pagina(): void
+    {
+        $this->travesseiro();
+
+        $this->get('/produtos/travesseiro')->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('product.preco_cupom.ate', '30/11')
+            ->where('product.preco_cupom.fim', '2026-11-30T23:59:59-03:00'));
+    }
+
     public function test_preco_da_pagina_e_o_total_do_checkout_com_o_cupom_automatico(): void
     {
         $produto = $this->travesseiro();

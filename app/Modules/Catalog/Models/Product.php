@@ -48,6 +48,8 @@ class Product extends Model
         'video_duration_seconds',
         'price',
         'cost_price',
+        'fornecedor',
+        'fornecedor_link',
         'discount_percentage',
         'discount_amount',
         'checkout_discount_percentage',
@@ -69,8 +71,11 @@ class Product extends Model
 
     protected $appends = ['video_url', 'final_price', 'has_discount', 'oferta_do_dia', 'oferta_relampago', 'preco_sem_oferta', 'preco_de', 'preco_vitrine', 'preco_cupom', 'layout_card'];
 
-    /** Só serve para calcular o preco_vitrine; não vai no JSON. */
-    protected $hidden = ['variacoesAtivas', 'avaliacoes_de', 'pagina_brinquedo', 'escada_kits', 'cartoes_opcoes'];
+    /**
+     * Só serve para calcular o preco_vitrine; não vai no JSON. Fornecedor e
+     * link (28/11/2026) são internos: o admin mostra com makeVisible().
+     */
+    protected $hidden = ['variacoesAtivas', 'avaliacoes_de', 'pagina_brinquedo', 'escada_kits', 'cartoes_opcoes', 'fornecedor', 'fornecedor_link'];
 
     protected function casts(): array
     {

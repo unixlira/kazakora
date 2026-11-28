@@ -436,6 +436,36 @@ const resumo = computed(() => {
                 <InputError :message="form.errors.cost_price" />
             </div>
 
+            <div v-if="form.fornecedor !== undefined">
+                <label for="fornecedor" class="block text-sm font-medium">Fornecedor</label>
+                <input
+                    id="fornecedor"
+                    v-model="form.fornecedor"
+                    type="text"
+                    maxlength="255"
+                    placeholder="Ex.: Atacado Pet (frete grátis, envia em 2 dias)"
+                    class="mt-1 w-full rounded border border-gray-300 px-3 py-2"
+                >
+                <InputError :message="form.errors.fornecedor" />
+            </div>
+
+            <div v-if="form.fornecedor_link !== undefined">
+                <label for="fornecedor_link" class="block text-sm font-medium">Link do fornecedor</label>
+                <input
+                    id="fornecedor_link"
+                    v-model="form.fornecedor_link"
+                    type="text"
+                    maxlength="1000"
+                    placeholder="https://"
+                    class="mt-1 w-full rounded border border-gray-300 px-3 py-2"
+                >
+                <p class="mt-1 text-xs text-gray-400">
+                    Uso interno: onde comprar este produto. Não aparece na loja.
+                    <a v-if="/^https?:\/\//.test(form.fornecedor_link || '')" :href="form.fornecedor_link" target="_blank" rel="noopener noreferrer" class="text-blue-600 underline">Abrir</a>
+                </p>
+                <InputError :message="form.errors.fornecedor_link" />
+            </div>
+
             <div v-if="isEdit">
                 <label for="stock_adjustment" class="block text-sm font-medium">
                     Estoque atual: {{ form.stock }} — Ajustar (+/-)

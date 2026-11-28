@@ -1193,7 +1193,7 @@ const escolherKit = (kit, rolar = false) => {
                             <!-- Página de brinquedo: as variações viram kits em cartões (selo, de/por, por brinquedo, economia). -->
                             <div v-if="brinquedo && variations.length" ref="variacoesEl" class="pb-escolha">
                                 <span class="subtitulo">Escolha seu kit</span>
-                                <KitsBrinquedo :opcoes="opcoesKits" :escolhida-id="escolhida?.id ?? null" @escolher="escolherKit" />
+                                <KitsBrinquedo :opcoes="opcoesKits" :escolhida-id="escolhida?.id ?? null" :nota="semEmoji(paginaBrinquedo?.kits?.nota ?? '')" @escolher="escolherKit" />
                                 <div class="pb-pagamento">
                                     <span v-if="precoPix !== null && seloPix"><i class="pb-pag-icone pix" aria-hidden="true"><i class="fa-brands fa-pix"></i></i><small>No Pix</small><b>{{ formatPrice(precoPix) }}</b></span>
                                     <span v-else><i class="pb-pag-icone pix" aria-hidden="true"><i class="fa-brands fa-pix"></i></i><small>Aceitamos</small><b>Pix</b></span>
@@ -1201,11 +1201,6 @@ const escolherKit = (kit, rolar = false) => {
                                     <div v-if="parcelasAbertas" id="pb-parcelas" class="pb-parcelas">
                                         <div v-for="linha in tabelaParcelas" :key="linha.parcelas"><span>{{ linha.parcelas }}x de {{ formatPrice(linha.valor) }}</span><span>{{ linha.juros ? `total ${formatPrice(linha.total)}` : 'sem juros' }}</span></div>
                                     </div>
-                                </div>
-                                <!-- Black Friday real (29/11/2026): preço do kit com o cupom que entra sozinho e o tempo até o fim. -->
-                                <div v-if="linhaBfKit" class="pb-bf-linha" data-bf-kit>
-                                    <p><b class="pb-bf-linha-tag">Black Friday</b> Neste kit, <b>{{ formatPrice(linhaBfKit.por) }}</b> com o cupom <b>{{ linhaBfKit.code }}</b>, que já entra sozinho no carrinho.</p>
-                                    <div class="pb-bf-linha-timer" :aria-label="`Termina em ${linhaBfKit.ate}`"><small>Termina em</small><span v-if="contagemBf.dias"><b>{{ contagemBf.dias }}</b>d</span><span><b>{{ contagemBf.horas }}</b>h</span><span><b>{{ contagemBf.min }}</b>min</span><span><b>{{ contagemBf.seg }}</b>s</span></div>
                                 </div>
                             </div>
 
@@ -1324,6 +1319,11 @@ const escolherKit = (kit, rolar = false) => {
                                     <button type="button" aria-label="Aumentar quantidade" @click="setQuantity(quantity + 1)"><Icone nome="plus" :tamanho="16" :traco="3" /></button>
                                 </div>
                                 <button type="button" class="btn comprar-agora" data-kzm="comprar" :aria-disabled="faltaVariacao" :disabled="buyingNow" @click="buyNow">{{ brinquedo ? 'Comprar' : textoBotaoCompra }}</button>
+                            </div>
+                            <!-- Black Friday real (29/11/2026), discreta e abaixo do Comprar (pedido do Lira: nada de cupom no lugar dos kits). -->
+                            <div v-if="linhaBfKit" class="pb-bf-linha" data-bf-kit>
+                                <p><b class="pb-bf-linha-tag">Black Friday</b> Neste kit, <b>{{ formatPrice(linhaBfKit.por) }}</b> com o cupom <b>{{ linhaBfKit.code }}</b>, que já entra sozinho no carrinho.</p>
+                                <div class="pb-bf-linha-timer" :aria-label="`Termina em ${linhaBfKit.ate}`"><small>Termina em</small><span v-if="contagemBf.dias"><b>{{ contagemBf.dias }}</b>d</span><span><b>{{ contagemBf.horas }}</b>h</span><span><b>{{ contagemBf.min }}</b>min</span><span><b>{{ contagemBf.seg }}</b>s</span></div>
                             </div>
                             <!-- Aviso de entrega do conteúdo da página (ex.: "Chega antes do Natal"), com data para sumir. -->
                             <div v-if="brinquedo && avisoEntrega" class="pb-aviso" data-aviso-entrega>

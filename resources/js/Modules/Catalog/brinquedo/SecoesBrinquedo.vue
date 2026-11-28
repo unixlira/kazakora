@@ -422,7 +422,7 @@ const corCubo = (cor) => ({ vermelho: 'laranja' }[cor] ?? cor);
                     <p v-if="kitsTexto" class="pb-lead">{{ kitsTexto }}</p>
                     <p v-else-if="opcoes.length > 1" class="pb-lead">Quanto mais brinquedos no kit, <b>menor o preço de cada um</b>.</p>
                 </div>
-                <KitsBrinquedo :opcoes="opcoes" :escolhida-id="escolhidaId" formato="cartoes" @escolher="(kit) => emit('escolher', kit, true)" />
+                <KitsBrinquedo :opcoes="opcoes" :escolhida-id="escolhidaId" formato="cartoes" :nota="semEmoji(pg.kits?.nota ?? '')" @escolher="(kit) => emit('escolher', kit, true)" />
             </div>
         </section>
 

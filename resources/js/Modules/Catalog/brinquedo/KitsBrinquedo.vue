@@ -7,10 +7,12 @@ import { computed } from 'vue';
 import { formatPrice } from '@/Shared/productCard';
 import Icone from './Icone.vue';
 import { ICONES } from './icones';
-import { acrescimoDoKit, argumentoDoKit, composicaoDoKit, economia, unidadesDoKit, fotoDoKit, itensDoKit, nomeCurtoDoKit, ordenarKits, porPeca, porUnidade, precoDeDoKit, precoDoKit, rotuloPeca, selosDosKits, srcsetDoKit } from './kits';
+import { acrescimoDoKit, argumentoDoKit, composicaoDoKit, economia, unidadesDoKit, fotoDoKit, itensDoKit, nomeCurtoDoKit, economiaVsBase, ordenarKits, porPeca, porUnidade, precoDeDoKit, precoDoKit, rotuloPeca, selosDosKits, srcsetDoKit } from './kits';
 
 const props = defineProps({
     opcoes: { type: Array, required: true },
+    // Nota curta abaixo dos cartões (ex.: de onde vem a economia), do conteúdo da página (kits.nota).
+    nota: { type: String, default: '' },
     escolhidaId: { type: Number, default: null },
     formato: { type: String, default: 'lista' },
 });
@@ -24,6 +26,8 @@ const iconeDaParte = (parte) => (/livro/i.test(parte) ? 'book-open' : /lousa|des
 const partesDoKit = (kit) => (kit.kit_partes?.length
     ? kit.kit_partes.map((p) => ({ texto: p.texto, icone: ICONES[p.icone] ? p.icone : 'gift' }))
     : composicaoDoKit(kit).split(/\s\+\s/).map((p) => p.trim()).filter(Boolean).map((texto) => ({ texto, icone: iconeDaParte(texto) })));
+// Economia: a do preço "de" cadastrado; sem ele, a comparação com kits do primeiro degrau (economia_vs).
+const economiaDoKit = (kit) => economia(kit) || economiaVsBase(kit, props.opcoes);
 // "R$ X por brinquedo" só faz sentido com 2 ou mais brinquedos no kit (com 1 repetiria o preço).
 </script>
 
@@ -47,11 +51,12 @@ const partesDoKit = (kit) => (kit.kit_partes?.length
             </span>
             <span class="kb-pilulas">
                 <span v-if="kit.kit_acrescenta && acrescimoDoKit(kit, opcoes)" class="kb-pilula azul">só + {{ formatPrice(acrescimoDoKit(kit, opcoes)) }}</span>
-                <span v-else-if="unidadesDoKit(kit) > 1" class="kb-pilula azul">{{ formatPrice(porUnidade(kit)) }} por brinquedo</span>
-                <span v-if="porPeca(kit)" class="kb-pilula verde" data-por-peca>{{ formatPrice(porPeca(kit)) }} por {{ rotuloPeca(kit) }}</span>
-                <span v-if="economia(kit)" class="kb-pilula verde">Economize {{ formatPrice(economia(kit)) }}</span>
+                <span v-else-if="unidadesDoKit(kit) > 1 && !porPeca(kit)" class="kb-pilula azul">{{ formatPrice(porUnidade(kit)) }} por brinquedo</span>
+                <span v-if="porPeca(kit)" class="kb-pilula azul" data-por-peca>{{ formatPrice(porPeca(kit)) }} por {{ rotuloPeca(kit) }}</span>
+                <span v-if="economiaDoKit(kit)" class="kb-pilula verde" data-economia>Economize {{ formatPrice(economiaDoKit(kit)) }}</span>
             </span>
         </button>
+        <p v-if="nota" class="kb-nota">{{ nota }}</p>
     </div>
 
     <div v-else class="kb-grid pb-reveal" :class="{ escada: kits.some((k) => k.kit_acrescenta) }">
@@ -62,7 +67,7 @@ const partesDoKit = (kit) => (kit.kit_partes?.length
             <div class="kb-kc-img">
                 <img v-if="fotoDoKit(kit)" :src="fotoDoKit(kit)" :srcset="srcsetDoKit(kit)" sizes="(max-width: 900px) 92vw, 340px" width="1200" height="1200" :alt="nomeCurtoDoKit(kit)" loading="lazy" decoding="async">
                 <!-- Faixa "o que vem" no alto da foto, com um ícone por brinquedo (como a referência). -->
-                <span class="kb-kc-faixa" aria-hidden="true">
+                <span v-if="!kit.kit_sem_faixa" class="kb-kc-faixa" aria-hidden="true">
                     <template v-for="(item, j) in partesDoKit(kit)" :key="j"><b v-if="j" class="kb-kc-mais">+</b><span><Icone :nome="item.icone" :tamanho="18" :traco="2.4" />{{ item.texto }}</span></template>
                 </span>
             </div>
@@ -72,13 +77,14 @@ const partesDoKit = (kit) => (kit.kit_partes?.length
             <div class="kb-kc-preco"><b>{{ formatPrice(precoDoKit(kit)) }}</b><s v-if="precoDeDoKit(kit)">{{ formatPrice(precoDeDoKit(kit)) }}</s></div>
             <div class="kb-kc-chips">
                 <span v-if="kit.kit_acrescenta && acrescimoDoKit(kit, opcoes)" class="kb-pilula azul">só + {{ formatPrice(acrescimoDoKit(kit, opcoes)) }}</span>
-                <span v-else-if="unidadesDoKit(kit) > 1" class="kb-pilula azul">{{ formatPrice(porUnidade(kit)) }} por brinquedo</span>
-                <span v-if="porPeca(kit)" class="kb-pilula verde" data-por-peca>{{ formatPrice(porPeca(kit)) }} por {{ rotuloPeca(kit) }}</span>
-                <span v-if="economia(kit)" class="kb-pilula verde">Economize {{ formatPrice(economia(kit)) }}</span>
+                <span v-else-if="unidadesDoKit(kit) > 1 && !porPeca(kit)" class="kb-pilula azul">{{ formatPrice(porUnidade(kit)) }} por brinquedo</span>
+                <span v-if="porPeca(kit)" class="kb-pilula azul" data-por-peca>{{ formatPrice(porPeca(kit)) }} por {{ rotuloPeca(kit) }}</span>
+                <span v-if="economiaDoKit(kit)" class="kb-pilula verde" data-economia>Economize {{ formatPrice(economiaDoKit(kit)) }}</span>
             </div>
             <button type="button" class="pb-btn kb-kc-btn" :disabled="kit.stock < 1" :data-kzm="`kit-cartao:${kit.id}`" @click="emit('escolher', kit)">
                 {{ kit.stock < 1 ? 'Esgotado' : `Quero o ${nomeCurtoDoKit(kit)}` }}
             </button>
         </article>
     </div>
+    <p v-if="formato !== 'lista' && nota" class="kb-nota kb-nota-grade">{{ nota }}</p>
 </template>

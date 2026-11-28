@@ -63,6 +63,18 @@ export const porPeca = (variante) => {
 };
 export const rotuloPeca = (variante) => variante?.kit_pecas_rotulo || 'peça';
 
+/**
+ * Economia verdadeira sem preço "de" (pedido do Lira 29/11/2026): o kit comparado a comprar N kits do
+ * primeiro degrau separados (kits.itens[].economia_vs = N). Ex.: Construtor 329,90 x 2 x 229,90 = 129,90.
+ */
+export const economiaVsBase = (variante, opcoes) => {
+    const n = Number(variante?.kit_economia_vs ?? 0);
+    const base = ordenarKits(opcoes ?? [])[0];
+    if (!(n > 1) || !base || base.id === variante.id) return 0;
+    const valor = Math.round((n * precoDoKit(base) - precoDoKit(variante)) * 100) / 100;
+    return valor > 0 ? valor : 0;
+};
+
 export const economia = (variante) => {
     const de = precoDeDoKit(variante);
     return de && de > precoDoKit(variante) ? Math.round((de - precoDoKit(variante)) * 100) / 100 : 0;
@@ -166,6 +178,9 @@ export const aplicarKits = (opcoes, conteudo) => {
             kit_pecas: Number(kit.pecas) > 1 ? Number(kit.pecas) : null,
             kit_pecas_rotulo: semEmoji(kit.pecas_rotulo ?? '') || null,
             kit_selo: semEmoji(kit.selo ?? '') || null,
+            kit_economia_vs: Number(kit.economia_vs) > 1 ? Number(kit.economia_vs) : null,
+            // Foto do kit que já traz o "o que vem" escrito: sem a faixa branca por cima (kits.itens[].faixa = false).
+            kit_sem_faixa: kit.faixa === false,
         };
     });
 };

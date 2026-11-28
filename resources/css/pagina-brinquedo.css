@@ -60,8 +60,13 @@
 .pd2.pg-brinquedo .compra > .acao { order: 6; }
 .pd2.pg-brinquedo .compra > .pb-selos { order: 7; }
 .pd2.pg-brinquedo .compra > .pb-aviso { order: 6; }
+/* Cupom do dia e Black Friday depois dos cartões de garantia, discretos (pedido do Lira 29/11/2026). */
+.pd2.pg-brinquedo .compra > .pb-bf-linha, .pd2.pg-brinquedo .compra > .leve-dois { order: 8; }
+.pd2.pg-brinquedo .compra > .leve-dois { margin: 12px 0 0; font-size: 12.5px; padding: 8px 10px; }
+.pd2.pg-brinquedo .kb-nota { margin: 2px 2px 0; font: 600 11.5px/1.35 var(--corpo); color: var(--muted); }
+.pd2.pg-brinquedo .kb-nota-grade { text-align: center; max-width: 720px; margin: 14px auto 0; font-size: 12.5px; }
 /* Black Friday real na caixa de kits e aviso de entrega (29/11/2026) */
-.pd2.pg-brinquedo .pb-bf-linha { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin: 10px 0 0; padding: 10px 12px; border: 2px dashed #F2691C; border-radius: 14px; background: #FFF4EC; color: var(--ink); font: 500 13.5px/1.35 var(--corpo); }
+.pd2.pg-brinquedo .pb-bf-linha { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 12px; margin: 12px 0 0; padding: 8px 10px; border: 1px dashed #F2691C; border-radius: 12px; background: #FFF4EC; color: var(--ink); font: 500 12.5px/1.35 var(--corpo); }
 .pd2.pg-brinquedo .pb-bf-linha p { margin: 0; flex: 1 1 220px; }
 .pd2.pg-brinquedo .pb-bf-linha b { color: #C2410C; }
 .pd2.pg-brinquedo .pb-bf-linha .pb-bf-linha-tag { display: inline-block; margin-right: 4px; padding: 1px 8px; border-radius: 999px; background: var(--ink); color: #ffc21a; font: 700 11px/1.6 var(--display); text-transform: uppercase; letter-spacing: .04em; }

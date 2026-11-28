@@ -277,18 +277,12 @@ class LeveDoisTest extends TestCase
         $this->assertNull(LeveDois::cupomDoDia());
     }
 
-    public function test_pagina_do_produto_mostra_a_promocao_com_o_cupom_do_dia(): void
+    public function test_pagina_do_produto_nao_mostra_a_promocao_que_fica_so_no_checkout(): void
     {
         $produto = $this->produto();
-        $this->get("/produtos/{$produto->slug}")->assertOk()
-            ->assertInertia(fn (AssertableInertia $page) => $page->where('leveDois', null)->etc());
-
         $this->artisan('loja:cupom-leve2');
         $this->get("/produtos/{$produto->slug}")->assertOk()
-            ->assertInertia(fn (AssertableInertia $page) => $page
-                ->where('leveDois.code', 'LEVE22811')
-                ->where("leveDois.precos.{$produto->id}", 138.9)
-                ->etc());
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('leveDois', null)->etc());
     }
 
     public function test_endpoint_publico_com_o_codigo_do_dia_e_os_produtos(): void

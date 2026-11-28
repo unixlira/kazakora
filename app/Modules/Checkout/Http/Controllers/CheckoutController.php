@@ -2310,6 +2310,8 @@ class CheckoutController extends Controller
             'livrosBrinde' => PromocoesDoProduto::livrosDoCarrinho(
                 Product::query()->whereIn('id', $cartItems->map(fn ($item) => data_get($item, 'product.id'))->filter()->unique())->get()
             ),
+            // "Compre 1, o 2º sai por R$ X" como opção no resumo, depois do PDF (pedido do Lira 28/11/2026).
+            'leveDoisOferta' => rescue(fn () => \App\Modules\Checkout\Support\LeveDois::paraCheckout($cartItems, $coupon?->code), null, false),
             'addresses' => $user ? $user->addresses : [],
             'shippingMethods' => [ShippingMethod::freteGratis()->only(['id', 'name', 'estimated_days', 'price'])],
             'customer' => $user ? $user->only('name', 'email', 'cpf', 'phone') : null,

@@ -58,6 +58,8 @@ const props = defineProps({
     avaliacoesCarrossel: { type: Array, default: () => [] },
     // Cupom da faixa do topo (BLACKFRIDAY, 2026-11-06): { code, descricao } ou null.
     cupomFaixa: { type: Object, default: null },
+    // "Compre 1, o 2º sai por R$ X" no resumo (pedido do Lira 28/11/2026): {produto_id, nome, preco, code} ou null.
+    leveDoisOferta: { type: Object, default: null },
 });
 
 // Desconto Checkout em R$ fixo vira % com casas a mais: mostra no máximo 2 (2026-10-18).
@@ -286,7 +288,7 @@ const alterarQuantidade = async (item, delta) => {
         });
         if (!resposta.ok) throw new Error();
         await new Promise((resolve) => router.reload({
-            only: ['items', 'subtotal', 'productsDiscount', 'couponCode', 'discountAmount', 'couponPixDepois', 'pixDiscountPercentage', 'avaliacaoItens', 'livrosBrinde'],
+            only: ['items', 'subtotal', 'productsDiscount', 'couponCode', 'discountAmount', 'couponPixDepois', 'pixDiscountPercentage', 'avaliacaoItens', 'livrosBrinde', 'leveDoisOferta'],
             preserveScroll: true,
             preserveState: true,
             onFinish: resolve,
@@ -395,6 +397,38 @@ const aplicarCupom = async () => {
 };
 
 const campoCupom = ref(null);
+
+// ---------- "Compre 1, o 2º sai por R$ X" (pedido do Lira 28/11/2026) ----------
+// Opção no resumo, embaixo dos itens (depois do PDF). O clique põe a 2ª unidade
+// e aplica o cupom do dia pelo mesmo caminho do campo. Um cupom por compra: se
+// houver outro, sai para o do Leve 2 entrar (o cliente escolheu a oferta).
+const leveDoisItem = computed(() => (props.leveDoisOferta ? itens.value.find((i) => i.product?.id === props.leveDoisOferta.produto_id) ?? null : null));
+const leveDoisVisivel = computed(() => !!props.leveDoisOferta && !!leveDoisItem.value && !props.order
+    && normalizarCupom(cupomAplicado.value) !== normalizarCupom(props.leveDoisOferta.code));
+const leveDoisCarregando = ref(false);
+const leveDoisErro = ref(null);
+const pegarLeveDois = async () => {
+    const oferta = props.leveDoisOferta;
+    const item = leveDoisItem.value;
+    if (!oferta || !item || leveDoisCarregando.value || alterandoItem.value || cupomCarregando.value) return;
+    leveDoisCarregando.value = true;
+    leveDoisErro.value = null;
+    try {
+        if (item.quantity < 2) {
+            await alterarQuantidade(item, 2 - item.quantity);
+            if ((leveDoisItem.value?.quantity ?? 0) < 2) throw new Error();
+        }
+        if (cupomAplicado.value) await removerCupom();
+        cupom.value = oferta.code;
+        await aplicarCupom();
+        if (normalizarCupom(cupomAplicado.value) !== normalizarCupom(oferta.code)) throw new Error();
+        await new Promise((resolve) => router.reload({ only: ['items', 'subtotal', 'couponCode', 'discountAmount', 'couponPixDepois', 'leveDoisOferta'], preserveScroll: true, preserveState: true, onFinish: resolve }));
+    } catch {
+        leveDoisErro.value = 'Não deu para aplicar a oferta agora. Tente de novo.';
+    } finally {
+        leveDoisCarregando.value = false;
+    }
+};
 
 // X dentro do campo: tira o cupom, esvazia o campo e deixa pronto para digitar outro.
 const limparCupom = async () => {
@@ -1763,6 +1797,20 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                                     <s class="whitespace-nowrap text-sm text-slate-500"><span class="sr-only">De </span>R$ 97,50</s>
                                     <span class="text-xl font-extrabold text-[#00843f]">GRÁTIS</span>
                                 </span>
+                            </li>
+                            <!-- "Compre 1, o 2º sai por R$ X" (pedido do Lira 28/11/2026): opção embaixo de todos os itens, depois do PDF. -->
+                            <li v-if="leveDoisVisivel" class="py-4" data-testid="leve-dois-checkout">
+                                <div class="flex items-center gap-3 rounded-2xl border border-dashed border-[#F27A2A] bg-[#FFF4EC] p-3">
+                                    <img v-if="fotoDoItem(leveDoisItem)" :src="fotoDoItem(leveDoisItem)" :alt="leveDoisOferta.nome" width="48" height="48" loading="lazy" decoding="async" class="h-12 w-12 shrink-0 rounded-xl border border-orange-200 bg-white object-cover">
+                                    <div class="min-w-0 flex-1">
+                                        <p class="text-sm leading-snug text-slate-800">Compre 1, o 2º sai por <b class="text-[#c2450c]">{{ formatPrice(leveDoisOferta.preco) }}</b> com o cupom <b>{{ leveDoisOferta.code }}</b></p>
+                                        <p v-if="leveDoisErro" class="mt-1 text-xs text-red-600" role="alert">{{ leveDoisErro }}</p>
+                                    </div>
+                                    <button type="button" class="shrink-0 rounded-full bg-[#F27A2A] px-3 py-2 text-xs font-bold text-white hover:bg-[#E0570F] disabled:opacity-60"
+                                        :disabled="leveDoisCarregando || !!alterandoItem || cupomCarregando" @click="pegarLeveDois">
+                                        <i v-if="leveDoisCarregando" class="fa-solid fa-spinner mr-1 animate-spin"></i>{{ leveDoisItem && leveDoisItem.quantity >= 2 ? 'Aplicar' : 'Quero o 2º' }}
+                                    </button>
+                                </div>
                             </li>
                         </ul>
                         <!-- Estrelas da média ao lado do "Alterar itens" (pedido 2026-10-21). -->

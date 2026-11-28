@@ -34,7 +34,7 @@ class InscreverCliente
         $email = NewsletterInscrito::normalizarEmail($email);
 
         $inscrito = NewsletterInscrito::query()->where('email', $email)->first();
-        if ($inscrito?->status === NewsletterInscrito::DESCADASTRADO || app(ForaDoMarketing::class)->saiuDoEmail($email) {
+        if ($inscrito?->status === NewsletterInscrito::DESCADASTRADO || app(ForaDoMarketing::class)->saiuDoEmail($email)) {
             return 'descadastrado';
         }
         if ($inscrito?->ativo()) {

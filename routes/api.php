@@ -81,6 +81,9 @@ Route::prefix('webhooks')->name('api.webhooks.')->group(function () {
     // Alias compatível com a URL operacional usada no Meta Manager.
     Route::match(['get', 'head'], '/whatsapp', [WhatsAppWebhookController::class, 'verify'])->name('whatsapp.verify');
     Route::post('/whatsapp', [WhatsAppWebhookController::class, 'handle'])->name('whatsapp');
+    // Rastreio internacional (28/11/2026): avisos do 17TRACK, assinados (ver o controller).
+    Route::post('/17track', \App\Modules\Checkout\Http\Controllers\SeventeenTrackWebhookController::class)
+        ->middleware('throttle:120,1')->name('17track');
 });
 
 Route::prefix('mercadolivre')->name('api.mercadolivre.')->group(function () {

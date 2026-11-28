@@ -42,6 +42,8 @@ const ICONES = ['fa-receipt', 'fa-circle-check', 'fa-file-invoice', 'fa-box-open
 // Etapa atual = a primeira que ainda não aconteceu.
 const eventos = computed(() => props.pedido?.eventos_transportadora ?? []);
 const previsao = computed(() => props.pedido?.previsao_entrega ?? null);
+// Viagem do pacote importado (28/11/2026): títulos em português vindos do servidor.
+const internacional = computed(() => props.pedido?.rastreio_internacional ?? null);
 const formatDia = (value) => new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }).format(new Date(value));
 const etapaAtual = computed(() => props.pedido?.etapas.findIndex((etapa) => !etapa.feito) ?? -1);
 
@@ -243,6 +245,26 @@ onBeforeUnmount(() => clearInterval(consulta));
                     </ol>
                 </div>
 
+                <section v-if="internacional && !pedido.publico && !pedido.cancelado" class="mt-4 rounded-2xl border border-store-border bg-store-bg-raised p-6">
+                    <p class="text-sm text-store-fg-muted">Viagem do pacote</p>
+                    <p class="mt-1 flex items-center gap-2 text-lg font-semibold" :class="internacional.entregue ? 'text-emerald-600' : ''">
+                        <i class="fa-solid" :class="internacional.entregue ? 'fa-house-circle-check' : 'fa-plane'" aria-hidden="true"></i>
+                        {{ internacional.titulo }}
+                    </p>
+                    <p v-if="!internacional.entregue" class="mt-1 text-xs text-store-fg-muted">
+                        Este produto vem de fora do Brasil. As atualizações aparecem aqui conforme o pacote avança.
+                    </p>
+                    <ol v-if="internacional.eventos.length" class="mt-4 flex flex-col gap-3">
+                        <li v-for="(evento, index) in internacional.eventos" :key="index" class="border-l-2 pl-3"
+                            :class="index === 0 ? 'border-emerald-500' : 'border-store-border'">
+                            <p class="text-sm" :class="index === 0 ? 'font-semibold' : 'text-store-fg-muted'">{{ evento.titulo }}</p>
+                            <p class="text-xs text-store-fg-faint">
+                                <span v-if="evento.quando">{{ formatDate(evento.quando) }}</span><span v-if="evento.quando && evento.local"> · </span><span v-if="evento.local">{{ evento.local }}</span>
+                            </p>
+                        </li>
+                    </ol>
+                </section>
+
                 <div v-if="pedido.codigo_rastreio && !pedido.publico" class="mt-4 rounded-2xl border border-store-border bg-store-bg-raised p-6">
                     <p class="text-sm text-store-fg-muted">
                         Código de rastreio<span v-if="pedido.transportadora"> · {{ pedido.transportadora }}</span>
@@ -258,7 +280,7 @@ onBeforeUnmount(() => clearInterval(consulta));
                         </a>
                     </div>
                 </div>
-                <p v-else-if="!pedido.cancelado && !pedido.publico && !pix" class="mt-4 rounded-2xl border border-dashed border-store-border px-6 py-4 text-sm text-store-fg-muted">
+                <p v-else-if="!pedido.cancelado && !pedido.publico && !pix && !internacional" class="mt-4 rounded-2xl border border-dashed border-store-border px-6 py-4 text-sm text-store-fg-muted">
                     <i class="fa-regular fa-clock mr-1"></i> O código de rastreio aparece aqui assim que o pedido for despachado.
                 </p>
 

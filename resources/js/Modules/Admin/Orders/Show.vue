@@ -40,6 +40,9 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    // Rastreio internacional do fornecedor estrangeiro (TraducaoDoRastreio::paraAdmin, 28/11/2026).
+    rastreioInternacional: { type: Object, default: null },
+    rastreioInternacionalLigado: { type: Boolean, default: false },
 });
 
 const FULFILLMENT_STEP_LABELS = {
@@ -371,6 +374,24 @@ const temEtiquetaOriginal = computed(() =>
     && Boolean(props.detalhe?.valores?.etiqueta_original));
 
 const checkLabelForm = useForm({});
+
+// Código do fornecedor estrangeiro (AliExpress/Cainiao) colado à mão (28/11/2026).
+const internacionalForm = useForm({ codigo: '' });
+const salvarInternacional = () => {
+    internacionalForm.post(`/admin/pedidos/${props.order.id}/rastreio-internacional`, {
+        preserveScroll: true,
+        onSuccess: () => internacionalForm.reset(),
+    });
+};
+const consultarInternacionalForm = useForm({});
+const consultarInternacional = () => {
+    consultarInternacionalForm.post(`/admin/pedidos/${props.order.id}/rastreio-internacional/consultar`, { preserveScroll: true });
+};
+const removerInternacionalForm = useForm({});
+const removerInternacional = () => {
+    if (!props.rastreioInternacional || !window.confirm('Remover este código do pedido?')) return;
+    removerInternacionalForm.delete(`/admin/pedidos/${props.order.id}/rastreio-internacional/${props.rastreioInternacional.id}`, { preserveScroll: true });
+};
 const checkLabel = () => {
     checkLabelForm.post(`/admin/pedidos/${props.order.id}/verificar-etiqueta`);
 };
@@ -710,6 +731,81 @@ const cancelInvoice = () => {
                             </dl>
                         </div>
                     </template>
+
+                    <!-- Rastreio internacional (dropshipping, 17TRACK, 28/11/2026): linha do
+                         tempo completa, com o título que o cliente vê ao lado. -->
+                    <div class="mt-4 border-t border-[var(--surface-border)] pt-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <h3 class="text-sm font-semibold text-slate-500">Rastreio internacional (fornecedor)</h3>
+                            <span v-if="!rastreioInternacionalLigado" class="text-xs text-slate-400">Automático desligado: falta a chave do 17TRACK</span>
+                        </div>
+
+                        <template v-if="rastreioInternacional">
+                            <dl class="mt-2 grid grid-cols-1 gap-x-6 gap-y-2 text-sm sm:grid-cols-2">
+                                <div>
+                                    <dt class="text-xs text-slate-400">Código do fornecedor</dt>
+                                    <dd class="flex flex-wrap items-center gap-2">
+                                        <span class="font-mono">{{ rastreioInternacional.codigo }}</span>
+                                        <button type="button" class="text-primary" aria-label="Copiar código do fornecedor" @click="copy(rastreioInternacional.codigo, 'internacional')">
+                                            <i class="fas" :class="copiedKey === 'internacional' ? 'fa-check' : 'fa-copy'" aria-hidden="true"></i>
+                                        </button>
+                                    </dd>
+                                </div>
+                                <div><dt class="text-xs text-slate-400">O cliente vê</dt><dd class="font-medium">{{ rastreioInternacional.titulo }}</dd></div>
+                                <div><dt class="text-xs text-slate-400">Status no provedor</dt><dd class="font-mono text-xs">{{ rastreioInternacional.status ?? '—' }}<span v-if="rastreioInternacional.sub_status" class="text-slate-400"> / {{ rastreioInternacional.sub_status }}</span></dd></div>
+                                <div><dt class="text-xs text-slate-400">Transportadoras (interno)</dt><dd>{{ rastreioInternacional.transportadora ?? '—' }}</dd></div>
+                                <div><dt class="text-xs text-slate-400">Registrado em</dt><dd>{{ formatDateTime(rastreioInternacional.registrado_em) }} <span class="text-xs text-slate-400">({{ rastreioInternacional.provedor }})</span></dd></div>
+                                <div><dt class="text-xs text-slate-400">Última consulta</dt><dd>{{ formatDateTime(rastreioInternacional.consultado_em) }}</dd></div>
+                                <p v-if="rastreioInternacional.parado_em" class="text-xs text-amber-600 sm:col-span-2">O provedor parou de acompanhar em {{ formatDateTime(rastreioInternacional.parado_em) }}.</p>
+                                <p v-if="rastreioInternacional.erro" class="text-xs text-error sm:col-span-2">{{ rastreioInternacional.erro }} <span class="text-slate-400">(tentativas: {{ rastreioInternacional.tentativas }})</span></p>
+                            </dl>
+
+                            <ol v-if="rastreioInternacional.eventos.length" class="mt-3 flex flex-col gap-2">
+                                <li v-for="(evento, i) in rastreioInternacional.eventos" :key="i" class="border-l-2 pl-3 text-sm" :class="i === 0 ? 'border-primary' : 'border-[var(--surface-border)]'">
+                                    <p class="flex flex-wrap items-baseline gap-x-2">
+                                        <span class="font-medium">{{ evento.titulo }}</span>
+                                        <span class="text-xs text-slate-400">{{ formatDateTime(evento.quando) }}</span>
+                                        <span v-if="evento.sub_status || evento.status" class="font-mono text-[11px] text-slate-400">{{ evento.sub_status || evento.status }}</span>
+                                    </p>
+                                    <p v-if="evento.descricao" class="text-xs text-slate-500">{{ evento.descricao }}</p>
+                                    <p v-if="evento.local || evento.pais" class="text-xs text-slate-400">{{ [evento.local, evento.pais].filter(Boolean).join(' · ') }}</p>
+                                </li>
+                            </ol>
+                            <p v-else class="mt-2 text-xs text-slate-400">Ainda sem eventos do provedor.</p>
+
+                            <Can permission="pedidos.edit">
+                                <div class="mt-3 flex flex-wrap gap-2">
+                                    <button v-if="rastreioInternacionalLigado" type="button" :disabled="consultarInternacionalForm.processing"
+                                        class="inline-flex items-center gap-1.5 rounded-lg border border-[var(--surface-border)] px-3 py-1.5 text-sm font-medium hover:bg-lightprimary disabled:opacity-50"
+                                        @click="consultarInternacional">
+                                        <i class="fas fa-rotate" :class="{ 'animate-spin': consultarInternacionalForm.processing }" aria-hidden="true"></i> Consultar agora
+                                    </button>
+                                    <button type="button" :disabled="removerInternacionalForm.processing"
+                                        class="inline-flex items-center gap-1.5 rounded-lg border border-[var(--surface-border)] px-3 py-1.5 text-sm font-medium text-error hover:bg-lightprimary disabled:opacity-50"
+                                        @click="removerInternacional">
+                                        <i class="fas fa-trash" aria-hidden="true"></i> Remover código
+                                    </button>
+                                </div>
+                            </Can>
+                        </template>
+
+                        <Can permission="pedidos.edit">
+                            <form class="mt-3 flex flex-wrap items-start gap-2" @submit.prevent="salvarInternacional">
+                                <div class="min-w-0 flex-1">
+                                    <label for="codigo-internacional" class="sr-only">Código do AliExpress</label>
+                                    <input id="codigo-internacional" v-model="internacionalForm.codigo" type="text" maxlength="64" autocomplete="off"
+                                        :placeholder="rastreioInternacional ? 'Trocar por outro código do fornecedor' : 'Cole o código do AliExpress (ex.: LP00123456789012)'"
+                                        class="w-full rounded-lg border border-[var(--surface-border)] bg-transparent px-3 py-1.5 font-mono text-sm">
+                                    <p v-if="internacionalForm.errors.codigo" class="mt-1 text-xs text-error">{{ internacionalForm.errors.codigo }}</p>
+                                </div>
+                                <button type="submit" :disabled="internacionalForm.processing || !internacionalForm.codigo.trim()"
+                                    class="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-white disabled:opacity-50">
+                                    <i class="fas fa-plane" aria-hidden="true"></i> Salvar código
+                                </button>
+                            </form>
+                            <p class="mt-1 text-xs text-slate-400">Uso interno. O cliente vê a viagem do pacote em português, sem o nome do fornecedor.</p>
+                        </Can>
+                    </div>
                 </section>
 
                 <!-- Devolução / estorno -->

@@ -130,16 +130,17 @@ class CartController extends Controller
 
     /**
      * "Não quero mais receber" do e-mail da sequência de carrinho abandonado
-     * (2026-11-21): desde 28/11/2026 tira a pessoa de TODO o marketing
-     * (carrinho, Caderno, cupons, campanhas), em todas as lojas.
+     * (2026-11-21): tira o e-mail do marketing por e-mail (carrinho, Caderno,
+     * cupons). O WhatsApp tem o próprio botão Sair.
      */
     public function pararSequencia(int $registro, ForaDoMarketing $foraDoMarketing): RedirectResponse
     {
         $carrinho = CarrinhoAbandonadoSequencia::find($registro);
 
         if ($carrinho) {
-            $foraDoMarketing->sair($carrinho->email, $carrinho->telefone, ForaDoMarketing::ORIGEM_EMAIL_CARRINHO);
-            if (! $carrinho->fresh()->parado) {
+            // Link do e-mail: sai só do marketing por e-mail; o WhatsApp segue (28/11/2026).
+            $foraDoMarketing->sairDoEmail($carrinho->email, ForaDoMarketing::ORIGEM_EMAIL_CARRINHO);
+            if (! $carrinho->fresh()->parado && $foraDoMarketing->saiuDeTodosOsCanais($carrinho->email, $carrinho->telefone)) {
                 $carrinho->parar(CarrinhoAbandonadoSequencia::PAROU_PEDIU);
             }
         }

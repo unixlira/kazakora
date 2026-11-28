@@ -2,31 +2,21 @@
 
 namespace App\Modules\Marketing\Support;
 
-use App\Models\User;
-use App\Modules\Cart\Models\CarrinhoAbandonadoSequencia as Registro;
-use App\Modules\Cart\Support\Sequencia\ParadasSequencia;
 use App\Modules\Marketing\Models\MarketingSaida;
 use App\Modules\Newsletter\Models\NewsletterInscrito;
 use App\Modules\WhatsApp\Support\WhatsAppPhone;
 use Throwable;
 
 /**
- * "Sair" do marketing (pedido do Lira 28/11/2026, depois de uma cliente que já
- * tinha comprado receber carrinho abandonado). Quem toca no botão "Sair" do
- * WhatsApp, digita "sair"/"parar" ou clica no "não quero mais receber" de
- * qualquer e-mail de marketing não recebe mais NADA de marketing, em nenhuma
- * loja: carrinho abandonado, Caderno/blog, cupons e campanhas de WhatsApp.
- *
- * O que sair() faz:
- * - grava o e-mail e o telefone em marketing_saidas (vale para quem não tem conta);
- * - junta os outros contatos da mesma pessoa (carrinhos da sequência e contas
- *   com o mesmo e-mail ou celular) e grava também;
- * - para a sequência de carrinho abandonado de todos esses contatos;
- * - recebe_promocoes = false nas contas;
- * - descadastra do Caderno (newsletter).
+ * "Sair" do marketing POR CANAL (regra do Lira, 28/11/2026):
+ * - "Sair" no WhatsApp (botão do template, ou "sair"/"parar" digitado) tira o
+ *   NÚMERO só do marketing de WhatsApp. Os e-mails continuam chegando.
+ * - O link "não quero mais receber" do e-mail tira o E-MAIL só do marketing por
+ *   e-mail (carrinho abandonado, Caderno/blog, cupons). O WhatsApp continua.
+ * - Quem saiu dos dois canais sai da sequência de carrinho abandonado.
  *
  * Mensagens do pedido (pagamento, envio, entrega) NÃO consultam esta classe e
- * continuam saindo.
+ * continuam saindo nos dois canais.
  */
 class ForaDoMarketing
 {
@@ -39,46 +29,56 @@ class ForaDoMarketing
     public const ORIGEM_NEWSLETTER = 'newsletter';
 
     /** Resposta única para quem pediu para sair pelo WhatsApp. */
-    public const CONFIRMACAO = 'Pronto, você não vai mais receber nossas mensagens de ofertas. Se precisar de algo do seu pedido, é só chamar aqui.';
+    public const CONFIRMACAO = 'Pronto, você não vai mais receber nossas mensagens de ofertas aqui no WhatsApp. Se precisar de algo do seu pedido, é só chamar aqui.';
 
-    public function __construct(private readonly ParadasSequencia $paradas)
+    /** Tira o número só do marketing de WhatsApp. */
+    public function sairDoWhatsApp(?string $telefone, string $origem): ?string
     {
+        if (! filled($telefone)) {
+            return null;
+        }
+        $chave = self::chaveTelefone((string) $telefone);
+        MarketingSaida::query()->firstOrCreate(['tipo' => MarketingSaida::TELEFONE, 'valor' => $chave], ['origem' => $origem]);
+
+        return $chave;
     }
 
-    /**
-     * Tira a pessoa de todo o marketing.
-     *
-     * @return array{emails: list<string>, telefones: list<string>}
-     */
-    public function sair(?string $email, ?string $telefone, string $origem): array
+    /** Tira o e-mail só do marketing por e-mail (inclui o Caderno/newsletter). */
+    public function sairDoEmail(?string $email, string $origem): ?string
     {
-        [$emails, $telefones, $usuarios] = $this->contatos($email, $telefone);
-
-        foreach ($emails as $e) {
-            MarketingSaida::query()->firstOrCreate(['tipo' => MarketingSaida::EMAIL, 'valor' => $e], ['origem' => $origem]);
+        if (! filled($email)) {
+            return null;
         }
-        foreach ($telefones as $t) {
-            MarketingSaida::query()->firstOrCreate(['tipo' => MarketingSaida::TELEFONE, 'valor' => self::chaveTelefone($t)], ['origem' => $origem]);
-        }
+        $email = mb_strtolower(trim((string) $email));
+        MarketingSaida::query()->firstOrCreate(['tipo' => MarketingSaida::EMAIL, 'valor' => $email], ['origem' => $origem]);
+        NewsletterInscrito::query()->where('email', $email)->get()->each->descadastrar();
 
-        foreach ($emails as $e) {
-            $this->paradas->pediuParar($e);
-        }
-        foreach ($telefones as $t) {
-            $this->paradas->pediuParar(null, $t);
-        }
-
-        User::query()->whereIn('id', $usuarios)->where('recebe_promocoes', true)->update(['recebe_promocoes' => false]);
-
-        if ($emails) {
-            NewsletterInscrito::query()->whereIn('email', $emails)->get()->each->descadastrar();
-        }
-
-        return ['emails' => $emails, 'telefones' => array_values(array_unique(array_map(self::chaveTelefone(...), $telefones)))];
+        return $email;
     }
 
-    /** A pessoa (e-mail ou telefone) saiu do marketing? Na dúvida por erro de banco, trata como saiu. */
-    public function saiu(?string $email = null, ?string $telefone = null): bool
+    public function saiuDoWhatsApp(?string $telefone): bool
+    {
+        return filled($telefone) && $this->saiu(null, $telefone);
+    }
+
+    public function saiuDoEmail(?string $email): bool
+    {
+        return filled($email) && $this->saiu($email, null);
+    }
+
+    /** Não sobrou canal de marketing: cada contato que existe já saiu. */
+    public function saiuDeTodosOsCanais(?string $email, ?string $telefone): bool
+    {
+        if (! filled($email) && ! filled($telefone)) {
+            return false;
+        }
+
+        return (! filled($email) || $this->saiuDoEmail($email))
+            && (! filled($telefone) || $this->saiuDoWhatsApp($telefone));
+    }
+
+    /** Base: algum dos contatos dados saiu. Use saiuDoEmail/saiuDoWhatsApp. Na dúvida por erro de banco, trata como saiu. */
+    private function saiu(?string $email = null, ?string $telefone = null): bool
     {
         $email = filled($email) ? mb_strtolower(trim((string) $email)) : null;
         $chave = filled($telefone) ? self::chaveTelefone((string) $telefone) : null;
@@ -122,7 +122,7 @@ class ForaDoMarketing
     }
 
     /**
-     * Texto digitado que pede para sair de tudo: a mensagem inteira é "sair",
+     * Texto digitado que pede para sair do WhatsApp: a mensagem inteira é "sair",
      * "parar", "pare", "stop", "descadastrar" ou "não quero mais receber".
      * "Cancelar" e "para" sozinhos NÃO entram (podem ser sobre o pedido): esses
      * só param a sequência de carrinho (ParadasSequencia::pedidoDeParada) e a
@@ -139,69 +139,5 @@ class ForaDoMarketing
     public static function chaveTelefone(string $telefone): string
     {
         return (string) WhatsAppPhone::chave(WhatsAppPhone::normalize($telefone) ?? preg_replace('/\D+/', '', $telefone));
-    }
-
-    /**
-     * E-mails, telefones e contas da mesma pessoa.
-     *
-     * @return array{0: list<string>, 1: list<string>, 2: list<int>}
-     */
-    private function contatos(?string $email, ?string $telefone): array
-    {
-        $emails = filled($email) ? [mb_strtolower(trim((string) $email))] : [];
-        $telefones = filled($telefone) ? [(string) $telefone] : [];
-        $usuarios = [];
-
-        // Carrinhos da sequência com o mesmo celular trazem o e-mail (e vice-versa).
-        $final = substr((string) preg_replace('/\D/', '', (string) $telefone), -8);
-        $registros = Registro::query()
-            ->where(fn ($q) => $q
-                ->when($emails, fn ($q) => $q->orWhereIn('email', $emails))
-                ->when(strlen($final) === 8, fn ($q) => $q->orWhere('telefone', 'like', '%'.$final)))
-            ->when(! $emails && strlen($final) !== 8, fn ($q) => $q->whereRaw('1 = 0'))
-            ->limit(50)
-            ->get(['email', 'telefone', 'user_id'])
-            ->filter(fn (Registro $r) => ($r->email && in_array(mb_strtolower($r->email), $emails, true))
-                || ($telefone && WhatsAppPhone::mesmoNumero($telefone, [$r->telefone])));
-
-        foreach ($registros as $r) {
-            if ($r->email) {
-                $emails[] = mb_strtolower($r->email);
-            }
-            if ($r->telefone) {
-                $telefones[] = $r->telefone;
-            }
-            if ($r->user_id) {
-                $usuarios[] = (int) $r->user_id;
-            }
-        }
-
-        $contas = User::query()
-            ->where(fn ($q) => $q
-                ->when($emails, fn ($q) => $q->orWhereIn('email', array_values(array_unique($emails))))
-                ->when($usuarios, fn ($q) => $q->orWhereIn('id', $usuarios))
-                ->when(strlen($final) === 8, fn ($q) => $q->orWhere('phone', 'like', '%'.substr($final, 0, 4).'%'.substr($final, 4))))
-            ->when(! $emails && ! $usuarios && strlen($final) !== 8, fn ($q) => $q->whereRaw('1 = 0'))
-            ->limit(20)
-            ->get(['id', 'email', 'phone'])
-            ->filter(fn (User $u) => in_array((int) $u->id, $usuarios, true)
-                || ($u->email && in_array(mb_strtolower($u->email), $emails, true))
-                || ($telefone && WhatsAppPhone::mesmoNumero($telefone, [$u->phone])));
-
-        foreach ($contas as $u) {
-            $usuarios[] = (int) $u->id;
-            if ($u->email) {
-                $emails[] = mb_strtolower($u->email);
-            }
-            if ($u->phone && WhatsAppPhone::normalize($u->phone)) {
-                $telefones[] = $u->phone;
-            }
-        }
-
-        return [
-            array_values(array_unique(array_filter($emails))),
-            array_values(array_unique(array_filter($telefones))),
-            array_values(array_unique($usuarios)),
-        ];
     }
 }

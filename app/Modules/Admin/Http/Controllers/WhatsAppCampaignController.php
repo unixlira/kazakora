@@ -88,7 +88,7 @@ class WhatsAppCampaignController extends Controller
         // campanha (28/11/2026).
         $fora = app(ForaDoMarketing::class);
         $antes = count($recipients);
-        $recipients = array_values(array_filter($recipients, fn (array $r) => ! $fora->saiu(null, $r['phone'])));
+        $recipients = array_values(array_filter($recipients, fn (array $r) => ! $fora->saiuDoWhatsApp($r['phone'])));
         $removidos = $antes - count($recipients);
 
         if ($recipients === []) {

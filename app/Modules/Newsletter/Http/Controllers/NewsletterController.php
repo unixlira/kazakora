@@ -111,8 +111,8 @@ class NewsletterController extends Controller
     }
 
     /**
-     * Sair do Caderno vale para todo o marketing (28/11/2026): carrinho
-     * abandonado, cupons e campanhas de WhatsApp também param.
+     * Sair do Caderno vale para todo o marketing POR E-MAIL (28/11/2026): e-mails
+     * de carrinho abandonado e de cupons também param. O WhatsApp segue.
      */
     private function sairDeTudo(?NewsletterInscrito $inscrito): void
     {
@@ -121,6 +121,6 @@ class NewsletterController extends Controller
         }
 
         $inscrito->descadastrar();
-        rescue(fn () => app(ForaDoMarketing::class)->sair($inscrito->email, null, ForaDoMarketing::ORIGEM_NEWSLETTER), report: true);
+        rescue(fn () => app(ForaDoMarketing::class)->sairDoEmail($inscrito->email, ForaDoMarketing::ORIGEM_NEWSLETTER), report: true);
     }
 }

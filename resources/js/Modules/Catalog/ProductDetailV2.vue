@@ -32,7 +32,7 @@ import SecoesBrinquedo from './brinquedo/SecoesBrinquedo.vue';
 import SomComemoracao from './brinquedo/SomComemoracao.vue';
 import Cubo from './brinquedo/Cubo.vue';
 import Icone from './brinquedo/Icone.vue';
-import { aplicarKits, composicaoDoKit, kitRecomendado, nomeCurtoDoKit, semEmoji } from './brinquedo/kits';
+import { aplicarKits, composicaoDoKit, kitRecomendado, nomeCurtoDoKit, precoDoKit, semEmoji } from './brinquedo/kits';
 import { ligarEntradas, tabelaDeParcelas, vigiarBotaoCompra } from './brinquedo/efeitos';
 
 const props = defineProps({
@@ -939,6 +939,24 @@ const contagem = computed(() => {
     // Segundos sempre à mostra (pedido do Lira 25/11/2026): o cliente vê o relógio andando.
     return { dias: Math.floor(minutos / 1440), horas: String(Math.floor((minutos % 1440) / 60)).padStart(2, '0'), min: String(minutos % 60).padStart(2, '0'), seg: String(segundos % 60).padStart(2, '0') };
 });
+// Black Friday real na caixa de kits (pedido do Lira 29/11/2026, como a faixa da referência, mas verdadeira):
+// o preço do kit com o cupom automático e o cronômetro até o fim cadastrado do cupom (loja.blackfriday_ate).
+const fimCupomBf = computed(() => (cupomBf.value?.fim ? Date.parse(cupomBf.value.fim) : NaN));
+const contagemBf = computed(() => {
+    const falta = fimCupomBf.value - agora.value;
+    if (!(falta > 0)) return null;
+    const segundos = Math.floor(falta / 1000);
+    const minutos = Math.floor(segundos / 60);
+    return { dias: Math.floor(minutos / 1440), horas: String(Math.floor((minutos % 1440) / 60)).padStart(2, '0'), min: String(minutos % 60).padStart(2, '0'), seg: String(segundos % 60).padStart(2, '0') };
+});
+const linhaBfKit = computed(() => (brinquedo.value && kitEscolhido.value && cupomBf.value && !cupomSecundario.value && contagemBf.value
+    && Number(cupomBf.value.por) < precoDoKit(kitEscolhido.value) ? cupomBf.value : null));
+// Aviso de entrega do conteúdo da página (pagina_brinquedo.avisos, 29/11/2026): o primeiro ainda no prazo
+// ("ate" = último dia, inclusive, horário de Brasília). Passou a data, some sozinho.
+const avisoEntrega = computed(() => {
+    const lista = Array.isArray(props.paginaBrinquedo?.avisos) ? props.paginaBrinquedo.avisos : [];
+    return lista.find((a) => a?.texto && (!a.ate || Date.parse(`${a.ate}T23:59:59-03:00`) > agora.value)) ?? null;
+});
 // Botões das seções (pedido do Lira 25/11/2026, como na Plopp): na página de brinquedo a tela para
 // com a faixa da oferta no alto, os kits, o Comprar e os cartões de garantia logo abaixo, à vista.
 const irParaCompra = () => {
@@ -1184,6 +1202,11 @@ const escolherKit = (kit, rolar = false) => {
                                         <div v-for="linha in tabelaParcelas" :key="linha.parcelas"><span>{{ linha.parcelas }}x de {{ formatPrice(linha.valor) }}</span><span>{{ linha.juros ? `total ${formatPrice(linha.total)}` : 'sem juros' }}</span></div>
                                     </div>
                                 </div>
+                                <!-- Black Friday real (29/11/2026): preço do kit com o cupom que entra sozinho e o tempo até o fim. -->
+                                <div v-if="linhaBfKit" class="pb-bf-linha" data-bf-kit>
+                                    <p><b class="pb-bf-linha-tag">Black Friday</b> Neste kit, <b>{{ formatPrice(linhaBfKit.por) }}</b> com o cupom <b>{{ linhaBfKit.code }}</b>, que já entra sozinho no carrinho.</p>
+                                    <div class="pb-bf-linha-timer" :aria-label="`Termina em ${linhaBfKit.ate}`"><small>Termina em</small><span v-if="contagemBf.dias"><b>{{ contagemBf.dias }}</b>d</span><span><b>{{ contagemBf.horas }}</b>h</span><span><b>{{ contagemBf.min }}</b>min</span><span><b>{{ contagemBf.seg }}</b>s</span></div>
+                                </div>
                             </div>
 
                             <!-- Opções em cartões (pedido do Lira 26/11/2026): o mesmo formato do "Escolha seu kit" do livro. -->
@@ -1301,6 +1324,11 @@ const escolherKit = (kit, rolar = false) => {
                                     <button type="button" aria-label="Aumentar quantidade" @click="setQuantity(quantity + 1)"><Icone nome="plus" :tamanho="16" :traco="3" /></button>
                                 </div>
                                 <button type="button" class="btn comprar-agora" data-kzm="comprar" :aria-disabled="faltaVariacao" :disabled="buyingNow" @click="buyNow">{{ brinquedo ? 'Comprar' : textoBotaoCompra }}</button>
+                            </div>
+                            <!-- Aviso de entrega do conteúdo da página (ex.: "Chega antes do Natal"), com data para sumir. -->
+                            <div v-if="brinquedo && avisoEntrega" class="pb-aviso" data-aviso-entrega>
+                                <span class="pb-aviso-ico" aria-hidden="true"><Icone :nome="avisoEntrega.icone || 'truck'" :tamanho="20" /></span>
+                                <p><b v-if="avisoEntrega.titulo">{{ avisoEntrega.titulo }}</b> {{ avisoEntrega.texto }}</p>
                             </div>
                         </aside>
 
@@ -1642,7 +1670,8 @@ const escolherKit = (kit, rolar = false) => {
                 <b>{{ kitEscolhido ? nomeCurtoDoKit(kitEscolhido) : (paginaBrinquedo?.titulo || semBrindeNoNome(product.name)) }}</b>
                 <small v-if="kitEscolhido && composicaoDoKit(kitEscolhido) !== nomeCurtoDoKit(kitEscolhido)">{{ composicaoDoKit(kitEscolhido) }}</small>
             </div>
-            <span class="pb-barra-preco">{{ formatPrice(precoPor) }}</span>
+            <!-- Mesmo preço do cartão do kit (29/11/2026: a barra mostrava o com cupom e o cartão o sem). -->
+            <span class="pb-barra-preco">{{ formatPrice(kitEscolhido ? precoDoKit(kitEscolhido) : precoPor) }}</span>
             <button type="button" class="pb-btn" data-kzm="comprar:barra-brinquedo" :tabindex="barraBrinquedo ? 0 : -1" :disabled="!inStock || buyingNow" @click="buyNow">{{ inStock ? 'Comprar agora' : 'Esgotado' }}</button>
         </div>
 

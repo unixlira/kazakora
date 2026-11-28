@@ -200,7 +200,12 @@ const letreiro = computed(() => {
 const duvidas = computed(() => {
     const proprias = lista(pg.value.duvidas);
     const doProduto = proprias.length ? proprias : lista(props.anuncio?.duvidas);
-    return [...doProduto.map((d) => [semEmoji(d[0]), semEmoji(d[1])]), ...props.faqLoja];
+    const proprias2 = doProduto.map((d) => [semEmoji(d[0]), semEmoji(d[1])]);
+    // Pergunta da loja que o produto já responde (prazo, troca, pagamento) não repete (29/11/2026: o FAQ dos
+    // Blocos tinha "Qual o prazo de entrega?" e "Qual é o prazo de entrega?" com respostas diferentes).
+    const ASSUNTOS = [/prazo|chega antes/i, /trocar ou devolver|devolu[cç]|devolver/i, /formas? de pagamento|parcel/i];
+    const jaRespondido = (pergunta) => ASSUNTOS.some((r) => r.test(pergunta) && proprias2.some(([p]) => r.test(p)));
+    return [...proprias2, ...props.faqLoja.filter(([p]) => !jaRespondido(p))];
 });
 const abertaFaq = ref(0);
 // Chamadas por cima das fotos (como as etiquetas da referência), em HTML sobre as nossas fotos.

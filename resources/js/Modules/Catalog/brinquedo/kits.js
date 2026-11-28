@@ -53,6 +53,16 @@ export const precoDeDoKit = (variante) => {
 
 export const porUnidade = (variante) => Math.round((precoDoKit(variante) / unidadesDoKit(variante)) * 100) / 100;
 
+/**
+ * Preço por peça (pedido do Lira 29/11/2026, como o "R$ 2,29 por peça" da referência): só com o número
+ * de peças no conteúdo da página (kits.itens[].pecas). Conta do preço do cartão, sem nada inventado.
+ */
+export const porPeca = (variante) => {
+    const pecas = Number(variante?.kit_pecas ?? 0);
+    return pecas > 1 && precoDoKit(variante) > 0 ? Math.round((precoDoKit(variante) / pecas) * 100) / 100 : 0;
+};
+export const rotuloPeca = (variante) => variante?.kit_pecas_rotulo || 'peça';
+
 export const economia = (variante) => {
     const de = precoDeDoKit(variante);
     return de && de > precoDoKit(variante) ? Math.round((de - precoDoKit(variante)) * 100) / 100 : 0;
@@ -90,6 +100,10 @@ export const selosDosKits = (opcoes) => {
             .forEach((variante) => { selos[variante.id] = { texto: 'Mais completo', tom: 'verde' }; });
     }
     if (recomendado) selos[recomendado.id] = { texto: 'Recomendado', tom: 'amarelo', estrela: true };
+    // Selo próprio do conteúdo da página (kits.itens[].selo, 29/11/2026), mantendo a cor do degrau.
+    lista.forEach((variante) => {
+        if (variante.kit_selo) selos[variante.id] = { ...(selos[variante.id] ?? { tom: 'verde' }), texto: variante.kit_selo };
+    });
     return selos;
 };
 
@@ -148,6 +162,10 @@ export const aplicarKits = (opcoes, conteudo) => {
             // Escada de oferta (pedido do Lira 25/11/2026): o que este kit acrescenta ao anterior, numa frase.
             kit_acrescenta: semEmoji(kit.acrescenta ?? '') || null,
             kit_partes: Array.isArray(kit.partes) ? kit.partes.filter((p) => p?.texto).slice(0, 4) : null,
+            // Peças do kit (preço por peça) e selo próprio (29/11/2026).
+            kit_pecas: Number(kit.pecas) > 1 ? Number(kit.pecas) : null,
+            kit_pecas_rotulo: semEmoji(kit.pecas_rotulo ?? '') || null,
+            kit_selo: semEmoji(kit.selo ?? '') || null,
         };
     });
 };

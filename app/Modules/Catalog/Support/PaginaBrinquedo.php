@@ -20,7 +20,10 @@ use App\Modules\Catalog\Models\Product;
  *   detalhes          {titulo, texto, imagem, cards[{titulo, texto, icone}] x4}
  *   comparativo       {titulo, intro, rotulos[comum, nosso], linhas[{texto, comum}]}
  *   familia           {titulo, texto, imagem, citacao}
- *   kits              {titulo, texto, itens[{id, nome, itens, unidades, partes[{texto, icone}]}]} do mais barato ao mais caro
+ *   kits              {titulo, texto, itens[{id, nome, itens, unidades, partes[{texto, icone}], pecas, pecas_rotulo, selo}]} do mais barato ao mais caro
+ *                     pecas = nº de peças (mostra "R$ X por <pecas_rotulo>"); selo = texto do selo no lugar do padrão
+ *   avisos            [{titulo, texto, icone, ate: AAAA-MM-DD}] aviso de entrega na caixa de compra; vale o primeiro
+ *                     ainda no prazo (ex.: "Chega antes do Natal"), e some sozinho depois de "ate"
  *   ctas              {historia, porque, ensina, detalhes, comparativo, familia, passos, garantia, final} texto dos botões
  *   passos            [{titulo, texto, icone}] x4
  *   garantia          [texto] x4

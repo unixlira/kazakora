@@ -67,7 +67,7 @@ const economiaDoKit = (kit) => economia(kit) || economiaVsBase(kit, props.opcoes
             <div class="kb-kc-img">
                 <img v-if="fotoDoKit(kit)" :src="fotoDoKit(kit)" :srcset="srcsetDoKit(kit)" sizes="(max-width: 900px) 92vw, 340px" width="1200" height="1200" :alt="nomeCurtoDoKit(kit)" loading="lazy" decoding="async">
                 <!-- Faixa "o que vem" no alto da foto, com um ícone por brinquedo (como a referência). -->
-                <span class="kb-kc-faixa" aria-hidden="true">
+                <span v-if="!kit.kit_sem_faixa" class="kb-kc-faixa" aria-hidden="true">
                     <template v-for="(item, j) in partesDoKit(kit)" :key="j"><b v-if="j" class="kb-kc-mais">+</b><span><Icone :nome="item.icone" :tamanho="18" :traco="2.4" />{{ item.texto }}</span></template>
                 </span>
             </div>

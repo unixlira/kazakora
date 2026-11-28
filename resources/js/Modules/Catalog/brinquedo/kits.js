@@ -179,6 +179,8 @@ export const aplicarKits = (opcoes, conteudo) => {
             kit_pecas_rotulo: semEmoji(kit.pecas_rotulo ?? '') || null,
             kit_selo: semEmoji(kit.selo ?? '') || null,
             kit_economia_vs: Number(kit.economia_vs) > 1 ? Number(kit.economia_vs) : null,
+            // Foto do kit que já traz o "o que vem" escrito: sem a faixa branca por cima (kits.itens[].faixa = false).
+            kit_sem_faixa: kit.faixa === false,
         };
     });
 };

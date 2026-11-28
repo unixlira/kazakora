@@ -110,7 +110,7 @@ class CatalogoFerraKora extends CatalogoOutroSite
      * Avaliações do produto no site (pedido 2026-10-28: "colocar todas as
      * avaliações que a gente tem na base do KazaKora nos produtos da
      * FerraKora"). As mesmas da página do produto no KazaKora: pai +
-     * variações, com foto/vídeo primeiro e, em cada grupo, da mais recente
+     * variações, com foto/vídeo primeiro (foto com comentário antes da só foto) e, em cada grupo, da mais recente
      * para a mais antiga. Nome como a loja mostra (oculto, sorteado nas
      * importadas); a resposta ao cliente e o canal de origem não saem.
      *
@@ -123,10 +123,7 @@ class CatalogoFerraKora extends CatalogoOutroSite
 
         $lista = $this->avaliacoesDoGrupo($pai)
             ->with(['user:id,name', 'images'])
-            ->withCount('images')
-            ->orderByRaw('images_count > 0 desc')
-            ->latest()
-            ->orderByDesc('id')
+            ->ordemDaVitrine()
             ->forPage($pagina, $porPagina)
             ->get()
             ->map(fn (Review $avaliacao) => [

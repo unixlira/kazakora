@@ -69,6 +69,20 @@ class AvaliacoesFerraKoraTest extends TestCase
         $this->assertStringNotContainsString('Obrigado!', $resposta->getContent());
     }
 
+    public function test_foto_com_comentario_vem_antes_da_so_foto(): void
+    {
+        [$pai] = $this->publicado();
+        $soFoto = Review::create(['product_id' => $pai->id, 'rating' => 5, 'comment' => '', 'reviewer_name' => 'Ana']);
+        ReviewImage::create(['review_id' => $soFoto->id, 'image_url' => 'https://kazakora.com/storage/a.jpg', 'position' => 0]);
+        $completa = Review::create(['product_id' => $pai->id, 'rating' => 5, 'comment' => 'Equipamento muito bom e compacto.', 'reviewer_name' => 'Rui']);
+        $completa->forceFill(['created_at' => now()->subDays(30)])->save();
+        ReviewImage::create(['review_id' => $completa->id, 'image_url' => 'https://kazakora.com/storage/b.jpg', 'position' => 0]);
+
+        $this->getJson('/api/ferrakora/produtos/kz-'.$pai->id.'/avaliacoes')->assertOk()
+            ->assertJsonPath('avaliacoes.0.texto', 'Equipamento muito bom e compacto.')
+            ->assertJsonPath('avaliacoes.1.texto', '');
+    }
+
     public function test_avisa_quando_ha_avaliacao_de_marketplace(): void
     {
         [$pai] = $this->publicado();

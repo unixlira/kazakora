@@ -164,7 +164,7 @@ class WhatsAppWebhookController extends Controller
         $origem = ForaDoMarketing::tocouSair($message) ? ForaDoMarketing::ORIGEM_WHATSAPP_BOTAO : ForaDoMarketing::ORIGEM_WHATSAPP_TEXTO;
         $stored->forceFill(['payload' => array_merge($stored->payload ?? [], ['saida_marketing' => $origem])])->saveQuietly();
 
-        rescue(fn () => app(ForaDoMarketing::class)->sair(null, $message['from'] ?? $conversation->wa_id, $origem), report: true);
+        rescue(fn () => app(ForaDoMarketing::class)->sairDoWhatsApp($message['from'] ?? $conversation->wa_id, $origem), report: true);
 
         if (! Cache::add("whatsapp:saida-marketing:{$conversation->id}", true, now()->addHour())) {
             return;

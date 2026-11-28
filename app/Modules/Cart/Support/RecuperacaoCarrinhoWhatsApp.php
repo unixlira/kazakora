@@ -36,7 +36,7 @@ class RecuperacaoCarrinhoWhatsApp
             $lead->whatsapp_enviado_em !== null => 'A mensagem já foi enviada para este carrinho.',
             ! filled($lead->telefone) && ! filled($lead->email) => 'O carrinho não tem celular nem e-mail.',
             empty($lead->itens) => 'O carrinho não tem produto.',
-            app(ForaDoMarketing::class)->saiu($lead->email, $lead->telefone) => 'O cliente pediu para não receber mensagens de ofertas.',
+            app(ForaDoMarketing::class)->saiuDoWhatsApp($lead->telefone) => 'O cliente pediu para não receber mensagens de ofertas.',
             default => null,
         };
     }

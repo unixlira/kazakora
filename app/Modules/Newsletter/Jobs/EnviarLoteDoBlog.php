@@ -47,7 +47,7 @@ class EnviarLoteDoBlog implements ShouldQueue
 
         NewsletterInscrito::query()->ativos()->whereIn('id', $this->inscritoIds)->each(function (NewsletterInscrito $inscrito) use (&$enviados, $fora) {
             // Saiu do marketing por outro canal (botão Sair do WhatsApp, e-mail do carrinho).
-            if ($fora->saiu($inscrito->email)) {
+            if ($fora->saiuDoEmail($inscrito->email)) {
                 $inscrito->descadastrar();
 
                 return;

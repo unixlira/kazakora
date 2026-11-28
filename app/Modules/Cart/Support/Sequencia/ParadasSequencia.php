@@ -46,7 +46,7 @@ class ParadasSequencia
         }
 
         // Saiu do marketing (botão "Sair" do WhatsApp ou link do e-mail, 28/11/2026).
-        if (app(ForaDoMarketing::class)->saiu($registro->email, $registro->telefone)) {
+        if (app(ForaDoMarketing::class)->saiuDeTodosOsCanais($registro->email, $registro->telefone)) {
             return Registro::PAROU_PEDIU;
         }
 

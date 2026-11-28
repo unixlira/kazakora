@@ -50,16 +50,17 @@ class EnviarCupomLoteJob implements ShouldQueue
         $fora = app(ForaDoMarketing::class);
 
         foreach ($users as $user) {
-            // Saiu do marketing (botão Sair do WhatsApp ou link do e-mail, 28/11/2026).
-            // Conta como falha só para o disparo fechar o total.
-            if ($fora->saiu($user->email, $user->phone)) {
+            // Saiu do marketing por e-mail (link do e-mail, 28/11/2026): sem e-mail
+            // de cupom; o resto segue. Conta como falha só para o disparo fechar o total.
+            $semEmail = $fora->saiuDoEmail($user->email);
+            if ($semEmail && ! $campanhaSite) {
                 $falhas++;
 
                 continue;
             }
 
             try {
-                if (in_array('email', $disparo->canais, true)) {
+                if (! $semEmail && in_array('email', $disparo->canais, true)) {
                     Mail::to($user->email)->send(new CupomPromocional(
                         $user,
                         $disparo->coupon,

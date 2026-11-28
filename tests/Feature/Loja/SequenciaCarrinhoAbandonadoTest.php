@@ -276,13 +276,15 @@ class SequenciaCarrinhoAbandonadoTest extends TestCase
         $joao = Registro::where('email', 'joao@exemplo.com')->sole();
         $this->assertSame(1, $joao->disparos_enviados);
 
-        // Descadastro do e-mail.
+        // Descadastro do e-mail: sai só do e-mail; com celular, a sequência segue no WhatsApp (28/11/2026).
         $this->get(URL::signedRoute('carrinho.sequencia.parar', ['registro' => $joao->id]))->assertRedirect('/');
-        $this->assertSame(Registro::PAROU_PEDIU, $joao->fresh()->motivo_parada);
+        $this->assertTrue(app(\App\Modules\Marketing\Support\ForaDoMarketing::class)->saiuDoEmail('joao@exemplo.com'));
+        $this->assertFalse($joao->fresh()->parado);
         $this->get(route('carrinho.sequencia.parar', ['registro' => $joao->id]))->assertForbidden();
     }
 
-    public function test_parar_no_whatsapp_tira_da_sequencia(): void
+    /** "Parar" no WhatsApp tira só do WhatsApp; com e-mail, a sequência segue por e-mail (28/11/2026). */
+    public function test_parar_no_whatsapp_tira_so_do_whatsapp(): void
     {
         Mail::fake();
         $this->lead([], 60 * 24 * 3);
@@ -296,7 +298,8 @@ class SequenciaCarrinhoAbandonadoTest extends TestCase
             ]]]]],
         ])->assertOk();
 
-        $this->assertSame(Registro::PAROU_PEDIU, Registro::sole()->motivo_parada);
+        $this->assertTrue(app(\App\Modules\Marketing\Support\ForaDoMarketing::class)->saiuDoWhatsApp('5511999990000'));
+        $this->assertFalse(Registro::sole()->parado);
     }
 
     public function test_texto_nunca_fala_de_desconto_e_gemini_fora_da_regra_vira_reserva(): void

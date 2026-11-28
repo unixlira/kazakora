@@ -108,7 +108,8 @@ class BotaoSairMarketingTest extends TestCase
         return Http::recorded(fn (HttpRequest $r) => str_contains($r->url(), '/messages'))->map(fn ($par) => $par[0]->data());
     }
 
-    public function test_botao_sair_para_tudo_confirma_uma_vez_e_a_manuela_nao_responde(): void
+    /** Regra do Lira (28/11/2026): Sair no WhatsApp tira SÓ do WhatsApp; o e-mail continua. */
+    public function test_botao_sair_tira_so_do_whatsapp_confirma_uma_vez_e_a_manuela_nao_responde(): void
     {
         $cliente = User::factory()->create(['email' => 'maria@exemplo.com']);
         NewsletterInscrito::query()->create(['email' => 'maria@exemplo.com', 'status' => NewsletterInscrito::ATIVO]);
@@ -121,11 +122,10 @@ class BotaoSairMarketingTest extends TestCase
         $this->tocarSair('wamid.sair2');
 
         $registro = Registro::sole();
-        $this->assertTrue($registro->parado);
-        $this->assertSame(Registro::PAROU_PEDIU, $registro->motivo_parada);
-        $this->assertFalse($cliente->fresh()->recebe_promocoes);
-        $this->assertSame(NewsletterInscrito::DESCADASTRADO, NewsletterInscrito::sole()->status);
-        $this->assertTrue(MarketingSaida::query()->where('tipo', 'email')->where('valor', 'maria@exemplo.com')->exists());
+        $this->assertFalse($registro->parado, 'O e-mail ainda é canal: a sequência segue por e-mail.');
+        $this->assertTrue((bool) $cliente->fresh()->recebe_promocoes);
+        $this->assertSame(NewsletterInscrito::ATIVO, NewsletterInscrito::sole()->status);
+        $this->assertFalse(MarketingSaida::query()->where('tipo', 'email')->exists());
         $this->assertTrue(MarketingSaida::query()->where('tipo', 'telefone')->where('valor', '551199990000')->exists());
 
         $confirmacoes = WhatsAppMessage::query()->where('direction', 'outbound')->where('body', ForaDoMarketing::CONFIRMACAO)->count();
@@ -134,21 +134,20 @@ class BotaoSairMarketingTest extends TestCase
         $this->assertSame(2, $this->enviados()->count());
         Bus::assertNotDispatched(ReplyWithManuela::class);
 
-        // A sequência não manda mais nada, nem dias depois, nem carrinho novo.
+        // D+3 seria WhatsApp: não vai pelo WhatsApp, vai por e-mail.
         $this->travel(3)->days();
-        $this->lead(['email' => 'maria@exemplo.com']);
         $this->artisan('loja:carrinho-abandonado-sequencia');
         $this->assertSame(2, $this->enviados()->count());
-        Mail::assertNothingSent();
+        Mail::assertSent(\App\Modules\Cart\Mail\SequenciaCarrinho::class);
     }
 
     public function test_resposta_de_botao_interativo_e_sair_digitado_tambem_valem(): void
     {
         $this->mensagem(['id' => 'wamid.i', 'type' => 'interactive', 'interactive' => ['type' => 'button_reply', 'button_reply' => ['id' => 'sair_marketing', 'title' => 'Sair']]]);
-        $this->assertTrue(app(ForaDoMarketing::class)->saiu(null, '5511999990000'));
+        $this->assertTrue(app(ForaDoMarketing::class)->saiuDoWhatsApp('5511999990000'));
 
         $this->mensagem(['id' => 'wamid.t', 'type' => 'text', 'text' => ['body' => 'SAIR']], '5521977776666');
-        $this->assertTrue(app(ForaDoMarketing::class)->saiu(null, '21977776666'));
+        $this->assertTrue(app(ForaDoMarketing::class)->saiuDoWhatsApp('21977776666'));
         Bus::assertNotDispatched(ReplyWithManuela::class);
     }
 
@@ -187,7 +186,8 @@ class BotaoSairMarketingTest extends TestCase
         $this->assertTrue($this->enviados()->contains(fn ($m) => ($m['template']['name'] ?? null) === 'pedido_enviado_kazakora'));
     }
 
-    public function test_link_sair_do_email_do_carrinho_vale_para_tudo(): void
+    /** Link do e-mail tira SÓ do e-mail; o WhatsApp continua. */
+    public function test_link_sair_do_email_do_carrinho_tira_so_do_email(): void
     {
         config(['services.whatsapp.templates.carrinho_lembrete' => null, 'services.whatsapp.templates.carrinho_lembrete_imagem' => null]);
         $this->lead();
@@ -197,16 +197,29 @@ class BotaoSairMarketingTest extends TestCase
         $this->get(URL::signedRoute('carrinho.sequencia.parar', ['registro' => $registro->id]))->assertRedirect('/');
 
         $fora = app(ForaDoMarketing::class);
-        $this->assertTrue($fora->saiu('maria@exemplo.com'));
-        $this->assertTrue($fora->saiu(null, '5511999990000'));
-        $this->assertSame(Registro::PAROU_PEDIU, $registro->fresh()->motivo_parada);
+        $this->assertTrue($fora->saiuDoEmail('maria@exemplo.com'));
+        $this->assertFalse($fora->saiuDoWhatsApp('5511999990000'));
+        $this->assertFalse($registro->fresh()->parado, 'Tem celular: o WhatsApp ainda é canal.');
     }
 
-    public function test_caderno_pula_quem_saiu_e_o_sair_do_caderno_vale_para_tudo(): void
+    public function test_quem_saiu_dos_dois_canais_sai_da_sequencia(): void
+    {
+        $this->lead();
+        $this->artisan('loja:carrinho-abandonado-sequencia');
+        $fora = app(ForaDoMarketing::class);
+        $fora->sairDoEmail('maria@exemplo.com', ForaDoMarketing::ORIGEM_EMAIL_CARRINHO);
+        $fora->sairDoWhatsApp('5511999990000', ForaDoMarketing::ORIGEM_WHATSAPP_BOTAO);
+
+        $this->artisan('loja:carrinho-abandonado-sequencia');
+
+        $this->assertSame(Registro::PAROU_PEDIU, Registro::sole()->motivo_parada);
+    }
+
+    public function test_caderno_pula_quem_saiu_do_email_e_o_sair_do_caderno_vale_para_o_email(): void
     {
         $maria = NewsletterInscrito::query()->create(['email' => 'maria@exemplo.com', 'status' => NewsletterInscrito::ATIVO]);
         $joao = NewsletterInscrito::query()->create(['email' => 'joao@exemplo.com', 'status' => NewsletterInscrito::ATIVO]);
-        app(ForaDoMarketing::class)->sair('maria@exemplo.com', null, ForaDoMarketing::ORIGEM_WHATSAPP_BOTAO);
+        app(ForaDoMarketing::class)->sairDoEmail('maria@exemplo.com', ForaDoMarketing::ORIGEM_EMAIL_CARRINHO);
         $maria->forceFill(['status' => NewsletterInscrito::ATIVO])->save();
 
         (new EnviarLoteDoBlog('blog:teste', 'Assunto', [], [$maria->id, $joao->id]))->handle();
@@ -215,13 +228,13 @@ class BotaoSairMarketingTest extends TestCase
         $this->assertSame(NewsletterInscrito::DESCADASTRADO, $maria->fresh()->status);
 
         $this->get(route('newsletter.sair', $joao->token));
-        $this->assertTrue(app(ForaDoMarketing::class)->saiu('joao@exemplo.com'));
+        $this->assertTrue(app(ForaDoMarketing::class)->saiuDoEmail('joao@exemplo.com'));
     }
 
     public function test_campanha_de_whatsapp_pula_quem_saiu(): void
     {
-        app(ForaDoMarketing::class)->sair(null, '5511999990000', ForaDoMarketing::ORIGEM_WHATSAPP_BOTAO);
-        $this->assertFalse(app(ForaDoMarketing::class)->saiu(null, '11 99999-0001'));
+        app(ForaDoMarketing::class)->sairDoWhatsApp('5511999990000', ForaDoMarketing::ORIGEM_WHATSAPP_BOTAO);
+        $this->assertFalse(app(ForaDoMarketing::class)->saiuDoWhatsApp('11 99999-0001'));
 
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
         $this->actingAs($admin)->post(route('admin.whatsapp.disparos.enviar'), [

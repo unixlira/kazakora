@@ -53,7 +53,7 @@ class LembrarCarrinhosAbandonados extends Command
 
         if (! $email || empty($carrinho->itens) || $this->jaComprou($carrinho, $cliente, $email)
             || ($cliente && $cliente->recebe_promocoes === false)
-            || app(ForaDoMarketing::class)->saiu($email, $cliente?->phone)) {
+            || app(ForaDoMarketing::class)->saiuDoEmail($email)) {
             $carrinho->forceFill(['lembretes_parados' => true])->save();
 
             return false;

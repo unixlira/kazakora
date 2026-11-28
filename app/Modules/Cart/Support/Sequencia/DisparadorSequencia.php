@@ -83,13 +83,15 @@ class DisparadorSequencia
     /** Canal que sairia agora para o disparo $numero: [] ou ['whatsapp'] ou ['email']. */
     public function canais(Registro $registro, int $numero): array
     {
-        $email = $registro->email && ! self::saiuDoCaderno($registro->email);
+        // Saída por canal (28/11/2026): quem saiu do e-mail ainda recebe WhatsApp, e vice-versa.
+        $fora = app(ForaDoMarketing::class);
+        $email = $registro->email && ! self::saiuDoCaderno($registro->email) && ! $fora->saiuDoEmail($registro->email);
 
         if (CalendarioSequencia::canal($numero) === 'email') {
             return $email ? ['email'] : [];
         }
 
-        if ($registro->telefone && $this->templateWhatsApp($registro, $numero)) {
+        if ($registro->telefone && ! $fora->saiuDoWhatsApp($registro->telefone) && $this->templateWhatsApp($registro, $numero)) {
             return ['whatsapp'];
         }
 
@@ -213,7 +215,7 @@ class DisparadorSequencia
 
         // Última trava antes de mandar (o botão do painel chama direto aqui):
         // quem saiu do marketing não recebe nada (28/11/2026).
-        if (app(ForaDoMarketing::class)->saiu($registro->email, $registro->telefone)) {
+        if (app(ForaDoMarketing::class)->saiuDeTodosOsCanais($registro->email, $registro->telefone)) {
             $registro->parar(Registro::PAROU_PEDIU);
 
             return 'pulado';

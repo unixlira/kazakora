@@ -10,8 +10,11 @@ use App\Modules\WhatsApp\Support\WhatsAppPhone;
 
 /**
  * Quando a sequência de carrinho abandonado para (pedido do Lira 21/11/2026):
- * - comprou: pedido PAGO (pago, enviado ou entregue) do mesmo e-mail, telefone
- *   ou usuário depois do abandono, ou o lead do checkout virou "convertido".
+ * - comprou: QUALQUER pedido PAGO (pago, enviado ou entregue) do mesmo e-mail,
+ *   telefone ou usuário, de qualquer data, ou o lead do checkout virou
+ *   "convertido". Antes valia só pedido feito depois do abandono, e a cliente
+ *   que comprou em 24/11 e abriu outro checkout em 25/11 recebeu remarketing
+ *   com o pedido já enviado (Lira, 28/11/2026: quem já comprou não recebe).
  *   Pedido só gerado (Pix/boleto esperando) ou cancelado não para: a sequência
  *   segue até o pagamento (decisão do Lira em 25/11/2026);
  * - pediu_parar: respondeu "parar"/"sair" no WhatsApp ou clicou no
@@ -116,12 +119,10 @@ class ParadasSequencia
             }
         }
 
-        $desde = $registro->abandonado_em ?? $registro->created_at;
         [$emails, $userIds] = $this->identidades($registro);
 
         if (($emails || $userIds) && Order::query()
             ->whereIn('status', self::STATUS_PAGOS)
-            ->where('created_at', '>=', $desde)
             ->where(fn ($q) => $q
                 ->when($emails, fn ($q) => $q->orWhereIn('shipping_email', $emails))
                 ->when($userIds, fn ($q) => $q->orWhereIn('user_id', $userIds)))
@@ -138,7 +139,6 @@ class ParadasSequencia
 
         return Order::query()
             ->whereIn('status', self::STATUS_PAGOS)
-            ->where('created_at', '>=', $desde)
             ->where(fn ($q) => $q->where('shipping_phone', 'like', '%'.$final)->orWhere('shipping_whatsapp', 'like', '%'.$final))
             ->limit(50)
             ->get(['shipping_phone', 'shipping_whatsapp'])

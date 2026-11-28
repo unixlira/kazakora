@@ -738,10 +738,7 @@ class CatalogController extends Controller
         return Review::query()
             ->whereIn('product_id', self::idsDasAvaliacoes($product))
             ->with(['user:id,name', 'images'])
-            ->withCount('images')
-            ->orderByRaw('images_count > 0 desc')
-            ->latest()
-            ->orderByDesc('id')
+            ->ordemDaVitrine()
             ->when($quantidade !== null, fn ($query) => $query->skip($pular)->take($quantidade))
             ->get()
             // Nome oculto: o usuário não vai no JSON da página.

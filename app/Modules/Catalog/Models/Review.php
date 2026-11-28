@@ -5,6 +5,7 @@ namespace App\Modules\Catalog\Models;
 use App\Models\User;
 use App\Modules\Catalog\Http\Controllers\CatalogController;
 use App\Support\NomeBrasileiro;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -96,6 +97,29 @@ class Review extends Model
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);
+    }
+
+    /** Texto a partir do qual a avaliação conta como "com comentário" na ordem da vitrine. */
+    public const TEXTO_MINIMO_VITRINE = 15;
+
+    /**
+     * Ordem das avaliações na página do produto (KazaKora e API da FerraKora).
+     * Pedido 2026-10-20: com foto/vídeo primeiro e, em cada grupo, da mais recente
+     * para a mais antiga, sem olhar a nota. Campanha do Compressor (30/11/2026):
+     * dentro do grupo com foto, a que também tem comentário vem antes da que é só
+     * foto, para o visitante do anúncio ver primeiro a prova completa
+     * ("Muito bom, funciona todas as funções" + foto) e não um quadro vazio.
+     */
+    public function scopeOrdemDaVitrine(Builder $query): Builder
+    {
+        $minimo = self::TEXTO_MINIMO_VITRINE;
+
+        return $query
+            ->withCount('images')
+            ->orderByRaw("(images_count > 0 and length(coalesce(comment, '')) >= {$minimo}) desc")
+            ->orderByRaw('images_count > 0 desc')
+            ->latest()
+            ->orderByDesc('id');
     }
 
     public function images(): HasMany

@@ -308,4 +308,39 @@ class LeveDoisTest extends TestCase
         $this->assertStringNotContainsString('cost', $resposta->getContent());
         $this->assertStringNotContainsString('custo', $resposta->getContent());
     }
+
+    public function test_checkout_oferece_o_segundo_com_o_cupom_do_dia_e_some_depois_de_aplicar(): void
+    {
+        $produto = $this->produto();
+        $this->post('/carrinho', ['product_id' => $produto->id, 'quantity' => 1]);
+        $this->get('/finalizacao')->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('leveDoisOferta', null)->etc());
+
+        $this->artisan('loja:cupom-leve2');
+        LeveDois::esquecer();
+        $this->get('/finalizacao')->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->where('leveDoisOferta.produto_id', $produto->id)
+                ->where('leveDoisOferta.preco', 138.9)
+                ->where('leveDoisOferta.code', 'LEVE22811')
+                ->etc());
+
+        // O clique: 2ª unidade + cupom. Depois a opção some.
+        $this->patchJson("/finalizacao/itens/{$produto->id}", ['quantity' => 2])->assertOk();
+        $this->postJson('/finalizacao/cupom', ['code' => 'LEVE22811'])->assertOk();
+        LeveDois::esquecer();
+        $this->get('/finalizacao')->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('leveDoisOferta', null)->etc());
+    }
+
+    public function test_checkout_nao_oferece_quando_ja_tem_duas_unidades(): void
+    {
+        $this->artisan('loja:cupom-leve2');
+        $produto = $this->produto();
+        $this->post('/carrinho', ['product_id' => $produto->id, 'quantity' => 2]);
+
+        $this->assertNull(LeveDois::paraCheckout([['product' => $produto, 'quantity' => 2]]));
+        $this->assertNotNull(LeveDois::paraCheckout([['product' => $produto, 'quantity' => 1]]));
+        $this->assertNull(LeveDois::paraCheckout([['product' => $produto, 'quantity' => 1]], 'leve22811'));
+    }
 }

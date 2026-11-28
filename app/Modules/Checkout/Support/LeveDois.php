@@ -278,6 +278,46 @@ class LeveDois
         return $precos === [] ? null : ['code' => $cupom->code, 'precos' => $precos];
     }
 
+    /**
+     * Checkout (pedido do Lira 28/11/2026): oferta "Compre 1, o 2º sai por
+     * R$ X com o cupom do dia" como opção no resumo, embaixo dos itens (depois
+     * do PDF de brinde). O primeiro item da promoção com 1 unidade e estoque
+     * para a 2ª. Null sem cupom hoje, com o cupom já aplicado ou sem item.
+     *
+     * @param  iterable<mixed>  $itens  itens do carrinho: [product, quantity]
+     * @return array{produto_id: int, nome: string, preco: float, code: string}|null
+     */
+    public static function paraCheckout(iterable $itens, ?string $cupomAplicado = null): ?array
+    {
+        $cupom = self::cupomDoDia();
+        if (! $cupom || ($cupomAplicado !== null && Coupon::normalizar($cupomAplicado) === Coupon::normalizar($cupom->code))) {
+            return null;
+        }
+
+        foreach ($itens as $item) {
+            $produto = data_get($item, 'product');
+            if (! $produto instanceof Product || (int) data_get($item, 'quantity', 0) !== 1 || $produto->emOferta()) {
+                continue;
+            }
+            if ($produto->stock !== null && (int) $produto->stock < 2) {
+                continue;
+            }
+            $x = self::precoSegunda($produto);
+            if ($x === null) {
+                continue;
+            }
+
+            return [
+                'produto_id' => (int) $produto->id,
+                'nome' => $produto->nomeParaPedido(),
+                'preco' => $x,
+                'code' => $cupom->code,
+            ];
+        }
+
+        return null;
+    }
+
     private static function memoria(): array
     {
         return app()->bound(self::MEMORIA) ? (array) app(self::MEMORIA) : [];

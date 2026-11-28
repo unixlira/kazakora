@@ -157,7 +157,7 @@ class SequenciaNovaCarrinhoTest extends TestCase
                 && str_contains($mail->linkProduto, '/produtos/microfone-de-lapela')
                 && str_contains($html, 'Caderno KazaKora')
                 && str_contains($html, 'Ver o produto')
-                && str_contains($html, 'Sair com 1 clique');
+                && str_contains($html, 'Sair: não quero mais receber');
         });
         $registro->refresh();
         $this->assertSame(3, $registro->disparos_enviados);

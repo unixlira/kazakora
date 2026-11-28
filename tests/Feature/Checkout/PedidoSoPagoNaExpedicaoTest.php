@@ -97,6 +97,33 @@ class PedidoSoPagoNaExpedicaoTest extends TestCase
         $this->assertSame([$order->id], collect($this->painel('pulse')->json('recent'))->pluck('id')->all());
     }
 
+    public function test_pedido_de_marketplace_importado_agora_com_data_antiga_do_canal_toca(): void
+    {
+        $this->travel(-1)->days();
+        $antigo = $this->pedido(Order::STATUS_PAID, ['origin' => 'shopee']);
+        $antigo->fulfillmentEvents()->delete();
+        $this->travelBack();
+        $this->assertSame([], $this->painel('pulse')->json('recent'));
+
+        $antigo->fulfillmentEvents()->create(['step' => 'webhook_received', 'status' => 'success', 'message' => 'Pedido importado do canal shopee']);
+
+        $this->assertSame([$antigo->id], collect($this->painel('pulse')->json('recent'))->pluck('id')->all());
+    }
+
+    public function test_pedido_importado_ha_mais_de_15_minutos_nao_volta_a_tocar(): void
+    {
+        $this->travel(-1)->days();
+        $velho = $this->pedido(Order::STATUS_PAID, ['origin' => 'shopee']);
+        $velho->fulfillmentEvents()->delete();
+        $this->travelBack();
+        $this->travel(-30)->minutes();
+        $velho->fulfillmentEvents()->create(['step' => 'webhook_received', 'status' => 'success', 'message' => 'Pedido importado do canal shopee']);
+        $this->travelBack();
+        $velho->fulfillmentEvents()->create(['step' => 'webhook_received', 'status' => 'success', 'message' => 'Webhook reentregue (shopee), status=paid']);
+
+        $this->assertSame([], $this->painel('pulse')->json('recent'));
+    }
+
     public function test_pix_abandonado_cancelado_nao_aparece_nos_cancelados_do_korasync(): void
     {
         $abandonado = $this->pedido(Order::STATUS_CANCELLED);

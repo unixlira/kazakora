@@ -253,6 +253,11 @@ class DashboardAgentController extends Controller
             ->whereNotIn('status', [Order::STATUS_AWAITING_PAYMENT, Order::STATUS_PENDING, Order::STATUS_CANCELLED])
             ->where(fn ($query) => $query
                 ->where('created_at', '>=', $desde)
+                // Pedido de marketplace entra com a data do canal: venda paga
+                // tarde (Shopee) ou trazida depois pela sincronização chegava com
+                // created_at velho e não tocava (Lira 28/11/2026). Conta também a
+                // hora em que o pedido entrou aqui (1º evento da linha do tempo).
+                ->orWhereRaw('(select min(e.created_at) from order_fulfillment_events e where e.order_id = orders.id) >= ?', [$desde])
                 ->orWhereHas('payments', fn ($pagamento) => $pagamento
                     ->whereIn('status', [Payment::STATUS_AUTHORIZED, Payment::STATUS_CAPTURED])
                     ->where('updated_at', '>=', $desde)))

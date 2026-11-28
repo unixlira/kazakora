@@ -92,4 +92,28 @@ class OrigemVisitaTest extends TestCase
         $this->assertSame([null, null], OrigemVisita::clickId(['utm_source' => 'x', 'fbclid' => '']));
         $this->assertSame([null, null], OrigemVisita::clickId(['fbclid' => ['array']]));
     }
+
+    public function test_organico_e_post_newsletter_e_busca_sem_anuncio(): void
+    {
+        $this->assertTrue(OrigemVisita::organico(OrigemVisita::classificar('https://l.instagram.com/', ['utm_source' => 'instagram', 'utm_medium' => 'organico'], 'fbclid'), 'organico'));
+        $this->assertTrue(OrigemVisita::organico(OrigemVisita::classificar('https://l.facebook.com/', [], 'fbclid')));
+        $this->assertTrue(OrigemVisita::organico(OrigemVisita::classificar(null, ['utm_source' => 'newsletter', 'utm_medium' => 'email']), 'email'));
+        $this->assertTrue(OrigemVisita::organico(OrigemVisita::classificar(null, ['utm_source' => 'tiktok', 'utm_medium' => 'organico']), 'organico'));
+        $this->assertTrue(OrigemVisita::organico(OrigemVisita::classificar('https://www.google.com/')));
+    }
+
+    public function test_anuncio_remarketing_direto_e_interno_nao_sao_organicos(): void
+    {
+        $this->assertFalse(OrigemVisita::organico(OrigemVisita::classificar('https://instagram.com/', ['utm_source' => 'meta', 'utm_medium' => 'cpc'], 'fbclid'), 'cpc'));
+        $this->assertFalse(OrigemVisita::organico('instagram', 'paid'));
+        $this->assertFalse(OrigemVisita::organico(OrigemVisita::classificar(null, ['utm_source' => 'whatsapp', 'utm_medium' => 'carrinho_abandonado']), 'carrinho_abandonado'));
+        $this->assertFalse(OrigemVisita::organico('direto'));
+        $this->assertFalse(OrigemVisita::organico('interno'));
+        $this->assertFalse(OrigemVisita::organico(null));
+    }
+
+    public function test_audience_network_da_meta_e_anuncio(): void
+    {
+        $this->assertSame('meta_ads', OrigemVisita::classificar('https://l.facebook.com/', ['utm_source' => 'an', 'utm_medium' => 'paid'], 'fbclid'));
+    }
 }

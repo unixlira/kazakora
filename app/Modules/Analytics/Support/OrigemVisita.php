@@ -15,6 +15,12 @@ namespace App\Modules\Analytics\Support;
  *  5. Nada disso = Direto (digitou, favorito, app que não manda Referer).
  *
  * Visita gravada antes disso não tem chave (null) e aparece como "Sem dado".
+ *
+ * Orgânico (pedido do Lira 28/11/2026): a visita que veio de rede social,
+ * e-mail da newsletter, WhatsApp ou busca SEM ser anúncio ganha a marca
+ * "Orgânico" no histórico de origem da tela Visitas (organico()). Os links
+ * dos posts da máquina de redes saem com utm_medium=organico; os anúncios
+ * da Meta saem com utm_medium=cpc/paid, então fbclid sem UTM é orgânico.
  */
 class OrigemVisita
 {
@@ -55,7 +61,7 @@ class OrigemVisita
     /** utm_source (minúsculo) → chave. */
     private const UTM_SOURCES = [
         'instagram' => 'instagram', 'ig' => 'instagram', 'insta' => 'instagram',
-        'facebook' => 'facebook', 'fb' => 'facebook', 'messenger' => 'facebook',
+        'facebook' => 'facebook', 'fb' => 'facebook', 'messenger' => 'facebook', 'an' => 'facebook',
         'meta' => 'meta', 'metaads' => 'meta_ads', 'meta_ads' => 'meta_ads', 'facebook_ads' => 'meta_ads', 'fb_ads' => 'meta_ads',
         'google' => 'google', 'googleads' => 'google_ads', 'google_ads' => 'google_ads', 'adwords' => 'google_ads',
         'tiktok' => 'tiktok', 'tiktokads' => 'tiktok_ads', 'tiktok_ads' => 'tiktok_ads',
@@ -77,6 +83,15 @@ class OrigemVisita
         'google' => 'google_ads', 'facebook' => 'meta_ads', 'instagram' => 'meta_ads', 'meta' => 'meta_ads',
         'tiktok' => 'tiktok_ads', 'bing' => 'bing_ads',
     ];
+
+    /** Origens que podem ser orgânicas (sem anúncio no meio). */
+    private const PODEM_SER_ORGANICAS = [
+        'instagram', 'facebook', 'meta', 'google', 'tiktok', 'whatsapp', 'youtube', 'bing', 'x',
+        'pinterest', 'linkedin', 'kwai', 'telegram', 'email',
+    ];
+
+    /** utm_medium dos nossos disparos automáticos (remarketing): não é orgânico. */
+    private const MEDIUM_AUTOMATICO = '/^(carrinho[_-]?abandonado|remarketing|retargeting|recuperacao|lembrete)$/';
 
     private const MEDIUM_PAGO = '/^(cpc|ppc|cpm|cpv|paid|paid[_-]?social|paidsocial|ads?|display|banner|retargeting|remarketing)$/';
 
@@ -158,6 +173,23 @@ class OrigemVisita
         };
 
         return $porClique ?? $porReferer ?? 'direto';
+    }
+
+    /**
+     * Veio do orgânico: rede social, newsletter, WhatsApp ou busca, sem ser
+     * anúncio (chave *_ads ou utm_medium pago) nem disparo automático
+     * (carrinho abandonado).
+     */
+    public static function organico(?string $chave, ?string $utmMedium = null): bool
+    {
+        if ($chave === null || ! in_array($chave, self::PODEM_SER_ORGANICAS, true)) {
+            return false;
+        }
+
+        $medium = self::normalizar($utmMedium);
+
+        return $medium === null
+            || (preg_match(self::MEDIUM_PAGO, $medium) !== 1 && preg_match(self::MEDIUM_AUTOMATICO, $medium) !== 1);
     }
 
     /** Rótulo para a tela. "Outro site" leva o domínio; campanha desconhecida leva o utm_source. */

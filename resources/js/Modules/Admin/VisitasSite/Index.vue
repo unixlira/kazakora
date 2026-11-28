@@ -421,6 +421,8 @@ const confirmarApagar = () => {
                             <li v-for="(e, i) in detalhe.dados.entradas" :key="i" class="text-sm">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <span class="rounded-full px-2.5 py-0.5 text-xs font-medium" :class="corOrigem(e.chave)">{{ e.rotulo }}</span>
+                                    <span v-if="e.organico" class="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                        title="Veio de post, newsletter, WhatsApp ou busca, sem anúncio">Orgânico</span>
                                     <span class="text-xs tabular-nums text-slate-500 dark:text-slate-400">{{ e.quando }}</span>
                                     <span class="text-xs text-slate-500 dark:text-slate-400">entrou em <span class="font-mono">{{ e.path }}</span></span>
                                 </div>
@@ -599,7 +601,7 @@ const confirmarApagar = () => {
                                         </div>
                                         <div>
                                             <dt class="text-slate-500 dark:text-slate-400">De onde veio</dt>
-                                            <dd>{{ v.origem?.rotulo ?? '—' }}<template v-if="v.origem?.utm_campaign"> · {{ v.origem.utm_campaign }}</template></dd>
+                                            <dd>{{ v.origem?.rotulo ?? '—' }}<template v-if="v.origem?.organico"> · <span class="font-semibold text-emerald-700 dark:text-emerald-300">Orgânico</span></template><template v-if="v.origem?.utm_campaign"> · {{ v.origem.utm_campaign }}</template></dd>
                                         </div>
                                         <div>
                                             <dt class="text-slate-500 dark:text-slate-400">Aparelho</dt>

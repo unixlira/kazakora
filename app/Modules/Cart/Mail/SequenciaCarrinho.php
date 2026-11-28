@@ -6,6 +6,7 @@ use App\Modules\Cart\Models\CarrinhoAbandonadoSequencia;
 use App\Support\MarcaDoEmail;
 use App\Support\SiteAtual;
 use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Headers;
 use Illuminate\Support\Facades\URL;
 
 /**
@@ -64,7 +65,18 @@ class SequenciaCarrinho extends Mailable
                 'link' => $this->link,
                 'lembrete' => $this->numero === 1,
                 'promocao' => $this->promocao,
-                'linkParar' => URL::signedRoute('carrinho.sequencia.parar', ['registro' => $this->registro->id]),
+                'linkParar' => $this->linkParar(),
             ]);
+    }
+
+    /** Botão "Cancelar inscrição" do Gmail/Outlook leva ao mesmo "Sair" do rodapé (28/11/2026). */
+    public function headers(): Headers
+    {
+        return new Headers(text: ['List-Unsubscribe' => '<'.$this->linkParar().'>']);
+    }
+
+    private function linkParar(): string
+    {
+        return URL::signedRoute('carrinho.sequencia.parar', ['registro' => $this->registro->id]);
     }
 }

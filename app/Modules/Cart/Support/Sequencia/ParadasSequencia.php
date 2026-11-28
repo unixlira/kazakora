@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Modules\Cart\Models\CarrinhoAbandonadoSequencia as Registro;
 use App\Modules\Checkout\Models\LeadCheckout;
 use App\Modules\Checkout\Models\Order;
+use App\Modules\Marketing\Support\ForaDoMarketing;
 use App\Modules\WhatsApp\Support\WhatsAppPhone;
 
 /**
@@ -17,8 +18,9 @@ use App\Modules\WhatsApp\Support\WhatsAppPhone;
  *   com o pedido já enviado (Lira, 28/11/2026: quem já comprou não recebe).
  *   Pedido só gerado (Pix/boleto esperando) ou cancelado não para: a sequência
  *   segue até o pagamento (decisão do Lira em 25/11/2026);
- * - pediu_parar: respondeu "parar"/"sair" no WhatsApp ou clicou no
- *   descadastro do e-mail;
+ * - pediu_parar: respondeu "parar"/"sair" ou tocou no botão "Sair" no
+ *   WhatsApp, clicou no descadastro do e-mail, ou está em marketing_saidas
+ *   (ForaDoMarketing, 28/11/2026);
  * - sem_promocoes: o cliente desmarcou receber promoções (`recebe_promocoes`);
  * - sem_contato: nem e-mail nem celular;
  * - fim: mandou os 4 disparos (D+1, D+3, D+5, D+7), ou passou do D+7 (com
@@ -41,6 +43,11 @@ class ParadasSequencia
     {
         if ($this->comprou($registro)) {
             return Registro::PAROU_COMPROU;
+        }
+
+        // Saiu do marketing (botão "Sair" do WhatsApp ou link do e-mail, 28/11/2026).
+        if (app(ForaDoMarketing::class)->saiu($registro->email, $registro->telefone)) {
+            return Registro::PAROU_PEDIU;
         }
 
         $cliente = $this->cliente($registro);

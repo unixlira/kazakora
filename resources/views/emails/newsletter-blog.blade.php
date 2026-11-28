@@ -35,8 +35,9 @@
 
     @include('emails.partials.botao', ['url' => $linkBlog, 'texto' => 'Ver tudo no blog', 'cor' => $marcaEmail['cor'] ?? '#f27a2a'])
 
+    @include('emails.partials.sair', ['url' => $linkSair])
+
     <p style="margin: 0; text-align: center; color: #9ca3af; font-size: 12px; line-height: 1.6;">
-        Você recebe este e-mail porque se inscreveu na newsletter da KazaKora (kazakora.com).<br>
-        Não quer mais receber? <a href="{{ $linkSair }}" style="color: #9ca3af;">Sair da lista com 1 clique</a>.
+        Você recebe este e-mail porque se inscreveu na newsletter da KazaKora (kazakora.com).
     </p>
 @endsection

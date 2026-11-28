@@ -6,6 +6,7 @@ use App\Modules\Cart\Mail\CadernoDoCarrinho;
 use App\Modules\Cart\Mail\SequenciaCarrinho;
 use App\Modules\Cart\Models\CarrinhoAbandonadoSequencia as Registro;
 use App\Modules\Catalog\Models\Product;
+use App\Modules\Marketing\Support\ForaDoMarketing;
 use App\Modules\Newsletter\Models\NewsletterInscrito;
 use App\Modules\WhatsApp\Models\WhatsAppConversation;
 use App\Modules\WhatsApp\Models\WhatsAppMessage;
@@ -206,6 +207,14 @@ class DisparadorSequencia
         $numero = $registro->disparos_enviados + 1;
         if ($numero > CalendarioSequencia::TOTAL) {
             $registro->parar(Registro::PAROU_FIM);
+
+            return 'pulado';
+        }
+
+        // Última trava antes de mandar (o botão do painel chama direto aqui):
+        // quem saiu do marketing não recebe nada (28/11/2026).
+        if (app(ForaDoMarketing::class)->saiu($registro->email, $registro->telefone)) {
+            $registro->parar(Registro::PAROU_PEDIU);
 
             return 'pulado';
         }

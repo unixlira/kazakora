@@ -12,7 +12,7 @@ const props = defineProps({
 
 const textos = {
     confirmado: { titulo: 'Inscrição confirmada!', texto: 'Pronto! A partir de agora você recebe as novidades, ofertas e matérias do blog da KazaKora no seu e-mail.', icone: 'fa-circle-check text-green-600' },
-    descadastrado: { titulo: 'Você saiu da newsletter', texto: 'Não vamos mais mandar a newsletter para este e-mail. E-mails do seu pedido (confirmação, envio) continuam chegando normalmente.', icone: 'fa-circle-check text-store-fg' },
+    descadastrado: { titulo: 'Pronto, você saiu', texto: 'Você não vai mais receber nossas mensagens de ofertas: nem o Caderno, nem lembretes de carrinho, nem promoções, por e-mail ou WhatsApp. Avisos do seu pedido (confirmação, envio, entrega) continuam chegando normalmente.', icone: 'fa-circle-check text-store-fg' },
     invalido: { titulo: 'Link inválido', texto: 'Esse link não existe mais ou foi copiado pela metade. Se quiser se inscrever, use o campo no fim da página.', icone: 'fa-circle-exclamation text-amber-600' },
 };
 const atual = computed(() => textos[props.situacao] ?? textos.invalido);

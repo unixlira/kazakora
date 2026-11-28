@@ -4,6 +4,7 @@ namespace App\Modules\Newsletter\Support;
 
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Support\LeadsDigitados;
+use App\Modules\Marketing\Support\ForaDoMarketing;
 use App\Modules\Newsletter\Models\NewsletterInscrito;
 
 /**
@@ -33,7 +34,7 @@ class InscreverCliente
         $email = NewsletterInscrito::normalizarEmail($email);
 
         $inscrito = NewsletterInscrito::query()->where('email', $email)->first();
-        if ($inscrito?->status === NewsletterInscrito::DESCADASTRADO) {
+        if ($inscrito?->status === NewsletterInscrito::DESCADASTRADO || app(ForaDoMarketing::class)->saiu($email, $order->shipping_whatsapp ?: $order->shipping_phone)) {
             return 'descadastrado';
         }
         if ($inscrito?->ativo()) {

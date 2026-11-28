@@ -3,6 +3,8 @@
 namespace App\Modules\Newsletter\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Marketing\Models\MarketingSaida;
+use App\Modules\Marketing\Support\ForaDoMarketing;
 use App\Modules\Newsletter\Mail\ConfirmarInscricao;
 use App\Modules\Newsletter\Models\NewsletterInscrito;
 use Illuminate\Http\JsonResponse;
@@ -78,6 +80,10 @@ class NewsletterController extends Controller
     {
         $inscrito = NewsletterInscrito::query()->where('token', $token)->first();
         $inscrito?->confirmar();
+        // Inscrição nova com duplo opt-in é consentimento novo: o e-mail volta a receber.
+        if ($inscrito) {
+            MarketingSaida::query()->where('tipo', MarketingSaida::EMAIL)->where('valor', $inscrito->email)->delete();
+        }
 
         return Inertia::render('Newsletter/Resultado', [
             'situacao' => $inscrito ? 'confirmado' : 'invalido',
@@ -88,7 +94,7 @@ class NewsletterController extends Controller
     public function sair(string $token): Response
     {
         $inscrito = NewsletterInscrito::query()->where('token', $token)->first();
-        $inscrito?->descadastrar();
+        $this->sairDeTudo($inscrito);
 
         return Inertia::render('Newsletter/Resultado', [
             'situacao' => $inscrito ? 'descadastrado' : 'invalido',
@@ -99,8 +105,22 @@ class NewsletterController extends Controller
     /** RFC 8058: botão "Cancelar inscrição" do Gmail/Yahoo manda POST sem CSRF. */
     public function sairUmClique(string $token): HttpResponse
     {
-        NewsletterInscrito::query()->where('token', $token)->first()?->descadastrar();
+        $this->sairDeTudo(NewsletterInscrito::query()->where('token', $token)->first());
 
         return response('', 204);
+    }
+
+    /**
+     * Sair do Caderno vale para todo o marketing (28/11/2026): carrinho
+     * abandonado, cupons e campanhas de WhatsApp também param.
+     */
+    private function sairDeTudo(?NewsletterInscrito $inscrito): void
+    {
+        if (! $inscrito) {
+            return;
+        }
+
+        $inscrito->descadastrar();
+        rescue(fn () => app(ForaDoMarketing::class)->sair($inscrito->email, null, ForaDoMarketing::ORIGEM_NEWSLETTER), report: true);
     }
 }

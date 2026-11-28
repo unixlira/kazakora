@@ -6,6 +6,7 @@ use App\Modules\Cart\Models\CarrinhoAbandonadoSequencia as Registro;
 use App\Modules\Cart\Support\Sequencia\DisparadorSequencia;
 use App\Modules\Cart\Support\Sequencia\ImportadorSequencia;
 use App\Modules\Checkout\Models\LeadCheckout;
+use App\Modules\Marketing\Support\ForaDoMarketing;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -35,6 +36,7 @@ class RecuperacaoCarrinhoWhatsApp
             $lead->whatsapp_enviado_em !== null => 'A mensagem já foi enviada para este carrinho.',
             ! filled($lead->telefone) && ! filled($lead->email) => 'O carrinho não tem celular nem e-mail.',
             empty($lead->itens) => 'O carrinho não tem produto.',
+            app(ForaDoMarketing::class)->saiu($lead->email, $lead->telefone) => 'O cliente pediu para não receber mensagens de ofertas.',
             default => null,
         };
     }

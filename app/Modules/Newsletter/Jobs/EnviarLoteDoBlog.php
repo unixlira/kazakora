@@ -2,6 +2,7 @@
 
 namespace App\Modules\Newsletter\Jobs;
 
+use App\Modules\Marketing\Support\ForaDoMarketing;
 use App\Modules\Newsletter\Mail\BlogPorEmail;
 use App\Modules\Newsletter\Models\NewsletterInscrito;
 use Illuminate\Bus\Queueable;
@@ -42,8 +43,16 @@ class EnviarLoteDoBlog implements ShouldQueue
     public function handle(): void
     {
         $enviados = 0;
+        $fora = app(ForaDoMarketing::class);
 
-        NewsletterInscrito::query()->ativos()->whereIn('id', $this->inscritoIds)->each(function (NewsletterInscrito $inscrito) use (&$enviados) {
+        NewsletterInscrito::query()->ativos()->whereIn('id', $this->inscritoIds)->each(function (NewsletterInscrito $inscrito) use (&$enviados, $fora) {
+            // Saiu do marketing por outro canal (botão Sair do WhatsApp, e-mail do carrinho).
+            if ($fora->saiu($inscrito->email)) {
+                $inscrito->descadastrar();
+
+                return;
+            }
+
             try {
                 Mail::to($inscrito->email)->send(new BlogPorEmail(
                     $this->assunto,

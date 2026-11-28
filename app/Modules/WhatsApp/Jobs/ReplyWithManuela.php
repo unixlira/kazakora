@@ -99,6 +99,12 @@ class ReplyWithManuela
             return;
         }
 
+        // Botão "Sair" / "sair" digitado (28/11/2026): o webhook já mandou a
+        // confirmação; a Manuela não responde em cima.
+        if ($inbound->payload['saida_marketing'] ?? false) {
+            return;
+        }
+
         // Resposta automática do outro lado (WhatsApp Business do cliente com
         // "seja bem-vindo, deixe seu recado"): a Manuela não responde, senão vira
         // robô conversando com robô (achado do Lira 2026-11-23). Sinais: texto de

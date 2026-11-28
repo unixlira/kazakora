@@ -7,7 +7,7 @@ use App\Http\Middleware\TrackSiteVisit;
 use App\Modules\Analytics\Models\CheckoutEvento;
 use App\Modules\Cart\Models\CarrinhoAbandonadoSequencia;
 use App\Modules\Cart\Models\CartSnapshot;
-use App\Modules\Cart\Support\Sequencia\ParadasSequencia;
+use App\Modules\Marketing\Support\ForaDoMarketing;
 use App\Modules\WhatsApp\Support\WhatsAppNumeros;
 use App\Support\SiteAtual;
 use App\Modules\Cart\Support\CartManager;
@@ -130,14 +130,15 @@ class CartController extends Controller
 
     /**
      * "Não quero mais receber" do e-mail da sequência de carrinho abandonado
-     * (2026-11-21): para a sequência dessa pessoa em todas as lojas.
+     * (2026-11-21): desde 28/11/2026 tira a pessoa de TODO o marketing
+     * (carrinho, Caderno, cupons, campanhas), em todas as lojas.
      */
-    public function pararSequencia(int $registro, ParadasSequencia $paradas): RedirectResponse
+    public function pararSequencia(int $registro, ForaDoMarketing $foraDoMarketing): RedirectResponse
     {
         $carrinho = CarrinhoAbandonadoSequencia::find($registro);
 
         if ($carrinho) {
-            $paradas->pediuParar($carrinho->email);
+            $foraDoMarketing->sair($carrinho->email, $carrinho->telefone, ForaDoMarketing::ORIGEM_EMAIL_CARRINHO);
             if (! $carrinho->fresh()->parado) {
                 $carrinho->parar(CarrinhoAbandonadoSequencia::PAROU_PEDIU);
             }
@@ -147,7 +148,7 @@ class CartController extends Controller
             return redirect()->away(WhatsAppNumeros::site(WhatsAppNumeros::FERRAKORA));
         }
 
-        return redirect()->route('catalogo.inicio')->with('success', 'Pronto! Não vamos mais mandar mensagens sobre esse carrinho.');
+        return redirect()->route('catalogo.inicio')->with('success', 'Pronto! Você não vai mais receber nossas mensagens de ofertas.');
     }
 
     /**

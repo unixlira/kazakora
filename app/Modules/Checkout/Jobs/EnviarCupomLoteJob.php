@@ -7,6 +7,7 @@ use App\Modules\Admin\Models\PromotionalNotificationCampaign;
 use App\Modules\Checkout\Mail\CupomPromocional;
 use App\Modules\Checkout\Models\CouponDisparo;
 use App\Modules\Checkout\Support\PublicoCupom;
+use App\Modules\Marketing\Support\ForaDoMarketing;
 use App\Notifications\PromotionalNotification;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -46,7 +47,17 @@ class EnviarCupomLoteJob implements ShouldQueue
         $enviados = 0;
         $falhas = 0;
 
+        $fora = app(ForaDoMarketing::class);
+
         foreach ($users as $user) {
+            // Saiu do marketing (botão Sair do WhatsApp ou link do e-mail, 28/11/2026).
+            // Conta como falha só para o disparo fechar o total.
+            if ($fora->saiu($user->email, $user->phone)) {
+                $falhas++;
+
+                continue;
+            }
+
             try {
                 if (in_array('email', $disparo->canais, true)) {
                     Mail::to($user->email)->send(new CupomPromocional(

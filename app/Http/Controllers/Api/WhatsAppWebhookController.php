@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Modules\WhatsApp\Jobs\ChamarAtendentePedido;
 use App\Modules\Cart\Support\Sequencia\ParadasSequencia;
+use App\Modules\Marketing\Support\ForaDoMarketing;
 use App\Modules\WhatsApp\Jobs\ReplyWithManuela;
 use App\Modules\WhatsApp\Jobs\ResponderNaoRecebi;
 use App\Modules\WhatsApp\Jobs\ResponderConfirmacaoPedido;
@@ -95,7 +96,18 @@ class WhatsAppWebhookController extends Controller
                         continue;
                     }
 
-                    // "Parar"/"sair" (2026-11-21): tira a pessoa da sequência de
+                    // Botão "Sair" dos modelos de marketing ou "sair"/"parar"
+                    // digitado (28/11/2026): sai de TODO o marketing, recebe uma
+                    // confirmação só e a Manuela não responde em cima.
+                    if (ForaDoMarketing::tocouSair($message) || ForaDoMarketing::textoDeSaida($message['text']['body'] ?? null)) {
+                        if ($stored->wasRecentlyCreated) {
+                            $this->sairDoMarketing($conversation, $stored, $message);
+                        }
+
+                        continue;
+                    }
+
+                    // "Cancelar"/"para" (2026-11-21): só tira da sequência de
                     // carrinho abandonado. A conversa segue normal (a Manuela responde).
                     if ($stored->wasRecentlyCreated && ParadasSequencia::pedidoDeParada($message['text']['body'] ?? $message['button']['text'] ?? null)) {
                         rescue(fn () => app(ParadasSequencia::class)->pediuParar(null, $message['from'] ?? null), report: true);
@@ -140,6 +152,38 @@ class WhatsAppWebhookController extends Controller
         }
 
         return response()->json(['status' => 'ok', 'handled' => $handled]);
+    }
+
+    /**
+     * Grava a saída na hora (antes de qualquer outro disparo ler o banco) e
+     * responde UMA confirmação depois da resposta ao webhook. Toque duplo no
+     * botão não manda duas confirmações.
+     */
+    private function sairDoMarketing(WhatsAppConversation $conversation, WhatsAppMessage $stored, array $message): void
+    {
+        $origem = ForaDoMarketing::tocouSair($message) ? ForaDoMarketing::ORIGEM_WHATSAPP_BOTAO : ForaDoMarketing::ORIGEM_WHATSAPP_TEXTO;
+        $stored->forceFill(['payload' => array_merge($stored->payload ?? [], ['saida_marketing' => $origem])])->saveQuietly();
+
+        rescue(fn () => app(ForaDoMarketing::class)->sair(null, $message['from'] ?? $conversation->wa_id, $origem), report: true);
+
+        if (! Cache::add("whatsapp:saida-marketing:{$conversation->id}", true, now()->addHour())) {
+            return;
+        }
+
+        $conversationId = $conversation->id;
+        dispatch(static function () use ($conversationId) {
+            $conversation = WhatsAppConversation::query()->find($conversationId);
+            $jaConfirmou = WhatsAppMessage::query()
+                ->where('conversation_id', $conversationId)
+                ->where('direction', 'outbound')
+                ->where('body', ForaDoMarketing::CONFIRMACAO)
+                ->where('created_at', '>=', now()->subHour())
+                ->exists();
+
+            if ($conversation && ! $jaConfirmou) {
+                app(WhatsAppOutbox::class)->sendText($conversation, ForaDoMarketing::CONFIRMACAO, 'system', null, ['aviso' => 'saida_marketing']);
+            }
+        })->afterResponse();
     }
 
     private function handleUnsupported(array $message, array $contact, array $payload, WhatsAppSettings $settings, string $loja): void

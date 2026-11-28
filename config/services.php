@@ -530,6 +530,11 @@ return [
             // {{2}} produto, botão URL dinâmico (sufixo). Novidade (2º ao 6º):
             // cabeçalho imagem do produto, corpo {{1}} nome, {{2}} produto,
             // {{3}} texto da notícia, botão URL dinâmico.
+            // Botão "Sair" (28/11/2026): os modelos *_v2 têm a resposta rápida
+            // "Sair" depois do botão URL (o URL continua no índice 0). Trocar no
+            // .env quando a Meta aprovar: carrinho_lembrete_kazakora_v2,
+            // carrinho_novidade_kazakora_v2, recuperacao_carrinho_kazakora_v2
+            // (e os _ferrakora_v2 no bloco da FerraKora). Ver ForaDoMarketing.
             'carrinho_lembrete' => env('WHATSAPP_TEMPLATE_CARRINHO_LEMBRETE'),
             'carrinho_lembrete_idioma' => env('WHATSAPP_TEMPLATE_CARRINHO_LEMBRETE_IDIOMA', 'pt_BR'),
             // D+1 com a foto do produto (27/11/2026, Lira: "tá chegando só texto"): modelo
@@ -543,6 +548,14 @@ return [
             // {{2}} produto; botão URL dinâmico https://kazakora.com/avaliar-pedido/{{1}}.
             'pedido_avaliacao' => env('WHATSAPP_TEMPLATE_PEDIDO_AVALIACAO'),
             'pedido_avaliacao_idioma' => env('WHATSAPP_TEMPLATE_PEDIDO_AVALIACAO_IDIOMA', 'pt_BR'),
+            // Matéria do Caderno KazaKora (28/11/2026): cabeçalho imagem da
+            // matéria, corpo {{1}} primeiro nome, {{2}} título, botão URL
+            // "Ler matéria" https://kazakora.com/{{1}} (sufixo blog/slug?utm) e
+            // resposta rápida "Sair". Aprovado na Meta: blog_materia_sair.
+            // Só para campanha manual (Admin > WhatsApp > Campanhas), que pula
+            // quem saiu do marketing (ForaDoMarketing).
+            'blog_materia' => env('WHATSAPP_TEMPLATE_BLOG_MATERIA'),
+            'blog_materia_idioma' => env('WHATSAPP_TEMPLATE_BLOG_MATERIA_IDIOMA', 'pt_BR'),
         ],
 
         // Opcional e desligado (decisão 2026-10-08: a Manuela fica no Gemini).

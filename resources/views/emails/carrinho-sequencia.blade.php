@@ -27,7 +27,5 @@
 
     @include('emails.partials.botao', ['url' => $link, 'texto' => $lembrete || ($promocao ?? false) ? 'Voltar ao meu carrinho' : 'Ver o produto', 'cor' => $marcaEmail['cor'] ?? '#0FB930'])
 
-    <p style="margin: 0; text-align: center; color: #9ca3af; font-size: 12px;">
-        Já comprou ou não quer mais estas mensagens? <a href="{{ $linkParar }}" style="color: #9ca3af;">Não quero mais receber</a>.
-    </p>
+    @include('emails.partials.sair', ['url' => $linkParar])
 @endsection

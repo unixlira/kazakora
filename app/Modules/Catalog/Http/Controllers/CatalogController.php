@@ -530,9 +530,9 @@ class CatalogController extends Controller
             'product' => $product->makeHidden('cost_price')->append(['preco_pix', 'precos_cupom']),
             'variations' => $variations,
             'previa' => $previa,
-            // "Compre 1, o 2º sai por R$ X com o cupom do dia" (LeveDois, 27/11/2026):
-            // {code, precos: {id da opção: X}} ou null. Falha aqui nunca derruba a página.
-            'leveDois' => rescue(fn () => \App\Modules\Checkout\Support\LeveDois::paraPagina($product, $variations), null),
+            // "Compre 1, o 2º sai por R$ X" fica SÓ no checkout (Lira 28/11/2026: "isso
+            // não deve estar na tela do produto"). A página não recebe mais a oferta.
+            'leveDois' => null,
             'galeria' => $galeria,
             'modelos' => $this->modelosLigados($product),
             'reviews' => $reviews,

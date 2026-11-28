@@ -89,7 +89,9 @@ return [
     // região com teto e piso de margem, como os outros.
     // 620 = Livro Falante e seus kits (variações 621 e 622), pedido do Lira
     // 25/11/2026: preço fixo 167,99 / 229,99 / 301,99 para qualquer CEP.
-    'produtos_sem_frete' => [620],
+    // 653 = Blocos Magnéticos de Montar e seus kits (variações 654 e 655), pedido
+    // do Lira 28/11/2026: preço fixo para qualquer CEP (o fornecedor entrega de graça).
+    'produtos_sem_frete' => [620, 653],
 
     // Preço fixo pelo SKU em todos os sites (KazaKora e FerraKora), pedido do Lira
     // 26/11/2026: kits B e C da escada do Compressor 4 em 1 com o "de/por" aprovado

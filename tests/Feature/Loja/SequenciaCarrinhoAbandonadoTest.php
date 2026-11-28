@@ -189,6 +189,26 @@ class SequenciaCarrinhoAbandonadoTest extends TestCase
         $this->assertSame(Registro::PAROU_COMPROU, $registro->motivo_parada);
     }
 
+    /** Lira 28/11/2026: quem já comprou antes (pedido enviado) e abriu outro checkout não recebe remarketing. */
+    public function test_quem_ja_comprou_antes_do_abandono_nao_recebe_nada(): void
+    {
+        Mail::fake();
+        $pedido = Order::create([
+            'status' => Order::STATUS_SHIPPED, 'shipping_email' => 'outra@exemplo.com',
+            'shipping_name' => 'Maria', 'shipping_phone' => '(11) 99999-0000', 'shipping_zip' => '03187040',
+            'shipping_street' => 'Rua X', 'shipping_number' => '1', 'shipping_neighborhood' => 'Mooca',
+            'shipping_city' => 'São Paulo', 'shipping_state' => 'SP',
+            'subtotal' => 100, 'shipping_cost' => 0, 'total' => 100,
+        ]);
+        $pedido->forceFill(['created_at' => now()->subDays(10)])->saveQuietly();
+        $this->lead([], 60 * 24 * 5);
+
+        $this->artisan('loja:carrinho-abandonado-sequencia');
+
+        Mail::assertNothingSent();
+        $this->assertSame(Registro::PAROU_COMPROU, Registro::sole()->motivo_parada);
+    }
+
     /** Decisão do Lira (25/11/2026): pedido só gerado (Pix/boleto esperando) ou cancelado não para; pago para. */
     public function test_pedido_so_gerado_ou_cancelado_nao_para_e_pago_para(): void
     {

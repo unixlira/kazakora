@@ -949,8 +949,7 @@ const contagemBf = computed(() => {
     const minutos = Math.floor(segundos / 60);
     return { dias: Math.floor(minutos / 1440), horas: String(Math.floor((minutos % 1440) / 60)).padStart(2, '0'), min: String(minutos % 60).padStart(2, '0'), seg: String(segundos % 60).padStart(2, '0') };
 });
-const linhaBfKit = computed(() => (brinquedo.value && kitEscolhido.value && cupomBf.value && !cupomSecundario.value && contagemBf.value
-    && Number(cupomBf.value.por) < precoDoKit(kitEscolhido.value) ? cupomBf.value : null));
+const cartaoBfCupom = computed(() => (brinquedo.value && cupomBf.value && !cupomSecundario.value && contagemBf.value ? cupomBf.value : null));
 // Aviso de entrega do conteúdo da página (pagina_brinquedo.avisos, 29/11/2026): o primeiro ainda no prazo
 // ("ate" = último dia, inclusive, horário de Brasília). Passou a data, some sozinho.
 const avisoEntrega = computed(() => {
@@ -1140,6 +1139,18 @@ const escolherKit = (kit, rolar = false) => {
                                     <span v-if="contagem.dias"><b>{{ contagem.dias }}</b>dias</span><span><b>{{ contagem.horas }}</b>hrs</span><span><b>{{ contagem.min }}</b>min</span><span><b>{{ contagem.seg }}</b>seg</span>
                                 </div>
                             </div>
+                            <!-- Sem "de/por" nos kits: a faixa da referência com a Black Friday REAL (pedido do Lira 29/11/2026):
+                                 o % do cupom automático e o cronômetro até o fim do cupom; some sozinha quando acaba. -->
+                            <div v-else-if="cartaoBfCupom" class="pb-bf" data-bf-cupom>
+                                <div class="pb-bf-txt">
+                                    <span class="pb-bf-tag">Black Friday</span>
+                                    <b>{{ cartaoBfCupom.rotulo }}</b>
+                                    <small>{{ variations.length ? 'nos kits' : 'neste brinquedo' }} · tempo limitado</small>
+                                </div>
+                                <div class="pb-bf-timer" aria-label="Tempo até o fim da Black Friday">
+                                    <span><b>{{ contagemBf.dias }}</b>dias</span><span><b>{{ contagemBf.horas }}</b>hrs</span><span><b>{{ contagemBf.min }}</b>min</span>
+                                </div>
+                            </div>
                             <div v-if="oferta && !brinquedo" class="oferta-bf" data-oferta-produto>
                                 <span v-if="oferta.selo" class="oferta-bf-selo"><i class="fa-solid fa-bolt" aria-hidden="true"></i>{{ oferta.selo }}</span>
                                 <strong>{{ oferta.titulo }}</strong>
@@ -1319,11 +1330,6 @@ const escolherKit = (kit, rolar = false) => {
                                     <button type="button" aria-label="Aumentar quantidade" @click="setQuantity(quantity + 1)"><Icone nome="plus" :tamanho="16" :traco="3" /></button>
                                 </div>
                                 <button type="button" class="btn comprar-agora" data-kzm="comprar" :aria-disabled="faltaVariacao" :disabled="buyingNow" @click="buyNow">{{ brinquedo ? 'Comprar' : textoBotaoCompra }}</button>
-                            </div>
-                            <!-- Black Friday real (29/11/2026), discreta e abaixo do Comprar (pedido do Lira: nada de cupom no lugar dos kits). -->
-                            <div v-if="linhaBfKit" class="pb-bf-linha" data-bf-kit>
-                                <p><b class="pb-bf-linha-tag">Black Friday</b> Neste kit, <b>{{ formatPrice(linhaBfKit.por) }}</b> com o cupom <b>{{ linhaBfKit.code }}</b>, que já entra sozinho no carrinho.</p>
-                                <div class="pb-bf-linha-timer" :aria-label="`Termina em ${linhaBfKit.ate}`"><small>Termina em</small><span v-if="contagemBf.dias"><b>{{ contagemBf.dias }}</b>d</span><span><b>{{ contagemBf.horas }}</b>h</span><span><b>{{ contagemBf.min }}</b>min</span><span><b>{{ contagemBf.seg }}</b>s</span></div>
                             </div>
                             <!-- Aviso de entrega do conteúdo da página (ex.: "Chega antes do Natal"), com data para sumir. -->
                             <div v-if="brinquedo && avisoEntrega" class="pb-aviso" data-aviso-entrega>

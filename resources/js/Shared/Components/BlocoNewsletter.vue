@@ -66,9 +66,9 @@ const campo = 'w-full min-w-0 rounded-xl border-0 bg-white px-4 py-3.5 text-[15p
 <!-- Modelo 8 "Pôr do sol" escolhido pelo Lira (24/11/2026): cartão em degradê laranja→âmbar,
      solto do rodapé (com espaço em volta), texto de notícias populares e ofertas. -->
 <section class="mx-auto mt-16 mb-12 max-w-[1320px] px-4 md:px-6" aria-labelledby="newsletter-titulo">
-    <div class="relative overflow-hidden rounded-3xl bg-[linear-gradient(120deg,#F44D00_0%,#FF7A1A_55%,#FFB443_100%)] px-6 py-9 text-white shadow-[0_18px_40px_-20px_rgba(244,77,0,0.55)] md:px-12 md:py-12">
-        <span class="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/15" aria-hidden="true"></span>
-        <span class="pointer-events-none absolute -bottom-20 right-24 h-40 w-40 rounded-full bg-white/10" aria-hidden="true"></span>
+    <div class="relative overflow-hidden rounded-3xl bg-[linear-gradient(120deg,#33194F_0%,#5E3591_100%)] px-6 py-9 text-white shadow-[0_18px_40px_-20px_rgba(51,25,79,0.5)] md:px-12 md:py-12">
+        <span class="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-white/[0.08]" aria-hidden="true"></span>
+        <span class="pointer-events-none absolute -bottom-20 right-24 h-40 w-40 rounded-full bg-white/[0.06]" aria-hidden="true"></span>
 
         <div class="relative grid gap-6 lg:grid-cols-[1fr_minmax(0,540px)] lg:items-center lg:gap-12">
             <div>
@@ -96,7 +96,7 @@ const campo = 'w-full min-w-0 rounded-xl border-0 bg-white px-4 py-3.5 text-[15p
                             :class="campo" :aria-invalid="!!erros.email" aria-describedby="newsletter-erro-email">
                     </div>
                     <button type="submit" :disabled="enviando"
-                        class="shrink-0 rounded-xl bg-white px-6 py-3.5 text-[15px] font-extrabold text-[#F44D00] shadow-sm transition hover:bg-[#FFF1E8] disabled:opacity-60">
+                        class="shrink-0 rounded-xl bg-[#F27A2A] px-6 py-3.5 text-[15px] font-extrabold text-white shadow-sm transition hover:bg-[#E0570F] disabled:opacity-60">
                         <i v-if="enviando" class="fa-solid fa-spinner mr-1.5 animate-spin" aria-hidden="true"></i>
                         Quero receber
                     </button>

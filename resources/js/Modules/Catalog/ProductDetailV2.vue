@@ -1144,8 +1144,8 @@ const escolherKit = (kit, rolar = false) => {
                             <div v-else-if="cartaoBfCupom" class="pb-bf" data-bf-cupom>
                                 <div class="pb-bf-txt">
                                     <span class="pb-bf-tag">Black Friday</span>
-                                    <b>{{ cartaoBfCupom.rotulo }} {{ variations.length ? 'nos kits' : 'neste brinquedo' }}</b>
-                                    <small>cupom automático no carrinho · tempo limitado</small>
+                                    <b>{{ cartaoBfCupom.rotulo }}</b>
+                                    <small>{{ variations.length ? 'nos kits' : 'neste brinquedo' }} · tempo limitado</small>
                                 </div>
                                 <div class="pb-bf-timer" aria-label="Tempo até o fim da Black Friday">
                                     <span><b>{{ contagemBf.dias }}</b>dias</span><span><b>{{ contagemBf.horas }}</b>hrs</span><span><b>{{ contagemBf.min }}</b>min</span>

@@ -828,6 +828,8 @@ class SiteVisitLogController extends Controller
         return [
             'chave' => $chave ?? OrigemVisita::SEM_DADO,
             'rotulo' => OrigemVisita::rotulo($chave, $v->referer, $v->utm_source),
+            // Marca "Orgânico" no histórico de origem (pedido do Lira 28/11/2026).
+            'organico' => OrigemVisita::organico($chave, $v->utm_medium),
             'referer' => $v->referer,
             'utm_source' => $v->utm_source,
             'utm_medium' => $v->utm_medium,

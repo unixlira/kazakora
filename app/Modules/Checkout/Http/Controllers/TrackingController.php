@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\Payment;
+use App\Modules\Checkout\Rastreio\TraducaoDoRastreio;
 use App\Modules\Checkout\Support\CaptchaRastreio;
 use App\Modules\Checkout\Support\NovoPixDoPedido;
 use App\Modules\Marketplace\Support\RastreioDosCorreios;
@@ -145,6 +146,12 @@ class TrackingController extends Controller
         }
 
         $codigo = LinkRastreio::codigo($order->trackingCode());
+        $internacional = $this->rastreioInternacional($order);
+        $etapas = $order->etapas();
+        if ($internacional && $internacional['eventos'] !== []) {
+            // Pacote do fornecedor já viajando: "Pedido enviado" conta como feito.
+            $etapas = array_map(fn ($e) => $e['titulo'] === 'Pedido enviado' ? ['titulo' => $e['titulo'], 'feito' => true] : $e, $etapas);
+        }
         // Pacote parado na agência: onde retirar (2026-11-20, #4172).
         $eventos = filled($codigo) && $order->status !== Order::STATUS_COMPLETED ? app(RastreioDosCorreios::class)->eventos((string) $order->trackingCode()) : [];
 
@@ -163,7 +170,9 @@ class TrackingController extends Controller
                 'rastreio_url' => LinkRastreio::url($codigo),
                 'rastreio_correios' => LinkRastreio::correios($codigo),
                 'transportadora' => $order->transportadoraParaCliente(),
-                'etapas' => $order->etapas(),
+                'etapas' => $etapas,
+                // Viagem do pacote de fornecedor estrangeiro em português (28/11/2026), sem nome do fornecedor.
+                'rastreio_internacional' => $internacional,
                 // Etapas da transportadora abaixo de "Pedido enviado" e a previsão (pedido do Lira em 2026-11-09).
                 'eventos_transportadora' => $order->melhorEnvioEnvio ? app(MelhorRastreio::class)->eventosDoEnvio($order->melhorEnvioEnvio) : [],
                 'previsao_entrega' => $this->previsaoDeEntrega($order),
@@ -171,6 +180,21 @@ class TrackingController extends Controller
                 'pix' => $pix ? $this->dadosDoPix($ref, $pix) : null,
             ],
         ]);
+    }
+
+    /**
+     * Rastreio internacional (dropshipping) para o cliente: só lê o cache do
+     * banco; qualquer erro some e a tela fica como antes.
+     */
+    private function rastreioInternacional(Order $order): ?array
+    {
+        try {
+            return TraducaoDoRastreio::paraCliente($order->rastreioInternacional);
+        } catch (Throwable $e) {
+            report($e);
+
+            return null;
+        }
     }
 
     /**

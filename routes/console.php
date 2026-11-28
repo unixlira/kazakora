@@ -33,6 +33,8 @@ Schedule::command('mercadopago:conferir-boletos')->everyThirtyMinutes()->without
 Schedule::command('loja:carrinho-abandonado-sequencia')->everyTenMinutes()->withoutOverlapping(10);
 // Pedido do site: rastreio dos Correios (sem webhook) marca enviado/entregue
 // e manda o WhatsApp "saiu para entrega" e "foi entregue" (AcompanharRastreioLoja).
+// Rastreio internacional (dropshipping, 17TRACK, 28/11/2026): reserva do webhook 2x/dia; sem chave não faz nada.
+Schedule::command('rastreio:internacional')->twiceDaily(9, 18)->timezone('America/Sao_Paulo')->withoutOverlapping(30);
 Schedule::command('loja:acompanhar-rastreio')->everyThirtyMinutes()->withoutOverlapping(25);
 // Pedido de avaliação 5 dias depois da entrega (pedido do Lira 2026-11-23):
 // e-mail + WhatsApp (com modelo aprovado), uma vez por pedido. Conferir com --simular.

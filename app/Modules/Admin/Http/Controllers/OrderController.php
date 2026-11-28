@@ -212,6 +212,9 @@ class OrderController extends Controller
             'operationStatement' => $this->operationStatement($order),
             'detalhe' => $this->detalheCompleto($order),
             'cancelamento' => $cancelamento->previa($order),
+            // Rastreio internacional completo (dropshipping, 28/11/2026).
+            'rastreioInternacional' => \App\Modules\Checkout\Rastreio\TraducaoDoRastreio::paraAdmin($order->rastreioInternacional),
+            'rastreioInternacionalLigado' => app(\App\Modules\Checkout\Rastreio\RastreiosInternacionais::class)->ligado(),
             'auditLogs' => AuditLog::query()
                 ->where('entity', class_basename(Order::class))
                 ->where('entity_id', $order->id)

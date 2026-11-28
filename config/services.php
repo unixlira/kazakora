@@ -77,6 +77,19 @@ return [
         'auth_url' => env('MERCADOPAGO_AUTH_URL', 'https://auth.mercadopago.com.br/authorization'),
     ],
 
+    /**
+     * 17TRACK (28/11/2026): rastreio dos pacotes de fornecedor estrangeiro
+     * (dropshipping, AliExpress/Cainiao). Sem chave fica desligado e a tela de
+     * rastreio continua como antes. O plano grátis tem cerca de 100 registros
+     * por mês: cota_mes trava os registros novos ao chegar no limite.
+     */
+    'seventeen_track' => [
+        'key' => env('SEVENTEEN_TRACK_KEY'),
+        'url' => env('SEVENTEEN_TRACK_URL', 'https://api.17track.net/track/v2.2'),
+        'timeout' => (int) env('SEVENTEEN_TRACK_TIMEOUT', 10),
+        'cota_mes' => (int) env('SEVENTEEN_TRACK_COTA_MES', 100),
+    ],
+
     'melhorenvio' => [
         'client_id' => env('MELHORENVIO_CLIENT_ID'),
         'client_secret' => env('MELHORENVIO_CLIENT_SECRET'),

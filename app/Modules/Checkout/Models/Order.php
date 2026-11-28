@@ -503,6 +503,12 @@ class Order extends Model
         return $this->hasOne(\App\Modules\Marketplace\Models\MelhorEnvioEnvio::class)->latestOfMany();
     }
 
+    /** Código do fornecedor estrangeiro (dropshipping) e os eventos do provedor (28/11/2026). */
+    public function rastreioInternacional(): HasOne
+    {
+        return $this->hasOne(RastreioInternacional::class)->latestOfMany();
+    }
+
     /** Transportadora que leva o pacote: a do Melhor Envio quando houver, senão a do checkout. */
     public function transportadoraDoEnvio(): ?string
     {

@@ -127,6 +127,7 @@ return Application::configure(basePath: dirname(__DIR__))
             'api/mercadopago/webhook',
             'api/shopee/webhook',
             'api/webhooks/whatsapp',
+            'api/webhooks/17track',
             'api/whatsapp/webhook',
             'api/bling/webhook',
             // sendBeacon não manda o X-XSRF-TOKEN; a rota só grava contagem

@@ -24,6 +24,8 @@ class AppServiceProvider extends ServiceProvider
     {
         // Uma por requisição: guarda o destino e a tabela de frete dela.
         $this->app->scoped(\App\Modules\Checkout\Support\FreteEmbutido::class);
+        // Rastreio internacional (28/11/2026): 17TRACK hoje; a API do AliExpress entra trocando este bind.
+        $this->app->bind(\App\Modules\Checkout\Rastreio\ProvedorDeRastreio::class, \App\Modules\Checkout\Rastreio\SeventeenTrack::class);
         // Web Push dos apps de vendas: chaves VAPID do .env (2026-11-19).
         $this->app->bind(\App\Modules\Notifications\Push\WebPush::class, fn () => \App\Modules\Notifications\Push\WebPush::daConfig());
         // Trava do frete por visitante (2026-10-24): memória da requisição.
@@ -37,6 +39,16 @@ class AppServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
+        // Código de envio gravado num pedido de dropshipping (28/11/2026): registra no
+        // provedor de rastreio. Nunca derruba quem salvou o envio.
+        \App\Modules\Marketplace\Models\ChannelShipment::saved(function ($envio): void {
+            try {
+                app(\App\Modules\Checkout\Rastreio\RastreiosInternacionais::class)->aoSalvarEnvio($envio);
+            } catch (\Throwable $e) {
+                report($e);
+            }
+        });
+
         Route::resourceVerbs([
             'create' => 'criar',
             'edit' => 'editar',

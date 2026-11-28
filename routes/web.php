@@ -658,6 +658,16 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
     Route::patch('pedidos/{order}/itens', [AdminOrderController::class, 'updateItems'])
         ->name('pedidos.itens.atualizar')
         ->middleware('permission:pedidos.edit');
+    // Código do fornecedor estrangeiro (dropshipping) e rastreio internacional (28/11/2026).
+    Route::post('pedidos/{order}/rastreio-internacional', [\App\Modules\Admin\Http\Controllers\RastreioInternacionalController::class, 'store'])
+        ->name('pedidos.rastreio-internacional')
+        ->middleware(['permission:pedidos.edit', 'throttle:20,1']);
+    Route::post('pedidos/{order}/rastreio-internacional/consultar', [\App\Modules\Admin\Http\Controllers\RastreioInternacionalController::class, 'consultar'])
+        ->name('pedidos.rastreio-internacional.consultar')
+        ->middleware(['permission:pedidos.edit', 'throttle:10,1']);
+    Route::delete('pedidos/{order}/rastreio-internacional/{rastreio}', [\App\Modules\Admin\Http\Controllers\RastreioInternacionalController::class, 'destroy'])
+        ->name('pedidos.rastreio-internacional.remover')
+        ->middleware('permission:pedidos.edit');
     Route::post('pedidos/{order}/verificar-etiqueta', [AdminOrderController::class, 'checkLabel'])
         ->name('pedidos.verificar-etiqueta')
         ->middleware('permission:pedidos.edit');

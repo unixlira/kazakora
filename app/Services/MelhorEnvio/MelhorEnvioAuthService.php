@@ -40,7 +40,10 @@ class MelhorEnvioAuthService
             'state' => $state,
             // Etiqueta pelo Melhor Envio (2026-11-03): carrinho, compra com o
             // saldo da carteira, geração, impressão e rastreio.
-            'scope' => 'shipping-calculate cart-read cart-write shipping-checkout shipping-generate shipping-print shipping-tracking orders-read users-read',
+            // 29/11: shipping-cancel para cancelar a etiqueta quando o pedido
+            // é cancelado (#4466: sem ele o me/shipment/cancel devolve "This
+            // action is unauthorized"). Vale a partir da próxima conexão.
+            'scope' => 'shipping-calculate cart-read cart-write shipping-checkout shipping-generate shipping-print shipping-tracking shipping-cancel orders-read users-read',
         ]);
 
         return config('services.melhorenvio.auth_url').'?'.$query;

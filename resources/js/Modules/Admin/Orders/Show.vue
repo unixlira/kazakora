@@ -54,6 +54,7 @@ const FULFILLMENT_STEP_LABELS = {
     shipping_confirmed: 'Frete confirmado',
     label_generated: 'Etiqueta gerada',
     label_printed: 'Etiqueta impressa',
+    label_cancelled: 'Etiqueta cancelada',
     order_packed: 'Pedido embalado',
     ready_for_pickup: 'Pronto para coleta',
     handed_to_carrier: 'Entregue ao entregador',

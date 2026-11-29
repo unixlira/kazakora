@@ -30,6 +30,24 @@ class CotacaoMelhorEnvio
      */
     public array $cepRecusado = [];
 
+    /**
+     * Serviços que só compram etiqueta com uma unidade/agência escolhida
+     * (campo "agency" no me/cart) quando não há coleta. Nosso carrinho não
+     * manda agência, então eles saem da cotação (do cliente e da etiqueta):
+     * não vendemos frete que não conseguimos comprar.
+     *
+     * ACHADO REAL 2026-11-29 (#4731, TURBO): a cotação escolheu a LATAM
+     * Cargo (12) e o me/cart devolveu 422 "Envios sem solicitação de coleta
+     * requerem uma unidade LATAM Cargo válida selecionada" 31 vezes. A doc
+     * do Melhor Envio (Inserir fretes no carrinho) lista LATAM Cargo, Azul
+     * Cargo e Buslog como as que exigem agência; a Azul Cargo, além disso,
+     * não vende etiqueta pela API (Compra de fretes). Jadlog (3, 4, 27),
+     * Correios, Loggi e J&T não exigem.
+     *
+     *   12 = LATAM Cargo · 15, 16 = Azul Cargo · 22 = Buslog
+     */
+    public const SERVICOS_EXIGEM_AGENCIA = [12, 15, 16, 22];
+
     /** Pedidos ao mesmo tempo, para não estourar o limite da API. */
     private const SIMULTANEOS = 8;
 
@@ -93,6 +111,23 @@ class CotacaoMelhorEnvio
         return $resultado;
     }
 
+    /**
+     * Lista "services" de toda cotação no Melhor Envio: a de
+     * config('melhorenvio.servicos') sem os que exigem agência.
+     */
+    public static function servicosParaCotar(): string
+    {
+        $ids = array_filter(array_map('intval', explode(',', (string) config('melhorenvio.servicos'))));
+
+        return implode(',', array_values(array_filter(array_unique($ids), fn (int $id) => self::compravel($id))));
+    }
+
+    /** Serviço que dá para comprar pelo nosso me/cart (sem agência). */
+    public static function compravel(int $servicoId): bool
+    {
+        return $servicoId > 0 && ! in_array($servicoId, self::SERVICOS_EXIGEM_AGENCIA, true);
+    }
+
     /** Uma cotação só (null = sem resposta). */
     public function cotarUm(array $pacote): ?array
     {
@@ -148,7 +183,7 @@ class CotacaoMelhorEnvio
                 'weight' => round(max(1, (int) $p['peso_g']) / 1000, 3),
             ],
             'options' => ['insurance_value' => round((float) ($p['valor'] ?? 0), 2), 'receipt' => false, 'own_hand' => false],
-            'services' => (string) config('melhorenvio.servicos'),
+            'services' => self::servicosParaCotar(),
         ];
     }
 
@@ -162,6 +197,9 @@ class CotacaoMelhorEnvio
         }
         foreach ($resposta as $q) {
             if (! is_array($q) || ! empty($q['error']) || ! isset($q['id']) || ! isset($q['price']) && ! isset($q['custom_price'])) {
+                continue;
+            }
+            if (! self::compravel((int) $q['id'])) {
                 continue;
             }
             $transportadora = trim((string) ($q['company']['name'] ?? 'Transportadora'));

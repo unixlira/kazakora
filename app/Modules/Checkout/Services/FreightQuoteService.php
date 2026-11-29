@@ -3,6 +3,7 @@
 namespace App\Modules\Checkout\Services;
 
 use App\Modules\Fiscal\Models\Company;
+use App\Services\MelhorEnvio\CotacaoMelhorEnvio;
 use App\Services\MelhorEnvio\Exceptions\MelhorEnvioException;
 use App\Services\MelhorEnvio\MelhorEnvioClient;
 use App\Support\FreteProvedor;
@@ -70,7 +71,7 @@ class FreightQuoteService
                 'from' => ['postal_code' => $this->digitsOnly($fromZip)],
                 'to' => ['postal_code' => $this->digitsOnly($destinationZip)],
                 'products' => $products,
-                'services' => (string) config('melhorenvio.servicos'),
+                'services' => CotacaoMelhorEnvio::servicosParaCotar(),
             ]);
         } catch (MelhorEnvioException $exception) {
             Log::channel(config('melhorenvio.log_channel'))->warning('melhorenvio.quote.failed', [
@@ -122,7 +123,7 @@ class FreightQuoteService
         $quotes = [];
 
         foreach ($response as $option) {
-            if (! is_array($option) || isset($option['error']) || ! isset($option['price'])) {
+            if (! is_array($option) || isset($option['error']) || ! isset($option['price']) || (isset($option['id']) && ! CotacaoMelhorEnvio::compravel((int) $option['id']))) {
                 // Melhor Envio retorna 200 com um array onde cada
                 // transportadora pode ter falhado individualmente (sem
                 // atender a rota, produto muito pesado, etc) — só

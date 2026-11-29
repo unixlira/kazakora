@@ -66,6 +66,9 @@ class MelhorEnvioAutoShipping
         if ($envio->status === MelhorEnvioEnvio::STATUS_GERADA) {
             return $this->comRastreio($envio);
         }
+        if ($envio->status === MelhorEnvioEnvio::STATUS_CANCELADA) {
+            throw new RuntimeException("Pedido #{$order->id}: a etiqueta do Melhor Envio foi cancelada junto com o pedido.");
+        }
 
         try {
             if (! $envio->me_order_id) {
@@ -181,9 +184,81 @@ class MelhorEnvioAutoShipping
         if ($envio->servico_id && ! $servico) {
             Log::channel(config('melhorenvio.log_channel'))->warning('melhorenvio.servico_do_pedido_indisponivel', ['order_id' => $order->id, 'servico_id' => $envio->servico_id, 'servico' => $envio->servico]);
         }
-        $servico ??= $this->melhorOpcao($order, $opcoes);
 
-        $carrinho = $this->client->post('me/cart', [
+        // 422 no carrinho para um serviço (29/11, #4731: LATAM exigindo
+        // agência, 31 tentativas iguais) não se resolve tentando de novo:
+        // vai a próxima melhor opção da cotação (TURBO ou mais barata).
+        $recusas = [];
+        foreach ($this->ordemDeTentativa($order, $opcoes, $servico) as $candidato) {
+            try {
+                $carrinho = $this->client->post('me/cart', $this->corpoDoCarrinho($order, $empresa, $invoice, $candidato, $volume, $valor));
+                $servico = $candidato;
+                break;
+            } catch (MelhorEnvioException $e) {
+                if ($e->statusCode() !== 422) {
+                    throw $e;
+                }
+                $recusas[] = "{$candidato['nome']} ({$candidato['servico_id']}): {$e->getMessage()}";
+                Log::channel(config('melhorenvio.log_channel'))->warning('melhorenvio.carrinho_recusou_servico', ['order_id' => $order->id, 'servico_id' => $candidato['servico_id'], 'message' => $e->getMessage()]);
+            }
+        }
+        if (! isset($carrinho)) {
+            throw new MelhorEnvioException("Pedido #{$order->id}: o Melhor Envio recusou todas as transportadoras cotadas. ".implode(' | ', $recusas), 422);
+        }
+
+        if (empty($carrinho['id'])) {
+            throw new MelhorEnvioException("Pedido #{$order->id}: o Melhor Envio não devolveu o id da etiqueta.");
+        }
+
+        $envio->fill([
+            'status' => MelhorEnvioEnvio::STATUS_CARRINHO,
+            'me_order_id' => (string) $carrinho['id'],
+            'protocolo' => $carrinho['protocol'] ?? null,
+            'servico_id' => $servico['servico_id'],
+            'servico' => Str::limit($servico['nome'], 80, ''),
+            'preco' => $carrinho['price'] ?? $servico['preco'],
+            'prazo_dias' => $servico['prazo'] ?? $envio->prazo_dias,
+            'peso_g' => (int) $pacote['weight_grams'],
+            'volume' => $volume,
+            'erro' => null,
+            'resposta' => $carrinho,
+        ])->save();
+    }
+
+    /**
+     * Ordem em que as transportadoras vão ao carrinho: a escolhida no pedido
+     * (ou a melhor de agora) e, se o Melhor Envio recusar, a próxima pela
+     * mesma regra (TURBO ou mais barata) entre as que sobraram.
+     *
+     * @return list<array>
+     */
+    private function ordemDeTentativa(Order $order, array $opcoes, ?array $preferida): array
+    {
+        $restantes = array_values(array_filter($opcoes, fn ($o) => CotacaoMelhorEnvio::compravel((int) $o['servico_id'])));
+        $ordem = [];
+        if ($preferida && CotacaoMelhorEnvio::compravel((int) $preferida['servico_id'])) {
+            $ordem[] = $preferida;
+            $restantes = array_values(array_filter($restantes, fn ($o) => (int) $o['servico_id'] !== (int) $preferida['servico_id']));
+        }
+        while ($restantes !== []) {
+            $proxima = $this->melhorOpcao($order, $restantes);
+            if (! $proxima) {
+                break;
+            }
+            $ordem[] = $proxima;
+            $restantes = array_values(array_filter($restantes, fn ($o) => (int) $o['servico_id'] !== (int) $proxima['servico_id']));
+        }
+
+        if ($ordem === []) {
+            throw new RuntimeException("Pedido #{$order->id}: nenhuma transportadora cotada pode ser comprada sem agência.");
+        }
+
+        return $ordem;
+    }
+
+    private function corpoDoCarrinho(Order $order, Company $empresa, Invoice $invoice, array $servico, array $volume, float $valor): array
+    {
+        return [
             'service' => $servico['servico_id'],
             'from' => [
                 // Remetente "KazaKora" na etiqueta (pedido do Lira 09/11, #3978):
@@ -235,25 +310,7 @@ class MelhorEnvioAutoShipping
                 'platform' => 'KazaKora',
                 'tags' => [['tag' => "Pedido #{$order->id}", 'url' => null]],
             ],
-        ]);
-
-        if (empty($carrinho['id'])) {
-            throw new MelhorEnvioException("Pedido #{$order->id}: o Melhor Envio não devolveu o id da etiqueta.");
-        }
-
-        $envio->fill([
-            'status' => MelhorEnvioEnvio::STATUS_CARRINHO,
-            'me_order_id' => (string) $carrinho['id'],
-            'protocolo' => $carrinho['protocol'] ?? null,
-            'servico_id' => $servico['servico_id'],
-            'servico' => Str::limit($servico['nome'], 80, ''),
-            'preco' => $carrinho['price'] ?? $servico['preco'],
-            'prazo_dias' => $servico['prazo'] ?? $envio->prazo_dias,
-            'peso_g' => (int) $pacote['weight_grams'],
-            'volume' => $volume,
-            'erro' => null,
-            'resposta' => $carrinho,
-        ])->save();
+        ];
     }
 
     private function comprar(MelhorEnvioEnvio $envio): void

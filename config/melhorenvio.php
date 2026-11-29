@@ -25,7 +25,10 @@ return [
     // me/shipment/calculate devolve UM serviço só (a Loggi Ponto), e a árvore
     // de 115 cm ficava sem frete. Com a lista, volta cada serviço, com preço
     // ou com o motivo da recusa. IDs de GET me/shipment/services.
-    'servicos' => env('MELHORENVIO_SERVICOS', '1,2,3,4,12,15,16,17,22,27,31,32,33,34,35'),
+    // 29/11 (#4731): os que exigem agência no me/cart (LATAM 12, Azul Cargo
+    // 15/16, Buslog 22) saem sempre, mesmo se vierem neste env: ver
+    // CotacaoMelhorEnvio::SERVICOS_EXIGEM_AGENCIA.
+    'servicos' => env('MELHORENVIO_SERVICOS', '1,2,3,4,17,27,31,32,33,34,35'),
 
     // Nome do remetente na etiqueta (CNPJ e endereço continuam os da empresa).
     'remetente' => env('MELHORENVIO_REMETENTE', 'KazaKora'),

@@ -25,6 +25,9 @@ class OrderFulfillmentEvent extends Model
 
     public const STEP_LABEL_PRINTED = 'label_printed';
 
+    /** Etiqueta paga cancelada na transportadora porque o pedido foi cancelado (29/11, #4466). */
+    public const STEP_LABEL_CANCELLED = 'label_cancelled';
+
     // Pedido explícito 2026-08-13: botão "Em preparação" -> "Embalado" no
     // KoraSync (ver Order::packed_at / DashboardAgentController::packOrder).
     public const STEP_ORDER_PACKED = 'order_packed';

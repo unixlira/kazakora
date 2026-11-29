@@ -26,6 +26,7 @@ use App\Modules\Catalog\Support\PromocoesDoProduto;
 use App\Modules\Catalog\Support\VitrineHome;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\OrderItem;
+use App\Modules\Checkout\Support\PrazoDoFornecedor;
 use App\Modules\Operacional\Models\ShippingMethod;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -529,6 +530,12 @@ class CatalogController extends Controller
             // precos_cupom: Black Friday automática (2026-11-24), preço com o cupom por quantidade (kits).
             'product' => $product->makeHidden('cost_price')->append(['preco_pix', 'precos_cupom']),
             'variations' => $variations,
+            // Prazo do fornecedor (28/11/2026): por id do produto e das variações,
+            // com "Chega entre DD/MM e DD/MM"; vazio = produto com o prazo normal.
+            'prazosFornecedor' => collect([$product])->concat($variations)
+                ->mapWithKeys(fn (Product $item) => [$item->id => app(PrazoDoFornecedor::class)->paraTela(PrazoDoFornecedor::doProduto($item))])
+                ->filter()
+                ->all() ?: null,
             'previa' => $previa,
             // "Compre 1, o 2º sai por R$ X" fica SÓ no checkout (Lira 28/11/2026: "isso
             // não deve estar na tela do produto"). A página não recebe mais a oferta.

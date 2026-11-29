@@ -32,6 +32,7 @@ use App\Modules\Checkout\Support\EntregasDaLoja;
 use App\Modules\Checkout\Support\CompletarEnderecoPeloCep;
 use App\Modules\Checkout\Support\BlackFriday;
 use App\Modules\Checkout\Support\FreteEmbutido;
+use App\Modules\Checkout\Support\PrazoDoFornecedor;
 use App\Modules\Checkout\Support\PrazoPorCep;
 use App\Modules\Checkout\Support\GuestEmailAlreadyExistsException;
 use App\Modules\Checkout\Support\LeadsDoCheckout;
@@ -139,7 +140,8 @@ class CheckoutController extends Controller
         $data = $request->validate(['zip' => ['required', 'string']]);
 
         $cartItems = $this->cart->items();
-        $expressa = $entregaExpressa->consultar($data['zip']);
+        // Produto com prazo do fornecedor no carrinho: sem entrega expressa (28/11/2026).
+        $expressa = PrazoDoFornecedor::doCarrinho($cartItems) ? null : $entregaExpressa->consultar($data['zip']);
 
         if ($cartItems->isEmpty()) {
             return response()->json(['quotes' => [], 'entrega_expressa' => $expressa]);
@@ -172,7 +174,11 @@ class CheckoutController extends Controller
         $cartItems = $this->cart->items();
         $subtotal = round($cartItems->sum('subtotal'), 2);
         [$coupon] = $this->cupomDoRascunho($request->session()->get(self::SESSION_KEY) ?? [], $subtotal, $request->user());
-        $expressa = $entregaExpressa->consultar($cep);
+        // Prazo do fornecedor (28/11/2026): carrinho com produto do fornecedor
+        // (ex.: AliExpress) promete só o prazo dele, o maior entre os itens; sem
+        // Entrega Rápida, Expressa ou motoboy.
+        $fornecedor = PrazoDoFornecedor::doCarrinho($cartItems);
+        $expressa = $fornecedor ? null : $entregaExpressa->consultar($cep);
         $entrega = $frete->entregaDoCarrinho($cartItems);
 
         return response()->json([
@@ -181,13 +187,14 @@ class CheckoutController extends Controller
             'discount_amount' => $coupon ? $coupon->descontoDosItens($cartItems) : 0,
             'pix_depois_do_cupom' => (bool) $coupon?->pixDepoisDoCupom(),
             'entrega_expressa' => $expressa,
-            'prazo' => $expressa ? null : $entrega['prazo'],
+            'prazo' => $fornecedor ? $fornecedor['max'] : ($expressa ? null : $entrega['prazo']),
+            'prazo_fornecedor' => app(PrazoDoFornecedor::class)->paraTela($fornecedor),
             // Vários itens numa caixa só: o frete real sai menor que o somado no preço.
             'desconto_plataforma' => $entrega['desconto_plataforma'],
             // Na área FULL o TURBO também aparece (pedido 2026-10-23), sem o
             // "dias antes", que compara com o PAC.
             // Com o preço fixo da navegação, o SEDEX cobra só o que passa do embutido.
-            'turbo' => $turbo = FreteEmbutido::expressaPeloEmbutido($entrega, $expressa ? FreteEmbutido::turboNoFull($entrega['turbo']) : $entrega['turbo']),
+            'turbo' => $turbo = $fornecedor ? null : FreteEmbutido::expressaPeloEmbutido($entrega, $expressa ? FreteEmbutido::turboNoFull($entrega['turbo']) : $entrega['turbo']),
             // Frete do CEP acima do que já está no preço (pedido do Lira 2026-11-24):
             // vira a linha "Frete" do resumo; 0 = grátis, sem aviso.
             'diferenca_frete' => $entrega['diferenca'] ?? 0.0,
@@ -196,8 +203,8 @@ class CheckoutController extends Controller
             // Entrega Rápida / Entrega Expressa com "Chega ..." (pedido do Lira
             // 2026-11-24): os nomes que o cliente vê, sem Full, Flex ou Turbo.
             // Motoboy pelo excedente: valor menos o frete que já está no preço.
-            'motoboy' => $motoboy = $entregaExpressa->motoboyGrandeSp($cep, (float) ($entrega['embutido'] ?? 0)),
-            'entregas' => app(EntregasDaLoja::class)->opcoes($cep, $expressa, ['prazo' => $entrega['prazo'], 'turbo' => $turbo], $motoboy),
+            'motoboy' => $motoboy = $fornecedor ? null : $entregaExpressa->motoboyGrandeSp($cep, (float) ($entrega['embutido'] ?? 0)),
+            'entregas' => app(EntregasDaLoja::class)->opcoes($cep, $expressa, ['prazo' => $entrega['prazo'], 'turbo' => $turbo], $motoboy, fornecedor: $fornecedor),
         ]);
     }
 
@@ -248,7 +255,9 @@ class CheckoutController extends Controller
         $entrega = $produto
             ? rescue(fn () => app(FreteEmbutido::class)->entregaDoCarrinho(collect([['product' => $produto, 'quantity' => $quantidade]])), null, false)
             : null;
-        $turbo = $entrega['turbo'] ?? null;
+        // Prazo do fornecedor (28/11/2026): nada de Turbo, motoboy ou "Receba SEGUNDA".
+        $fornecedor = $prazo['fornecedor'] ?? null;
+        $turbo = $fornecedor ? null : ($entrega['turbo'] ?? null);
         if (! empty($turbo['prazo'])) {
             $turbo['mensagem'] = app(DiaDeEntrega::class)->fraseCorreios((int) $turbo['prazo']);
         }
@@ -264,6 +273,10 @@ class CheckoutController extends Controller
         $pac = ! $grandeSp && ! $prazo['entrega_expressa'] && $gratis
             ? ['ate' => $gratis['ate'], 'mensagem' => "Receba em até {$gratis['ate']} dias úteis"]
             : null;
+        $prazoFornecedor = app(PrazoDoFornecedor::class)->paraTela($fornecedor);
+        if ($prazoFornecedor) {
+            $pac = ['ate' => $prazoFornecedor['max'], 'mensagem' => $prazoFornecedor['chega']];
+        }
 
         return response()->json([
             'final_price' => $produto?->final_price,
@@ -276,19 +289,20 @@ class CheckoutController extends Controller
                 'cidade' => trim((string) ($viaCep['localidade'] ?? '')),
                 'uf' => strtoupper(trim((string) ($viaCep['uf'] ?? ''))),
             ] : null,
-            'prazo_gratis' => $entrega['prazo'] ?? null,
+            'prazo_gratis' => $fornecedor ? $fornecedor['max'] : ($entrega['prazo'] ?? null),
+            'prazo_fornecedor' => $prazoFornecedor,
             // Prazo em dia de verdade (pedido do Lira 2026-10-24): sábado à noite,
             // domingo e feriado não prometem "1 dia", dizem "a partir de TERÇA". Na
             // área do Full o grátis sai pelo Full: mesmo dia dele ("Receba SEGUNDA").
-            'flex_mensagem' => $prazo['entrega_expressa']['mensagem'] ?? app(DiaDeEntrega::class)->fraseFlex(),
+            'flex_mensagem' => $prazoFornecedor['chega'] ?? $prazo['entrega_expressa']['mensagem'] ?? app(DiaDeEntrega::class)->fraseFlex(),
             'pac' => $pac,
             'turbo' => $turbo,
             'opcoes' => $opcoes,
             // Entrega Expressa por motoboy (pedido do Lira 2026-11-24): toda a Grande
             // SP em horário comercial, com preço configurado; fora dela, SEDEX
             // pela diferença. "entregas" traz as opções com os nomes do cliente.
-            'motoboy' => $motoboy = app(EntregaExpressa::class)->motoboyGrandeSp($cep, (float) ($entrega['embutido'] ?? 0)),
-            'entregas' => app(EntregasDaLoja::class)->opcoes($cep, $prazo['entrega_expressa'], $entrega ? ['prazo' => $entrega['prazo'] ?? null, 'turbo' => $turbo] : null, $motoboy),
+            'motoboy' => $motoboy = $fornecedor ? null : app(EntregaExpressa::class)->motoboyGrandeSp($cep, (float) ($entrega['embutido'] ?? 0)),
+            'entregas' => app(EntregasDaLoja::class)->opcoes($cep, $prazo['entrega_expressa'], $entrega ? ['prazo' => $entrega['prazo'] ?? null, 'turbo' => $turbo] : null, $motoboy, fornecedor: $fornecedor),
             'fim_de_semana' => app(EntregaExpressa::class)->fimDeSemana(),
         ]);
     }
@@ -2189,6 +2203,12 @@ class CheckoutController extends Controller
      */
     private function resolveShipping(array $draft, $cartItems = null, ?string $cep = null): array
     {
+        // Prazo do fornecedor (28/11/2026): carrinho com produto do fornecedor não
+        // tem Entrega Expressa; motoboy/SEDEX vindos do navegador são ignorados.
+        if ($cartItems && PrazoDoFornecedor::doCarrinho($cartItems)) {
+            unset($draft['motoboy'], $draft['turbo']);
+        }
+
         // Entrega Expressa por motoboy na Grande SP (pedido do Lira 2026-11-24):
         // área, horário e excedente (valor menos o frete já no preço) conferidos
         // aqui de novo, nunca o valor do navegador; fora da área, do horário ou

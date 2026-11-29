@@ -82,6 +82,8 @@ const form = useForm({
     cost_price: props.product.cost_price ?? '',
     fornecedor: props.product.fornecedor ?? '',
     fornecedor_link: props.product.fornecedor_link ?? '',
+    prazo_fornecedor_min: props.product.prazo_fornecedor_min ?? '',
+    prazo_fornecedor_max: props.product.prazo_fornecedor_max ?? '',
     discount_percentage: props.product.discount_percentage,
     discount_amount: props.product.discount_amount,
     checkout_discount_percentage: props.product.checkout_discount_percentage,

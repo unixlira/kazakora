@@ -9,7 +9,8 @@ use Illuminate\Support\Facades\Cache;
 /**
  * Prazo pelo CEP de um produto: Full (entrega expressa na área da Grande SP)
  * ou Flex (Correios entregam em até 3 dias úteis). Usado pela página do
- * produto do KazaKora e pelo site FerraKora, com a mesma regra.
+ * produto do KazaKora e pelo site FerraKora, com a mesma regra. Produto com
+ * prazo do fornecedor (PrazoDoFornecedor) usa só esse prazo.
  */
 class PrazoPorCep
 {
@@ -21,10 +22,21 @@ class PrazoPorCep
     ) {}
 
     /**
-     * @return array{entrega_expressa: array<string, mixed>|null, prazo_dias: int|null, modalidade: string|null}
+     * @return array{entrega_expressa: array<string, mixed>|null, prazo_dias: int|null, modalidade: string|null, fornecedor?: array{min: int, max: int}}
      */
     public function consultar(string $cep, ?Product $product): array
     {
+        // Prazo do fornecedor (28/11/2026): sem entrega expressa nem Correios,
+        // o prazo é o do fornecedor em dias úteis.
+        if ($fornecedor = PrazoDoFornecedor::doProduto($product)) {
+            return [
+                'entrega_expressa' => null,
+                'prazo_dias' => $fornecedor['max'],
+                'modalidade' => null,
+                'fornecedor' => $fornecedor,
+            ];
+        }
+
         $expressa = $this->entregaExpressa->consultar($cep);
 
         // Fora da entrega expressa: prazo mais rápido dos Correios para esse CEP
@@ -67,6 +79,19 @@ class PrazoPorCep
      */
     public static function opcoes(array $prazo, ?array $entrega): array
     {
+        // Prazo do fornecedor: uma linha só, grátis, com as datas; sem Turbo.
+        if (! empty($prazo['fornecedor'])) {
+            return [[
+                'tipo' => 'padrao',
+                'de' => $prazo['fornecedor']['min'],
+                'ate' => $prazo['fornecedor']['max'],
+                'geralmente' => null,
+                'fornecedor' => true,
+                'mensagem' => app(PrazoDoFornecedor::class)->chega($prazo['fornecedor']),
+                'preco' => 0.0,
+            ]];
+        }
+
         $turbo = $entrega['turbo'] ?? null;
 
         if ($prazo['entrega_expressa']) {

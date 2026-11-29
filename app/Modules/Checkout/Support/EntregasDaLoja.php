@@ -21,6 +21,10 @@ use Illuminate\Support\Carbon;
  *
  * Toda opção diz quando chega ("Chega hoje até as 21h", "Chega até qui.,
  * 27/11", "Chega em até 10 dias úteis"), pelo prazo que o sistema já tem.
+ *
+ * Produto com prazo do fornecedor (PrazoDoFornecedor, 28/11/2026): só a
+ * Entrega Normal grátis, "Chega entre 14/12 e 29/12", sem Entrega Rápida nem
+ * Expressa (pagar SEDEX ou motoboy não adianta o que vem do fornecedor).
  */
 class EntregasDaLoja
 {
@@ -36,10 +40,15 @@ class EntregasDaLoja
      * @param  array<string, mixed>|null  $full  EntregaExpressa::consultar()
      * @param  array{prazo: ?int, turbo: ?array}|null  $entrega  FreteEmbutido::entregaDoCarrinho()
      * @param  array{preco: float, valor: float, mensagem: string}|null  $motoboy  EntregaExpressa::motoboyGrandeSp()
+     * @param  array{min: int, max: int}|null  $fornecedor  PrazoDoFornecedor::doProduto()/doCarrinho()
      * @return list<array{id: string, tipo: string, nome: string, chega: string, preco: float, excedente: bool, prazo_dias: ?int}>
      */
-    public function opcoes(string $cep, ?array $full, ?array $entrega, ?array $motoboy, ?CarbonInterface $agora = null): array
+    public function opcoes(string $cep, ?array $full, ?array $entrega, ?array $motoboy, ?CarbonInterface $agora = null, ?array $fornecedor = null): array
     {
+        if ($fornecedor) {
+            return [$this->doFornecedor($fornecedor, $full ? null : ($entrega['prazo'] ?? null), $agora)];
+        }
+
         $opcoes = [$this->gratis($cep, $full, $entrega['prazo'] ?? null, $agora)];
 
         if ($motoboy) {
@@ -74,6 +83,29 @@ class EntregasDaLoja
         $numero = (int) preg_replace('/\D/', '', (string) $cep);
 
         return $numero >= 1000000 && $numero <= 9999999;
+    }
+
+    /**
+     * Grátis pelo prazo do fornecedor. Carrinho misto: se o item comum (prazo
+     * dos Correios + folga) passar do máximo do fornecedor, o máximo é ele.
+     *
+     * @param  array{min: int, max: int}  $fornecedor
+     * @return array{id: string, tipo: string, nome: string, chega: string, preco: float, excedente: bool, prazo_dias: ?int}
+     */
+    private function doFornecedor(array $fornecedor, ?int $prazoCorreios, ?CarbonInterface $agora): array
+    {
+        $ateComum = $prazoCorreios ? $prazoCorreios + (int) config('frete_embutido.folga_dias', 2) : 0;
+        $prazo = ['min' => $fornecedor['min'], 'max' => max($fornecedor['max'], $ateComum)];
+
+        return [
+            'id' => 'gratis',
+            'tipo' => 'fornecedor',
+            'nome' => self::NORMAL,
+            'chega' => app(PrazoDoFornecedor::class)->chega($prazo, $agora),
+            'preco' => 0.0,
+            'excedente' => false,
+            'prazo_dias' => $prazo['max'],
+        ];
     }
 
     /**

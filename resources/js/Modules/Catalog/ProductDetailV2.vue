@@ -38,6 +38,8 @@ import { ligarEntradas, tabelaDeParcelas, vigiarBotaoCompra } from './brinquedo/
 const props = defineProps({
     product: { type: Object, required: true },
     variations: { type: Array, default: () => [] },
+    // Prazo do fornecedor por id do produto/variação (28/11/2026): { min, max, de, ate, chega } ou null.
+    prazosFornecedor: { type: Object, default: null },
     // Prévia do produto inativo (só a equipe logada vê, 28/11/2026).
     previa: { type: Boolean, default: false },
     galeria: { type: Array, default: null },
@@ -107,17 +109,25 @@ const BANDEIRAS_FORMAS = ['mastercard', 'visa', 'elo', 'amex', 'hiper', 'boleto'
 
 // Página de brinquedo: frete não é argumento (pedido do Lira 25/11/2026); fica só o selo pequeno.
 // FAQ curto (até ~8 perguntas com as do produto): fica prazo, troca e pagamento.
-const faqSemFrete = () => FAQ.filter(([pergunta]) => !/frete|acompanho/i.test(pergunta));
+const faqSemFrete = () => FAQ.value.filter(([pergunta]) => !/frete|acompanho/i.test(pergunta));
+// Prazo do fornecedor (pedido do Lira 28/11/2026, projetor do AliExpress): com ele, prazo e
+// frete do FAQ e o quadro do frete falam a data real, sem "7 dias úteis" nem Entrega Expressa.
+const prazoFornecedor = computed(() => props.prazosFornecedor?.[selecionada.value?.id] ?? props.prazosFornecedor?.[props.product.id] ?? null);
+const textoPrazoFornecedor = (prazo) => `Este produto é enviado direto do fornecedor e chega em ${prazo.min === prazo.max ? `até ${prazo.max}` : `${prazo.min} a ${prazo.max}`} dias úteis depois da aprovação do pagamento: comprando hoje, ${prazo.chega.replace(/^Chega/, 'chega')}. O código de rastreio aparece em "Meus Pedidos".`;
 // Perguntas sobre a loja, com as regras reais (política de trocas e checkout).
-const FAQ = [
+const FAQ = computed(() => [
     ['Como acompanho o meu pedido?', 'Assim que o pedido é postado, o código de rastreio aparece em "Meus Pedidos", no menu da sua conta.'],
-    ['Qual é o prazo de entrega?', 'O prazo é calculado pelo seu CEP e aparece no checkout antes de você finalizar a compra.'],
-    ['O frete é grátis?', 'Sim. O frete é grátis para todo o Brasil, em todos os produtos. O pedido é enviado em até 1 dia útil após a aprovação do pagamento e entregue em até 7 dias úteis; onde a Entrega Rápida atende, chega mais rápido. Quem tem pressa pode escolher a Entrega Expressa, paga, na hora de calcular o frete.'],
+    ['Qual é o prazo de entrega?', prazoFornecedor.value
+        ? textoPrazoFornecedor(prazoFornecedor.value)
+        : 'O prazo é calculado pelo seu CEP e aparece no checkout antes de você finalizar a compra.'],
+    ['O frete é grátis?', prazoFornecedor.value
+        ? `Sim. O frete é grátis para todo o Brasil. ${textoPrazoFornecedor(prazoFornecedor.value)}`
+        : 'Sim. O frete é grátis para todo o Brasil, em todos os produtos. O pedido é enviado em até 1 dia útil após a aprovação do pagamento e entregue em até 7 dias úteis; onde a Entrega Rápida atende, chega mais rápido. Quem tem pressa pode escolher a Entrega Expressa, paga, na hora de calcular o frete.'],
     ['Posso trocar ou devolver?', 'Sim. Você tem 7 dias após o recebimento para desistir da compra e 30 dias para trocar um produto com defeito.'],
     // Sem citar desconto no Pix (pedido do Lira 25/11/2026).
     ['Quais são as formas de pagamento?', `Pix, com aprovação imediata, cartão de crédito em até ${PARCELAS}x ou boleto bancário.`],
-];
-const FAQ_BRINQUEDO = faqSemFrete();
+]);
+const FAQ_BRINQUEDO = computed(faqSemFrete);
 
 const ratingAvg = computed(() => Number(props.product.reviews_avg_rating ?? 0));
 const reviewsCount = computed(() => Number(props.product.reviews_count ?? props.reviews.length));
@@ -1285,7 +1295,8 @@ const escolherKit = (kit, rolar = false) => {
                             <ul v-else class="fretefundo">
                                 <li>
                                     <span class="selo-icone carrinho"><i class="fas fa-truck-fast" aria-hidden="true"></i></span>
-                                    <span v-if="isFreeShipping"><b>Frete Grátis</b> para todo o Brasil.<br><span class="frete-regiao">Entrega Expressa para todas as regiões do Brasil</span></span>
+                                    <span v-if="isFreeShipping && prazoFornecedor" data-prazo-fornecedor><b>Frete Grátis</b> para todo o Brasil.<br><span class="frete-regiao">{{ prazoFornecedor.chega }}</span></span>
+                                    <span v-else-if="isFreeShipping"><b>Frete Grátis</b> para todo o Brasil.<br><span class="frete-regiao">Entrega Expressa para todas as regiões do Brasil</span></span>
                                     <span v-else><b>Entrega</b> para todo o Brasil.</span>
                                 </li>
                                 <li>
@@ -1312,7 +1323,7 @@ const escolherKit = (kit, rolar = false) => {
                                          grátis em verde, Entrega Expressa em laranja da logo; marcar uma desmarca as outras. -->
                                     <label v-for="opcao in opcoesEntrega" :key="opcao.id" class="opcao-frete" :class="[opcao.preco > 0 ? 'expressa' : 'verde', { marcado: escolhaFrete === opcao.id }]">
                                         <input v-model="escolhaFrete" type="radio" name="frete-produto" :value="opcao.id">
-                                        <i class="fas" :class="opcao.tipo === 'normal' ? 'fa-truck' : 'fa-truck-fast'" aria-hidden="true"></i><b class="nome">{{ opcao.nome }}</b><span>{{ opcao.chega }}</span>
+                                        <i class="fas" :class="['normal', 'fornecedor'].includes(opcao.tipo) ? 'fa-truck' : 'fa-truck-fast'" aria-hidden="true"></i><b class="nome">{{ opcao.nome }}</b><span>{{ opcao.chega }}</span>
                                         <span v-if="opcao.preco > 0 && opcao.excedente" class="valor">por <b>+ {{ formatPrice(opcao.preco) }}</b></span>
                                         <span v-else-if="opcao.preco > 0" class="valor"><span aria-hidden="true">•</span> <b>{{ formatPrice(opcao.preco) }}</b></span>
                                         <span v-else-if="isFreeShipping" class="valor"><span aria-hidden="true">•</span> <b>GRÁTIS</b></span>

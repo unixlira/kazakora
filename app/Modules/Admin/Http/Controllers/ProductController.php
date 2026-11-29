@@ -404,6 +404,10 @@ class ProductController extends Controller
             // Onde o produto é comprado (28/11/2026): dado interno, fora da página pública.
             'fornecedor' => ['nullable', 'string', 'max:255'],
             'fornecedor_link' => ['nullable', 'string', 'max:1000'],
+            // Prazo do fornecedor em dias úteis (28/11/2026): preenchido, a loja promete
+            // "Chega entre DD/MM e DD/MM" por ele (PrazoDoFornecedor). Vazio = prazo normal.
+            'prazo_fornecedor_min' => ['nullable', 'integer', 'min:1', 'max:180'],
+            'prazo_fornecedor_max' => ['nullable', 'integer', 'min:1', 'max:180'],
             // "Desconto Site (%)" e "Desconto Checkout (%)" (Pix), pedido 2026-10-18.
             'discount_percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
             // "Desconto Site" em valor fixo (R$), no lugar do % (pedido 2026-10-18).
@@ -437,6 +441,13 @@ class ProductController extends Controller
             if (array_key_exists($campo, $dados)) {
                 $dados[$campo] = filled($dados[$campo]) ? trim($dados[$campo]) : null;
             }
+        }
+
+        // Prazo do fornecedor: um só preenchido vale para os dois; invertidos, troca.
+        if (array_key_exists('prazo_fornecedor_min', $dados) || array_key_exists('prazo_fornecedor_max', $dados)) {
+            $prazo = \App\Modules\Checkout\Support\PrazoDoFornecedor::normalizar($dados['prazo_fornecedor_min'] ?? null, $dados['prazo_fornecedor_max'] ?? null);
+            $dados['prazo_fornecedor_min'] = $prazo['min'] ?? null;
+            $dados['prazo_fornecedor_max'] = $prazo['max'] ?? null;
         }
 
         // Grupo de modelos normalizado ("Caixa Sanfonada" = "caixa-sanfonada"),

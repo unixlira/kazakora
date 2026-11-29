@@ -466,6 +466,37 @@ const resumo = computed(() => {
                 <InputError :message="form.errors.fornecedor_link" />
             </div>
 
+            <div v-if="form.prazo_fornecedor_min !== undefined">
+                <span class="block text-sm font-medium">Prazo do fornecedor (dias úteis)</span>
+                <div class="mt-1 flex items-center gap-2">
+                    <input
+                        id="prazo_fornecedor_min"
+                        v-model="form.prazo_fornecedor_min"
+                        type="number"
+                        min="1"
+                        max="180"
+                        placeholder="De"
+                        aria-label="Prazo do fornecedor: mínimo em dias úteis"
+                        class="w-24 rounded border border-gray-300 px-3 py-2"
+                    >
+                    <span class="text-sm text-gray-500">a</span>
+                    <input
+                        id="prazo_fornecedor_max"
+                        v-model="form.prazo_fornecedor_max"
+                        type="number"
+                        min="1"
+                        max="180"
+                        placeholder="Até"
+                        aria-label="Prazo do fornecedor: máximo em dias úteis"
+                        class="w-24 rounded border border-gray-300 px-3 py-2"
+                    >
+                </div>
+                <p class="mt-1 text-xs text-gray-400">
+                    Só para produto que sai direto do fornecedor (ex.: AliExpress, 10 a 20). Preenchido, a página, o FAQ e o checkout mostram "Chega entre DD/MM e DD/MM" por este prazo, sem Entrega Rápida nem Expressa. Vazio = prazo normal da loja. No produto pai vale para todas as variações.
+                </p>
+                <InputError :message="form.errors.prazo_fornecedor_min || form.errors.prazo_fornecedor_max" />
+            </div>
+
             <div v-if="isEdit">
                 <label for="stock_adjustment" class="block text-sm font-medium">
                     Estoque atual: {{ form.stock }} — Ajustar (+/-)

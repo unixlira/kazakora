@@ -104,16 +104,49 @@ class MelhorEnvioClient
     private function handleResponse(Response $response): array|string
     {
         if ($response->failed()) {
-            throw new MelhorEnvioException(
-                $response->json('message') ?? "Erro na API do Melhor Envio (HTTP {$response->status()}).",
-                $response->status(),
-            );
+            throw new MelhorEnvioException(self::mensagemDeErro($response), $response->status());
         }
 
         $json = $response->json();
 
         // me/imprimir/pdf/{id} devolve a URL do arquivo como string JSON.
         return is_string($json) ? $json : ($json ?? []);
+    }
+
+    /**
+     * Motivo do erro como o Melhor Envio devolve (29/11, #4731): às vezes em
+     * "message", às vezes em "error" (ex.: "Envios sem solicitação de coleta
+     * requerem uma unidade LATAM Cargo válida selecionada") e às vezes em
+     * "errors" por campo. Vai para o painel e para a linha do tempo do
+     * pedido, que antes só mostravam "HTTP 422".
+     */
+    public static function mensagemDeErro(Response $response): string
+    {
+        $json = $response->json();
+        $motivo = null;
+
+        if (is_array($json)) {
+            foreach (['message', 'error'] as $campo) {
+                if (is_string($json[$campo] ?? null) && trim($json[$campo]) !== '') {
+                    $motivo = trim($json[$campo]);
+                    break;
+                }
+            }
+            if ($motivo === null && is_array($json['errors'] ?? null)) {
+                $primeiro = collect($json['errors'])->flatten()->first(fn ($v) => is_string($v) && trim($v) !== '');
+                $motivo = $primeiro !== null ? trim($primeiro) : null;
+            }
+        } elseif (is_string($json) && trim($json) !== '') {
+            $motivo = trim($json);
+        }
+
+        // "The given data was invalid." não diz nada: o campo vem em "errors".
+        if ($motivo !== null && is_array($json) && is_array($json['errors'] ?? null) && str_contains(mb_strtolower($motivo), 'given data was invalid')) {
+            $detalhe = collect($json['errors'])->flatten()->first(fn ($v) => is_string($v) && trim($v) !== '');
+            $motivo = $detalhe !== null ? trim($detalhe) : $motivo;
+        }
+
+        return "Melhor Envio HTTP {$response->status()}: ".($motivo ?? 'erro sem descrição.');
     }
 
     private function log(string $method, string $uri, Response $response): void

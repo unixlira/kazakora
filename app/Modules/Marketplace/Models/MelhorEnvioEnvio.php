@@ -20,6 +20,9 @@ class MelhorEnvioEnvio extends Model
 
     public const STATUS_ERRO = 'erro';
 
+    /** Etiqueta cancelada no Melhor Envio porque o pedido foi cancelado (ver MelhorEnvioCancelamento). */
+    public const STATUS_CANCELADA = 'cancelada';
+
     protected $table = 'melhor_envio_envios';
 
     protected $fillable = [

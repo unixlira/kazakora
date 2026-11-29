@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Modules\FerraKora\Models\FerraKoraCliente;
 use App\Modules\Fiscal\Models\Invoice;
 use App\Modules\Fiscal\Models\InvoiceGenerationLog;
+use App\Modules\Marketplace\Jobs\CancelarEtiquetaMelhorEnvioJob;
 use App\Modules\Marketplace\Models\ChannelShipment;
 use App\Modules\Marketplace\Models\CorreiosPrePostagem;
 use App\Modules\Marketplace\Models\MarketplaceAccount;
@@ -66,6 +67,16 @@ class Order extends Model
             // Data da entrega (2026-11-23): base do pedido de avaliação, 5 dias depois (loja:pedir-avaliacao).
             if ($order->status === self::STATUS_COMPLETED && $order->entregue_em === null && $order->isDirty('status')) {
                 $order->entregue_em = now();
+            }
+        });
+
+        // Pedido cancelado (admin, cliente, estorno, canal): etiqueta paga no
+        // Melhor Envio e ainda não postada é cancelada lá (29/11, #4466: a
+        // Jadlog ficou paga depois do cancelamento). Em fila e depois do
+        // commit; nunca derruba o cancelamento.
+        static::updated(function (Order $order) {
+            if ($order->status === self::STATUS_CANCELLED && $order->wasChanged('status')) {
+                rescue(fn () => CancelarEtiquetaMelhorEnvioJob::paraOPedido($order), report: true);
             }
         });
     }

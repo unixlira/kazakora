@@ -423,7 +423,11 @@ abstract class CatalogoOutroSite
             return [
                 'id' => $id,
                 'title' => $this->rotulo($produto, $pai),
-                'image_url' => $produto->images->first()?->url,
+                // Foto da cor (30/11/2026): a marcada como da variação, como no
+                // KZ; senão a principal; senão a primeira.
+                'image_url' => ($produto->images->firstWhere('is_variant', true)
+                    ?? $produto->images->firstWhere('is_primary', true)
+                    ?? $produto->images->first())?->url,
                 'sku' => (string) $produto->sku,
                 'manage_inventory' => true,
                 'inventory_quantity' => max(0, (int) $produto->stock),

@@ -18,6 +18,7 @@ use App\Modules\Checkout\Support\EntregaExpressa;
 use App\Modules\Checkout\Support\FreteEmbutido;
 use App\Support\FreteProvedor;
 use App\Modules\Checkout\Support\OrderPaymentFinalizer;
+use App\Modules\Checkout\Support\ParcelasCartao;
 use App\Modules\FerraKora\Services\PrecoMudouException;
 use App\Support\SiteAtual;
 use App\Modules\Inventory\Models\StockMovement;
@@ -410,6 +411,8 @@ abstract class CheckoutOutroSite
             'total' => self::centavos($valores['total']),
             'total_pix' => self::centavos($valores['total_pix']),
             'mercadopago_public_key' => CredenciaisCheckout::publicKey(),
+            // Taxas do cartão do Mercado Pago (30/11/2026): "até 12x de" com os juros reais.
+            'parcelamento' => ParcelasCartao::tabela(),
             // Carrossel de avaliações (2026-10-24), igual ao checkout da loja;
             // nome oculto vira só "Cliente" (o site não é a KazaKora).
             'avaliacoes' => array_map(

@@ -82,10 +82,10 @@ class ContaFornecedorTest extends TestCase
         $this->assertSame('66.40', ContaFornecedor::query()->where('order_id', $shopee->id)->value('repasse_valor'));
         $this->assertNotNull(ContaFornecedor::query()->where('order_id', $ml->id)->value('avisado_em'));
 
-        // No dia seguinte, sem repasse novo, não repete o aviso.
+        // No dia seguinte, sem repasse novo: e-mail sai (todo dia às 07h) sem repetir pedido já avisado.
         Mail::fake();
         $this->artisan('fornecedor:repasses')->assertSuccessful();
-        Mail::assertNothingSent();
+        Mail::assertSent(RepasseParaFornecedor::class, fn ($mail) => $mail->pagos->isEmpty() && $mail->aguardando->count() === 2);
     }
 
     public function test_email_renderiza(): void

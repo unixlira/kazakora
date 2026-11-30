@@ -59,7 +59,8 @@ class ConferirRepassesFornecedor extends Command
         $this->info(sprintf('%d pedido(s) pagos pela plataforma a avisar (fornecedor R$ %s); %d aguardando; %d cancelado(s).',
             $novos->count(), number_format((float) $novos->sum('custo'), 2, ',', '.'), $pendentes->count(), $cancelados->count()));
 
-        if ($this->option('seco') || ($novos->isEmpty() && $falhas === [])) {
+        // E-mail todo dia às 07h (pedido do Lira), mesmo sem depósito novo, enquanto houver conta aberta.
+        if ($this->option('seco') || ($novos->isEmpty() && $pendentes->isEmpty() && $cancelados->isEmpty() && $falhas === [])) {
             return self::SUCCESS;
         }
 

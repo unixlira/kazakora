@@ -16,7 +16,9 @@
 @section('content')
     @include('emails.partials.titulo', ['icone' => '💸', 'texto' => 'Pagamento ao fornecedor'])
 
-    @if ($pagos->isNotEmpty())
+    @if ($pagos->isEmpty())
+        <p style="margin:0 0 18px;font-size:15px;color:#111827;"><strong>Nada a pagar hoje.</strong> Nenhuma plataforma depositou venda dos pedidos retirados desde o último e-mail.</p>
+    @else
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 18px;background:#f0fdf4;border:1px solid #bbf7d0;border-radius:14px;">
             <tr><td style="padding:16px 18px;text-align:center;">
                 <div style="font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.08em;color:#166534;">Pagar ao fornecedor agora</div>

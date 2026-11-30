@@ -400,9 +400,9 @@ Schedule::command('mercadopago:conciliar')->dailyAt('05:40')->withoutOverlapping
 
 // Pagamento ao fornecedor (30/11/2026): o Lira retira o produto sem pagar e
 // paga quando a plataforma deposita a venda. Depois da conciliação do Mercado
-// Pago (05:40) e do demonstrativo do TikTok (madrugada), avisa por e-mail o
-// que caiu e quanto pagar (fornecedor:registrar põe os pedidos na conta).
-Schedule::command('fornecedor:repasses')->dailyAt('09:15')->withoutOverlapping(30);
+// Pago (05:40) e do demonstrativo do TikTok (madrugada), manda todo dia às 07h
+// o que caiu e quanto pagar, mesmo quando não há nada (pedido do Lira).
+Schedule::command('fornecedor:repasses')->dailyAt('07:00')->withoutOverlapping(30);
 
 // Coleta financeira do TikTok e da Amazon parada: a Manuela avisa o Lira
 // no WhatsApp com o motivo (2026-10-16). Falha que o próprio agente relata

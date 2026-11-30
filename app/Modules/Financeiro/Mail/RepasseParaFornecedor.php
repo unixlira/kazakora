@@ -26,7 +26,7 @@ class RepasseParaFornecedor extends Mailable
     {
         $valor = 'R$ '.number_format((float) $this->pagos->sum('custo'), 2, ',', '.');
         $assunto = $this->pagos->isEmpty()
-            ? 'Fornecedor: não foi possível conferir os repasses de hoje'
+            ? 'Fornecedor: nada a pagar hoje · R$ '.number_format((float) $this->aguardando->sum('custo'), 2, ',', '.').' esperando a plataforma'
             : "Fornecedor: pagar {$valor} ({$this->pagos->count()} pedidos já depositados pela plataforma)";
 
         return $this->subject($assunto)->view('emails.repasse-fornecedor');

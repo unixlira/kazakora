@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Modules\Catalog\Support\ComposicaoKit;
 use Illuminate\Support\Facades\DB;
 use App\Modules\Marketplace\Support\ContributionMargin;
 use App\Http\Controllers\Controller;
@@ -672,7 +673,7 @@ class DashboardAgentController extends Controller
         // junto, pro payload de shortage.
         // category_id e parent_product_id: regra de quais caixas gravam vídeo
         // (RegraVideoEmbalagem, 2026-10-13).
-        'items.product:id,sku,stock,color,category_id,parent_product_id',
+        'items.product:id,sku,stock,color,category_id,parent_product_id,kit_itens',
         // external_shipment_id a mais: é a prova de que 2 pedidos do
         // Mercado Livre vão na MESMA caixa (carrinho — ver
         // groupOrdersShippedTogether()). Sem ele no select, a coluna
@@ -1278,6 +1279,9 @@ class DashboardAgentController extends Controller
                     ?: (in_array($item->product_name, $nomesRepetidos, true) ? $item->product?->sku : null),
                 'quantity' => $item->quantity,
                 'sku' => $item->product?->sku,
+                // O que vai dentro do kit, já vezes a quantidade (pedido do
+                // Lira 30/11/2026, kit separado errado no #4731). Vazio = não é kit.
+                'kit' => ComposicaoKit::itens($item->product, (int) $item->quantity),
             ]),
             // Pedido parado por logística incompleta (produto sem peso/
             // medida, sem vínculo, ou pré-postagem que não bate mais com o

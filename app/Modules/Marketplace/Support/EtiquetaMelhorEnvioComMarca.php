@@ -189,7 +189,7 @@ class EtiquetaMelhorEnvioComMarca
     }
 
     /**
-     * @param  array<int, array{sku: ?string, quantidade: int}>  $itens  o que vai na caixa, para quem separa
+     * @param  array<int, array{sku?: ?string, nome?: string, quantidade: int}>  $itens  o que vai na caixa, para quem separa (com nome = produto de dentro de um kit)
      * @param  ?string  $site  site do pedido (SiteAtual): FerraKora sai com o
      *                         logo dela em preto e branco; o resto, KazaKora.
      */
@@ -312,6 +312,18 @@ class EtiquetaMelhorEnvioComMarca
                         }
                         $y = $primeira;
                         foreach ($linhas as $item) {
+                            if (isset($item['nome'])) {
+                                // Produto de dentro do kit: "+ Lousa Mágica LED      Qtd: 1".
+                                $qtd = 'Qtd: '.(int) ($item['quantidade'] ?? 1);
+                                $fpdi->SetFont('Helvetica', 'B', 14);
+                                $larguraQtd = $fpdi->GetStringWidth($qtd);
+                                $fpdi->Text($ix1 * $w - $larguraQtd, $y * $h, $qtd);
+                                $fpdi->SetFont('Helvetica', '', 14);
+                                $fpdi->Text($ix0 * $w + 10, $y * $h, $this->cortar($fpdi, self::textoSku($item), ($ix1 - $ix0) * $w - $larguraQtd - 24));
+                                $y += $passo;
+
+                                continue;
+                            }
                             $sku = trim((string) ($item['sku'] ?? '')) ?: 'sem SKU';
                             $fpdi->SetFont('Helvetica', 'B', 14);
                             $fpdi->Text($ix0 * $w, $y * $h, 'SKU: ');
@@ -423,7 +435,7 @@ class EtiquetaMelhorEnvioComMarca
 
         $sep = '  |  ';
         $mais = fn (int $n) => '+ '.$n.' itens (ver pedido)';
-        $partes = array_map(fn (array $item) => 'SKU: '.$this->cortar($fpdi, self::textoSku($item), $largura * 0.5).'  Qtd: '.(int) ($item['quantidade'] ?? 1), $itens);
+        $partes = array_map(fn (array $item) => (isset($item['nome']) ? '' : 'SKU: ').$this->cortar($fpdi, self::textoSku($item), $largura * 0.5).'  Qtd: '.(int) ($item['quantidade'] ?? 1), $itens);
         $total = count($partes);
         $texto = $mais($total);
         for ($n = $total; $n >= 1; $n--) {
@@ -439,6 +451,12 @@ class EtiquetaMelhorEnvioComMarca
     /** SKU do item em windows-1252 (fonte do FPDF). */
     private static function textoSku(array $item): string
     {
+        if (isset($item['nome'])) {
+            $nome = '+ '.trim((string) $item['nome']);
+
+            return (string) (@iconv('UTF-8', 'windows-1252//TRANSLIT', $nome) ?: $nome);
+        }
+
         $sku = trim((string) ($item['sku'] ?? '')) ?: 'sem SKU';
 
         return (string) (@iconv('UTF-8', 'windows-1252//TRANSLIT', $sku) ?: $sku);

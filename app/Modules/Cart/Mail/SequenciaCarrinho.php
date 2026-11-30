@@ -55,7 +55,7 @@ class SequenciaCarrinho extends Mailable
 
         return $this
             ->when($ferrakora, fn (self $mail) => $mail->from((string) config('mail.from.address'), $marca['nome']))
-            ->subject($this->promocao ? "Black Friday: a Lousa Mágica LED vai de graça com o {$this->produto} até 30/11" : self::assunto($this->numero, $this->produto, $nome))
+            ->subject($this->promocao ? "Cyber Monday: a Lousa Mágica LED vai de graça com o {$this->produto} até 30/11" : self::assunto($this->numero, $this->produto, $nome))
             ->view('emails.carrinho-sequencia', [
                 'marcaEmail' => $marca,
                 'nome' => $nome,

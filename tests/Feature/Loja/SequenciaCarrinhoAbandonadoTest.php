@@ -380,7 +380,7 @@ class SequenciaCarrinhoAbandonadoTest extends TestCase
         $this->assertStringContainsString('Lousa Mágica LED vai de graça', $segundo['texto']);
         $this->assertStringContainsString('3%', $segundo['texto']);
         Http::assertSent(fn ($request) => ($request['template']['name'] ?? null) === 'carrinho_novidade_kazakora'
-            && str_contains($request['template']['components'][1]['parameters'][2]['text'] ?? '', 'Black Friday'));
+            && str_contains($request['template']['components'][1]['parameters'][2]['text'] ?? '', 'Cyber Monday'));
 
         // Com WhatsApp, os lembretes saem só por ele (um canal por disparo).
         Mail::assertNothingSent();

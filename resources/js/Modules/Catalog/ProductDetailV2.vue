@@ -1153,11 +1153,11 @@ const escolherKit = (kit, rolar = false) => {
                                  o % do cupom automático e o cronômetro até o fim do cupom; some sozinha quando acaba. -->
                             <div v-else-if="cartaoBfCupom" class="pb-bf" data-bf-cupom>
                                 <div class="pb-bf-txt">
-                                    <span class="pb-bf-tag">Black Friday</span>
+                                    <span class="pb-bf-tag">Cyber Monday</span>
                                     <b>{{ cartaoBfCupom.rotulo }}</b>
                                     <small>{{ variations.length ? 'nos kits' : 'neste brinquedo' }} · tempo limitado</small>
                                 </div>
-                                <div class="pb-bf-timer" aria-label="Tempo até o fim da Black Friday">
+                                <div class="pb-bf-timer" aria-label="Tempo até o fim da Cyber Monday">
                                     <span><b>{{ contagemBf.dias }}</b>dias</span><span><b>{{ contagemBf.horas }}</b>hrs</span><span><b>{{ contagemBf.min }}</b>min</span>
                                 </div>
                             </div>

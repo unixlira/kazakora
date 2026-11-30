@@ -94,7 +94,7 @@ return [
     | 2026_11_06_100000 cria o BLACKFRIDAY de 5%, só KazaKora). Inexistente,
     | inativo ou que não vale para o carrinho: a faixa não aparece. Vazio desliga.
     */
-    'cupom_faixa' => env('LOJA_CUPOM_FAIXA', 'BLACKFRIDAY'),
+    'cupom_faixa' => env('LOJA_CUPOM_FAIXA', 'CYBERMONDAY'),
 
     /*
     | Black Friday automática (pedido do Lira 2026-11-24, BlackFriday.php): até
@@ -225,7 +225,7 @@ return [
         [
             'slug_contem' => 'livro-falante-infantil-bilingue',
             'ate' => '2026-11-30 23:59:59',
-            'texto' => 'É Black Friday KazaKora: até 30/11 a Lousa Mágica LED vai de graça junto com o seu Livro Falante. '
+            'texto' => 'É Cyber Monday KazaKora: até 30/11 a Lousa Mágica LED vai de graça junto com o seu Livro Falante. '
                 .'E para fechar agora, pagando no Pix você ganha mais 3% de desconto. '
                 .'A promoção vale até 30/11 ou enquanto durar o estoque, aproveite. Seu carrinho continua salvo, é só finalizar pelo link.',
         ],

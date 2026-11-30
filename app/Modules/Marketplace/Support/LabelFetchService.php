@@ -223,6 +223,19 @@ class LabelFetchService
             }
         }
 
+        // Amazon DBA (30/11/2026): a Amazon manda a etiqueta 4x6 dentro de uma
+        // folha A4; a térmica imprimia só o topo em branco. Recorta o quadro.
+        if ($isPdf && $shipment->channel === MarketplaceAccount::CHANNEL_AMAZON) {
+            try {
+                $contents = $this->processor->recortarEtiquetaAmazonA4($contents);
+            } catch (Throwable $exception) {
+                Log::warning('marketplace.label_fetch.recorte_amazon_falhou', [
+                    'shipment_id' => $shipment->id,
+                    'error' => $exception->getMessage(),
+                ]);
+            }
+        }
+
         // Reativado 2026-08-15, pedido explícito — mas só pra Shopee/TikTok
         // Shop (CHANNELS_WITH_DECLARATION abaixo), não geral como antes de
         // 8a5032d: motivo real é reduzir erro de QUANTIDADE errada enviada

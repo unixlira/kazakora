@@ -28,7 +28,7 @@ class NotaDoBrinde extends Mailable
         $marca = MarcaDoEmail::doPedido($this->order);
 
         return $this
-            ->when($this->order->site_origem === Order::SITE_FERRAKORA, fn (self $mail) => $mail->from((string) config('mail.from.address'), $marca['nome']))
+            ->when(in_array($this->order->site_origem, Order::SITES, true), fn (self $mail) => $mail->from((string) config('mail.from.address'), $marca['nome']))
             ->subject("Notas fiscais do seu pedido {$this->order->numero} - {$marca['nome']}")
             ->view('emails.nota-do-brinde', [
                 'marcaEmail' => $marca,

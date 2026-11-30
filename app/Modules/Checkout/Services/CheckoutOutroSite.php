@@ -700,9 +700,13 @@ abstract class CheckoutOutroSite
         ]);
         $user->forceFill(['deve_trocar_senha' => true])->save();
 
-        DB::afterCommit(function () use ($user, $senhaTemporaria) {
-            rescue(fn () => Mail::to($user->email)->send(new WelcomeEmail($user, $senhaTemporaria)));
-        });
+        // Beauty Kora (30/11/2026): o cliente já tem a conta do site; o "Bem-vindo
+        // à KazaKora" com senha da KazaKora só confundia.
+        if ($this->site() !== Order::SITE_BEAUTYKORA) {
+            DB::afterCommit(function () use ($user, $senhaTemporaria) {
+                rescue(fn () => Mail::to($user->email)->send(new WelcomeEmail($user, $senhaTemporaria)));
+            });
+        }
 
         return $user;
     }

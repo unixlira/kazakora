@@ -29,7 +29,7 @@ class AvaliacaoDoPedidoController extends Controller
         $ferrakora = PedidoDeAvaliacao::ferrakora($order);
 
         return response()->view('avaliacao-pedido', [
-            'marca' => $ferrakora ? MarcaDoEmail::ferrakora() : MarcaDoEmail::kazakora($order),
+            'marca' => $ferrakora ? MarcaDoEmail::ferrakora() : MarcaDoEmail::doPedido($order),
             'nome' => PedidoDeAvaliacao::primeiroNome($order),
             'numero' => $order->numero,
             'acao' => $request->fullUrl(),

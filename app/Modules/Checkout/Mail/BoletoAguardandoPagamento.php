@@ -33,7 +33,7 @@ class BoletoAguardandoPagamento extends Mailable
 
         return $this
             // Remetente com o nome do site só no FerraKora; KazaKora segue o MAIL_FROM_NAME.
-            ->when($this->order->site_origem === Order::SITE_FERRAKORA, fn (self $mail) => $mail->from((string) config('mail.from.address'), $marca['nome']))
+            ->when(in_array($this->order->site_origem, Order::SITES, true), fn (self $mail) => $mail->from((string) config('mail.from.address'), $marca['nome']))
             ->when($this->pdf !== null, fn (self $mail) => $mail->attachData($this->pdf, "boleto-pedido-{$this->order->numero}.pdf", ['mime' => 'application/pdf']))
             ->subject("Seu boleto do pedido {$this->order->numero} está pronto")
             ->view('emails.boleto-aguardando-pagamento', [

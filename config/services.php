@@ -673,6 +673,8 @@ return [
     // Site Beauty Kora (2026-10-12): domínios que podem avisar visita em
     // POST /api/beautykora/visita (lista separada por vírgula, sem www).
     'beautykora' => [
+        // Endereço do site nos e-mails dos pedidos da Beauty Kora (MarcaDoEmail).
+        'url' => env('BEAUTYKORA_URL', 'https://beautykora.com'),
         'origens' => env('BEAUTYKORA_ORIGENS', 'beautykora.devlira.com.br'),
         // Catálogo vindo do KazaKora (2026-10-12): token de quem envia o JSON
         // dos produtos em POST /api/beautykora/produtos.

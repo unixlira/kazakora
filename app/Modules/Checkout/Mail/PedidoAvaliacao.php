@@ -30,7 +30,7 @@ class PedidoAvaliacao extends Mailable
         $nome = PedidoDeAvaliacao::primeiroNome($this->order);
 
         return $this
-            ->when(PedidoDeAvaliacao::ferrakora($this->order), fn (self $mail) => $mail->from((string) config('mail.from.address'), $marca['nome']))
+            ->when(in_array($this->order->site_origem, Order::SITES, true) || PedidoDeAvaliacao::ferrakora($this->order), fn (self $mail) => $mail->from((string) config('mail.from.address'), $marca['nome']))
             ->subject("{$nome}, o que você achou da sua compra?")
             ->view('emails.pedido-avaliacao', [
                 'marcaEmail' => $marca,

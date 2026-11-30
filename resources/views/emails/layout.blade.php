@@ -75,7 +75,7 @@
                                  texto branco, sem link). O caractere invisível (&#8203;)
                                  depois de cada separador quebra essa detecção. --}}
                             <div class="sem-link" style="margin-top: 12px; color: #ffffff; text-decoration: none;">
-                                {{ $marcaEmail['rodape'] ?? $empresa['nome'] }}<span class="selo-ponto"> &middot; </span><span class="quebra-celular">CNPJ {!! $semLink($empresa['cnpj']) !!}</span>
+                                {{ $marcaEmail['rodape'] ?? $empresa['nome'] }}<span class="selo-ponto"> &middot; </span><span class="quebra-celular">CNPJ {!! $semLink($marcaEmail['cnpj'] ?? $empresa['cnpj']) !!}</span>
                             </div>
                             @hasSection('footer-extra')
                                 <div style="margin-top: 8px; font-size: 11px; color: #9ca3af;">@yield('footer-extra')</div>

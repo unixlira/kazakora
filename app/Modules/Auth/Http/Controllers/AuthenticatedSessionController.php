@@ -29,6 +29,9 @@ class AuthenticatedSessionController extends Controller
     {
         return Inertia::render('Auth/Login', [
             'canResetPassword' => true,
+            // Quem chega pelo app de celular das conversas (/admin/app/whatsapp)
+            // já vem com "Lembrar de mim" marcado (29/11/2026).
+            'lembrarPadrao' => str_contains((string) session('url.intended'), '/admin/app/'),
         ]);
     }
 

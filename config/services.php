@@ -805,4 +805,13 @@ return [
         'token' => env('VIDS_TOKEN'),
         'usuario_id' => env('VIDS_USUARIO_ID'),
     ],
+
+    // Aviso no celular do app de conversas (/admin/app/whatsapp, 29/11/2026):
+    // Web Push com VAPID. Sem as duas chaves o app funciona sem notificação.
+    // Gerar um par: php artisan tinker → Minishlink\WebPush\VAPID::createVapidKeys().
+    'webpush' => [
+        'public_key' => env('VAPID_PUBLIC_KEY'),
+        'private_key' => env('VAPID_PRIVATE_KEY'),
+        'subject' => env('VAPID_SUBJECT', 'mailto:loja@kazakora.com'),
+    ],
 ];

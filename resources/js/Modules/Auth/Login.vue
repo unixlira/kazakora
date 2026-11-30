@@ -4,8 +4,13 @@ import AuthLayout from '@/Shared/Layouts/AuthLayout.vue';
 import InputError from '@/Shared/Components/InputError.vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 
-defineProps({
+const props = defineProps({
     canResetPassword: {
+        type: Boolean,
+        default: false,
+    },
+    // Veio do app de celular das conversas: "Lembrar de mim" já marcado.
+    lembrarPadrao: {
         type: Boolean,
         default: false,
     },
@@ -14,7 +19,7 @@ defineProps({
 const form = useForm({
     email: '',
     password: '',
-    remember: false,
+    remember: props.lembrarPadrao,
 });
 
 const inputClass = 'mt-1 w-full rounded-lg border border-store-border-strong bg-store-bg-raised px-3 py-2 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent';

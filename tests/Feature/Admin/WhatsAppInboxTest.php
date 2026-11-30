@@ -97,7 +97,7 @@ class WhatsAppInboxTest extends TestCase
         Http::assertSent(fn ($request) => str_contains($request->url(), 'alphakora.test/v1/chat/completions')
             && $request->hasHeader('Authorization', 'Bearer hermes-key')
             && $request['messages'][0]['role'] === 'system'
-            && end($request->data()['messages'])['content'] === 'Oi, tem campainha?');
+            && str_ends_with(end($request->data()['messages'])['content'], '· cliente] Oi, tem campainha?'));
     }
 
     public function test_reentrega_da_meta_nao_duplica_nem_responde_de_novo(): void
@@ -355,7 +355,7 @@ class WhatsAppInboxTest extends TestCase
             && str_contains($request['systemInstruction']['parts'][0]['text'], 'chame buscar_produto')
             && $request['tools'][0]['functionDeclarations'][0]['name'] === 'buscar_produto'
             && $request['contents'][0]['role'] === 'user'
-            && $request['contents'][0]['parts'][0]['text'] === 'Vocês têm campainha?');
+            && str_ends_with($request['contents'][0]['parts'][0]['text'], '· cliente] Vocês têm campainha?'));
     }
 
     public function test_audio_do_cliente_e_transcrito_e_respondido(): void

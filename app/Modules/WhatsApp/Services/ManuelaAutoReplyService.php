@@ -65,6 +65,13 @@ class ManuelaAutoReplyService
         if ($this->agent->isConfigured()) {
             try {
                 $remote = $this->agent->reply($conversation, $this->systemPrompt($conversation), $sendNow);
+                $remote['reply'] = $this->semReapresentar($conversation, $remote['reply']);
+
+                // Aviso de "uma pessoa vai te atender" repetido (30/11/2026):
+                // não manda de novo, alerta o time.
+                if ($remote['reply'] !== '' && $remote['needs_human'] && $this->avisoRepetido($conversation, $remote['reply'])) {
+                    $remote = ['reply' => '', 'needs_human' => true, 'alerta_atendimento' => true, 'rascunho' => $remote['reply']] + $remote;
+                }
 
                 return [
                     'intent' => 'manuela_'.$remote['provider'],
@@ -75,7 +82,7 @@ class ManuelaAutoReplyService
                     'alerta_atendimento' => $remote['alerta_atendimento'],
                     'gerencia' => $remote['gerencia'] ?? false,
                     'stop_bot' => $remote['gerencia'] ?? false,
-                    'rascunho' => $remote['rascunho'],
+                    'rascunho' => $remote['rascunho'] ?? '',
                     'needs_data' => [],
                     'suggested_next_action' => $remote['alerta_atendimento'] ? 'alerta_atendimento' : ($remote['needs_human'] ? 'handoff' : 'reply'),
                     'sales_stage' => 'atendimento',
@@ -108,6 +115,47 @@ class ManuelaAutoReplyService
         }
 
         return $reply + ['source' => 'regras'];
+    }
+
+    /** Texto de "vou chamar uma pessoa" (comparado sem acento, minúsculas). */
+    public const AVISO_HUMANO = '/\b(pessoa|alguem|atendente|equipe|time)\b.{0,60}\b(vai|ja vai|vamos|ira)\b.{0,40}\b(atend|continu|assum|falar|entrar em contato|ajudar|acompanh)|\bvou (chamar|passar|transferir)\b/';
+
+    /** Já existe fala da loja antes: corta o "Eu sou a Manuela do X." e o "Como posso te ajudar hoje?". */
+    public function semReapresentar(WhatsAppConversation $conversation, string $reply): string
+    {
+        if ($reply === '' || ! $conversation->exists) {
+            return $reply;
+        }
+
+        $jaFalou = $conversation->messages()->where('direction', 'outbound')->where('created_at', '<', now()->subSeconds(2))->exists();
+        if (! $jaFalou) {
+            return $reply;
+        }
+
+        $limpa = preg_replace('/\s*Eu sou a \S+ d[oa] [^.!?]+[.!]\s*/u', ' ', $reply);
+        $limpa = preg_replace('/\s*Como (posso|eu posso) (te |lhe )?ajudar( voc[eê])?( hoje)?\?\s*/iu', ' ', (string) $limpa);
+        $limpa = trim((string) preg_replace('/\s{2,}/', ' ', (string) $limpa));
+
+        // Sobrou só a saudação ("Bom dia, Denize!"): melhor que nada, mas a
+        // regra do prompt já pede para ir ao assunto.
+        return $limpa === '' ? $reply : $limpa;
+    }
+
+    /** A Manuela já avisou que vai chamar uma pessoa nas últimas 24h e quer avisar de novo. */
+    public function avisoRepetido(WhatsAppConversation $conversation, string $reply): bool
+    {
+        if (! preg_match(self::AVISO_HUMANO, Str::lower(Str::ascii($reply))) || ! $conversation->exists) {
+            return false;
+        }
+
+        return $conversation->messages()
+            ->where('direction', 'outbound')
+            ->where('sent_by', 'manuela')
+            ->where('created_at', '>=', now()->subDay())
+            ->latest('id')
+            ->limit(5)
+            ->pluck('body')
+            ->contains(fn ($body) => (bool) preg_match(self::AVISO_HUMANO, Str::lower(Str::ascii((string) $body))));
     }
 
     public function systemPrompt(?WhatsAppConversation $conversation = null): string
@@ -149,6 +197,8 @@ Você trabalha com vendas: o assunto da conversa são os produtos da loja. Siga 
 {$productBlock}
 
 {$contextoBlock}
+
+{$this->continuidade()}
 
 Resposta negativa (regra do Lira, 25/10/2026): se a sua resposta ao cliente seria negativa ou sem resposta ("não sei", "não tem", "não temos", "não encontrei", "não consigo confirmar"), NÃO responda isso ao cliente. Escreva só {$alerta} seguido de uma linha curta com o que o cliente quer saber e o que faltou. O sistema não envia essa mensagem ao cliente: ele alerta o time de Atendimento, que assume a conversa.
 
@@ -212,7 +262,30 @@ Regras:
 - {$saudacao}
 
 {$contextoBlock}
+
+{$this->continuidade()}
 PROMPT;
+    }
+
+    /**
+     * Continuidade (pedido do Lira 30/11/2026, "ela parece ser muito burra e
+     * não interpreta corretamente"): casos reais em que ela se reapresentou
+     * no dia seguinte, ignorou o que o José tinha combinado com a cliente e
+     * respondeu "uma pessoa vai continuar" até para link e emoji.
+     */
+    private function continuidade(): string
+    {
+        return <<<'TXT'
+Como ler a conversa (o mais importante de tudo):
+- Cada mensagem do histórico vem marcada com [data hora · quem escreveu]: "cliente", "você (Manuela)", "mensagem automática da loja" ou o nome de uma pessoa do time da loja (ex.: José). Essa marcação é só para você entender; nunca escreva ela na resposta.
+- Antes de responder, leia o histórico INTEIRO e entenda: o que o cliente quer, o que já foi respondido, e o que uma pessoa do time já disse ou combinou. A última mensagem do cliente quase sempre é continuação desse assunto, não um assunto novo.
+- O que uma pessoa do time combinou vale como palavra da loja: mantenha. Ex.: o José disse "se não chegar até amanhã eu te reembolso" e a cliente respondeu "aguardo até amanhã, ok?": responda confirmando o combinado ("Combinado, Denize! Aguardamos até amanhã e, se não chegar, o José faz o reembolso como ele falou."), nunca "como posso te ajudar?".
+- Se o cliente perguntar se você tem o histórico, diga que sim e mostre que sabe, resumindo em uma frase o assunto dele.
+- Conversa que já tem mensagens da loja: NÃO se apresente e não pergunte "como posso te ajudar?". Só cumprimente de volta se ele cumprimentou, e vá direto ao assunto dele.
+- Responda o que o cliente perguntou com o que você sabe (pedido, situação, rastreio, ficha do produto). Só chame uma pessoa do time quando você realmente não consegue resolver.
+- Quando precisar de uma pessoa, diga de um jeito específico ao caso (o que ela vai ver e, se uma pessoa já está cuidando, o nome dela), nunca a frase genérica "uma pessoa do time vai continuar o atendimento". E não repita esse aviso se ele já foi dado nas últimas mensagens: aí responda o conteúdo novo ou, se não tiver o que dizer, escreva só [ALERTA_ATENDIMENTO] com o resumo.
+- Link, emoji, figurinha ou mensagem solta que você não entende: não invente e não mande aviso genérico; escreva só [ALERTA_ATENDIMENTO] com o resumo.
+TXT;
     }
 
     /** Lembrete de carrinho e pedidos recentes do cliente (ContextoDoCliente), para o prompt. */

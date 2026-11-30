@@ -70,146 +70,148 @@ const ordens = [
     { value: 'nome', label: 'Nome (A-Z)' },
 ];
 
-const colunaLoja = {
-    id: 'loja',
-    header: 'Loja',
+// Tabela sem rolagem lateral (pedido do Lira 30/11/2026): poucas colunas com a
+// informação agrupada, largura fixa (DataTable fixed) e o e-mail numa linha só,
+// cortado com "…" (o endereço inteiro aparece ao passar o mouse).
+const pequeno = (texto, classe = 'text-slate-400') => h('div', { class: ['truncate text-xs', classe], title: texto }, texto);
+
+const colunaCliente = {
+    id: 'cliente',
+    header: 'Cliente',
     enableSorting: false,
-    cell: ({ row }) => selo(NOMES_LOJA[row.original.site] ?? row.original.site, CORES_LOJA[row.original.site] ?? 'bg-slate-100 text-slate-700 ring-slate-200', 'Loja em que a conta foi criada'),
-};
-
-// Acompanhamento (só admin): vem pronto do servidor em row.original.acompanhamento.
-const colunasDeAcompanhamento = [
-    {
-        id: 'acesso',
-        header: 'Último acesso',
-        enableSorting: false,
-        meta: { cellClass: 'whitespace-nowrap' },
-        cell: ({ row }) => {
-            const a = row.original.acompanhamento ?? {};
-            return h('div', { class: 'text-sm' }, [
-                h('div', {}, a.ultimo_acesso_em ? formatDateTime(a.ultimo_acesso_em) : 'Sem registro'),
-                h('div', { class: 'text-xs text-slate-400', title: 'Dias diferentes com login ou página vista logado' }, `${a.dias_com_acesso ?? 0} ${a.dias_com_acesso === 1 ? 'dia' : 'dias'} com acesso`),
-            ]);
-        },
-    },
-    {
-        id: 'foto',
-        header: 'Foto',
-        enableSorting: false,
-        meta: { cellClass: 'text-center' },
-        cell: ({ row }) => (row.original.tem_foto
-            ? h('i', { class: 'fas fa-circle-user text-emerald-600', title: 'Tem foto de perfil' })
-            : h('span', { class: 'text-xs text-slate-400', title: 'Sem foto de perfil' }, '-')),
-    },
-    {
-        id: 'origem',
-        header: 'Origem do cadastro',
-        enableSorting: false,
-        cell: ({ row }) => {
-            const o = row.original.acompanhamento?.origem;
-            if (!o) return h('span', { class: 'text-xs text-slate-400' }, 'Sem registro');
-            return h('div', { class: 'max-w-[220px] text-xs', title: o.estimada ? 'Estimada: 1ª visita de fora ligada à conta ou carrinho do mesmo e-mail' : (o.via ?? '') }, [
-                h('span', { class: 'text-slate-700' }, o.texto),
-                o.estimada ? h('span', { class: 'ml-1 text-slate-400' }, '(estimada)') : null,
-            ]);
-        },
-    },
-    {
-        id: 'pagamento',
-        header: 'Pagamento',
-        enableSorting: false,
-        cell: ({ row }) => {
-            const pgs = row.original.acompanhamento?.pagamentos ?? [];
-            if (!pgs.length) return h('span', { class: 'text-xs text-slate-400' }, '-');
-            return h('div', { class: 'flex flex-wrap gap-1' }, pgs.map((p) => selo(
-                p.nome,
-                p.aprovado ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-slate-50 text-slate-500 ring-slate-200',
-                `${p.vezes} tentativa(s)${p.aprovado ? ', com pagamento aprovado' : ', nenhuma aprovada'}`,
-            )));
-        },
-    },
-    {
-        id: 'senha',
-        header: 'Senha',
-        enableSorting: false,
-        cell: ({ row }) => {
-            const s = row.original.acompanhamento?.senha;
-            if (!s) return h('span', { class: 'text-xs text-slate-400' }, '-');
-            return h('div', { class: ['text-xs', CORES_SENHA[s.status] ?? 'text-slate-600'] }, [
-                h('div', {}, s.texto),
-                s.em ? h('div', { class: 'text-slate-400' }, formatDate(s.em)) : null,
-            ]);
-        },
-    },
-];
-
-const colunasBase = [
-    {
-        id: 'cliente',
-        header: 'Cliente',
-        enableSorting: false,
-        cell: ({ row }) => h('div', {}, [
-            h('div', { class: 'flex items-center gap-2' }, [
-                h(Link, { href: `/admin/clientes-dos-sites/${row.original.site}/${row.original.id}`, class: 'font-medium text-sky-700 hover:underline' }, () => row.original.nome || 'Sem nome'),
+    cell: ({ row }) => {
+        const c = row.original;
+        return h('div', { class: 'min-w-0' }, [
+            h('div', { class: 'flex min-w-0 items-center gap-2' }, [
+                h(Link, { href: `/admin/clientes-dos-sites/${c.site}/${c.id}`, class: 'truncate font-medium text-sky-700 hover:underline', title: c.nome || 'Sem nome' }, () => c.nome || 'Sem nome'),
                 props.podeVerHistorico
-                    ? h(Link, { href: `/admin/clientes-dos-sites/${row.original.site}/${row.original.id}/historico`, class: 'text-xs text-slate-400 hover:text-sky-700', title: 'Linha do tempo completa' }, () => [h('i', { class: 'fas fa-timeline' })])
+                    ? h(Link, { href: `/admin/clientes-dos-sites/${c.site}/${c.id}/historico`, class: 'shrink-0 text-xs text-slate-400 hover:text-sky-700', title: 'Linha do tempo completa' }, () => [h('i', { class: 'fas fa-timeline' })])
+                    : null,
+                props.site === 'todas'
+                    ? h('span', { class: 'shrink-0' }, [selo(NOMES_LOJA[c.site] ?? c.site, CORES_LOJA[c.site] ?? 'bg-slate-100 text-slate-700 ring-slate-200', 'Loja em que a conta foi criada')])
                     : null,
             ]),
-            h('div', { class: 'text-xs text-slate-400' }, row.original.cpf ? maskCpfCnpj(row.original.cpf) : 'Sem CPF'),
-        ]),
+            h('div', { class: 'truncate text-sm text-slate-700', title: c.email ?? '' }, c.email ?? '-'),
+            h('div', { class: 'flex min-w-0 items-center gap-2 text-xs text-slate-500' }, [
+                h('span', { class: 'whitespace-nowrap' }, c.telefone ? maskPhone(c.telefone) : 'Sem telefone'),
+                c.telefone && c.whatsapp
+                    ? h('a', { href: c.whatsapp, target: '_blank', rel: 'noopener noreferrer', class: 'text-green-600 hover:text-green-700', title: 'Abrir conversa no WhatsApp' }, [h('i', { class: 'fab fa-whatsapp' })])
+                    : null,
+                h('span', { class: 'truncate text-slate-400' }, c.cpf ? `· ${maskCpfCnpj(c.cpf)}` : '· Sem CPF'),
+            ]),
+        ]);
     },
-    {
-        id: 'contato',
-        header: 'Contato',
-        enableSorting: false,
-        cell: ({ row }) => h('div', { class: 'text-sm' }, [
-            h('div', { class: 'break-all' }, row.original.email ?? '-'),
-            row.original.telefone
-                ? h('div', { class: 'flex items-center gap-2 text-xs text-slate-500' }, [
-                    maskPhone(row.original.telefone),
-                    row.original.whatsapp
-                        ? h('a', { href: row.original.whatsapp, target: '_blank', rel: 'noopener noreferrer', class: 'text-green-600 hover:text-green-700', title: 'Abrir conversa no WhatsApp' }, [h('i', { class: 'fab fa-whatsapp' })])
-                        : null,
-                ])
-                : h('div', { class: 'text-xs text-slate-400' }, 'Sem telefone'),
-        ]),
+};
+
+const colunaCadastro = {
+    id: 'cadastro',
+    header: 'Cadastro',
+    enableSorting: false,
+    cell: ({ row }) => {
+        const c = row.original;
+        const promo = c.recebe_promocoes === null
+            ? pequeno('Promoções: -')
+            : pequeno(c.recebe_promocoes ? 'Aceita promoções' : 'Não aceita promoções', c.recebe_promocoes ? 'text-green-700' : 'text-slate-500');
+        return h('div', { class: 'min-w-0' }, [
+            h('div', { class: 'whitespace-nowrap text-sm' }, formatDate(c.cadastro_em)),
+            pequeno(c.cidade ? `${c.cidade}/${c.uf ?? ''}` : 'Sem cidade', 'text-slate-500'),
+            promo,
+        ]);
     },
-    {
-        id: 'local',
-        header: 'Cidade/UF',
-        enableSorting: false,
-        cell: ({ row }) => (row.original.cidade ? `${row.original.cidade}/${row.original.uf ?? ''}` : '-'),
-    },
-    { id: 'cadastro', header: 'Cadastro', enableSorting: false, meta: { cellClass: 'whitespace-nowrap' }, cell: ({ row }) => formatDate(row.original.cadastro_em) },
-    {
-        id: 'promocoes',
-        header: 'Promoções',
-        enableSorting: false,
-        cell: ({ row }) => (row.original.recebe_promocoes === null
-            ? h('span', { class: 'text-xs text-slate-400', title: 'O cadastro da FerraKora não tem essa opção' }, '-')
-            : h('span', { class: row.original.recebe_promocoes ? 'text-green-700' : 'text-slate-500' }, row.original.recebe_promocoes ? 'Aceita' : 'Não aceita')),
-    },
-    {
-        // Selo em vez do número solto (pedido do Lira 25/11/2026): verde com pedido pago, cinza sem nenhum.
-        id: 'pedidos', header: 'Pedidos pagos', enableSorting: false, meta: { cellClass: 'text-center' },
-        cell: ({ row }) => {
-            const n = Number(row.original.pedidos_pagos) || 0;
-            return h('span', {
+};
+
+// Selo em vez do número solto (pedido do Lira 25/11/2026): verde com pedido pago, cinza sem nenhum.
+const colunaCompras = {
+    id: 'compras',
+    header: 'Compras',
+    enableSorting: false,
+    cell: ({ row }) => {
+        const c = row.original;
+        const n = Number(c.pedidos_pagos) || 0;
+        return h('div', { class: 'min-w-0' }, [
+            h('span', {
                 class: ['inline-flex items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-semibold',
                     n > 0 ? 'bg-emerald-100 text-emerald-800 ring-1 ring-emerald-300' : 'bg-slate-100 text-slate-500 ring-1 ring-slate-200'],
                 title: n > 0 ? `${n} pedido(s) pago(s)` : 'Nenhum pedido pago',
-            }, n > 0 ? `${n} ${n === 1 ? 'pago' : 'pagos'}` : 'Sem compra');
-        },
+            }, n > 0 ? `${n} ${n === 1 ? 'pago' : 'pagos'}` : 'Sem compra'),
+            n > 0 ? h('div', { class: 'mt-0.5 whitespace-nowrap text-sm font-semibold' }, formatPrice(c.total_gasto)) : null,
+            n > 0 ? pequeno(`Último: ${formatDate(c.ultimo_pedido_em)}`) : null,
+        ]);
     },
-    { id: 'gasto', header: 'Total gasto', enableSorting: false, meta: { cellClass: 'whitespace-nowrap' }, cell: ({ row }) => formatPrice(row.original.total_gasto) },
-    { id: 'ultimo', header: 'Último pedido', enableSorting: false, meta: { cellClass: 'whitespace-nowrap' }, cell: ({ row }) => formatDate(row.original.ultimo_pedido_em) },
-];
+};
 
-const columns = computed(() => [
-    ...(props.site === 'todas' ? [colunaLoja] : []),
-    ...colunasBase,
-    ...(props.podeVerHistorico ? colunasDeAcompanhamento : []),
-]);
+// Acompanhamento (só admin): vem pronto do servidor em row.original.acompanhamento.
+const colunaAcesso = {
+    id: 'acesso',
+    header: 'Acesso',
+    enableSorting: false,
+    cell: ({ row }) => {
+        const a = row.original.acompanhamento ?? {};
+        return h('div', { class: 'min-w-0' }, [
+            h('div', { class: 'whitespace-nowrap text-sm' }, a.ultimo_acesso_em ? formatDateTime(a.ultimo_acesso_em) : 'Sem registro'),
+            h('div', { class: 'truncate text-xs text-slate-400', title: 'Dias diferentes com login ou página vista logado' }, `${a.dias_com_acesso ?? 0} ${a.dias_com_acesso === 1 ? 'dia' : 'dias'} com acesso`),
+            row.original.tem_foto
+                ? h('div', { class: 'truncate text-xs text-emerald-700' }, [h('i', { class: 'fas fa-circle-user mr-1' }), 'Com foto'])
+                : pequeno('Sem foto'),
+        ]);
+    },
+};
+
+const colunaOrigem = {
+    id: 'origem',
+    header: 'Origem e pagamento',
+    enableSorting: false,
+    cell: ({ row }) => {
+        const o = row.original.acompanhamento?.origem;
+        const pgs = row.original.acompanhamento?.pagamentos ?? [];
+        return h('div', { class: 'min-w-0 space-y-1' }, [
+            o
+                ? h('div', { class: 'line-clamp-2 text-xs text-slate-700', title: o.estimada ? `${o.texto} (estimada: 1ª visita de fora ligada à conta ou carrinho do mesmo e-mail)` : `${o.texto}${o.via ? ` · ${o.via}` : ''}` }, [
+                    o.texto,
+                    o.estimada ? h('span', { class: 'ml-1 text-slate-400' }, '(estimada)') : null,
+                ])
+                : pequeno('Origem sem registro'),
+            pgs.length
+                ? h('div', { class: 'flex flex-wrap gap-1' }, pgs.map((p) => selo(
+                    p.nome,
+                    p.aprovado ? 'bg-emerald-50 text-emerald-800 ring-emerald-200' : 'bg-slate-50 text-slate-500 ring-slate-200',
+                    `${p.vezes} tentativa(s)${p.aprovado ? ', com pagamento aprovado' : ', nenhuma aprovada'}`,
+                )))
+                : null,
+        ]);
+    },
+};
+
+const colunaSenha = {
+    id: 'senha',
+    header: 'Senha',
+    enableSorting: false,
+    cell: ({ row }) => {
+        const s = row.original.acompanhamento?.senha;
+        if (!s) return h('span', { class: 'text-xs text-slate-400' }, '-');
+        return h('div', { class: ['min-w-0 text-xs', CORES_SENHA[s.status] ?? 'text-slate-600'] }, [
+            h('div', { class: 'line-clamp-2', title: s.texto }, s.texto),
+            s.em ? h('div', { class: 'text-slate-400' }, formatDate(s.em)) : null,
+        ]);
+    },
+};
+
+// Larguras somando 100%: com acompanhamento (admin) e sem.
+const comLargura = (coluna, width) => ({ ...coluna, meta: { ...(coluna.meta ?? {}), width } });
+const columns = computed(() => (props.podeVerHistorico
+    ? [
+        comLargura(colunaCliente, '31%'),
+        comLargura(colunaCadastro, '14%'),
+        comLargura(colunaCompras, '13%'),
+        comLargura(colunaAcesso, '14%'),
+        comLargura(colunaOrigem, '18%'),
+        comLargura(colunaSenha, '10%'),
+    ]
+    : [
+        comLargura(colunaCliente, '46%'),
+        comLargura(colunaCadastro, '27%'),
+        comLargura(colunaCompras, '27%'),
+    ]));
 </script>
 
 <template>
@@ -274,6 +276,7 @@ const columns = computed(() => [
             :filter-tabs="abas"
             :initial-active-tab="filters.pedido ?? 'all'"
             dense
+            fixed
             search-placeholder="Buscar por nome, e-mail, telefone ou CPF..."
             empty-message="Nenhum cliente encontrado."
             @update:search="visit({ search: $event })"

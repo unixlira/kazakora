@@ -60,6 +60,14 @@ class CatalogoBeautyKora extends CatalogoOutroSite
             'frete_gratis' => app(FreteEmbutido::class)->ligado(),
             // Pix + cupom automático (BEMVINDO), que o checkout aplica sozinho (2026-10-24).
             'desconto_pix' => DescontoPix::percentualNaVitrine($pai),
+            // Nota e total das avaliações do KazaKora (pai + variações), como na
+            // FerraKora (30/11/2026): o card do site já lê reviewsAnalytics.average_rating.
+            'reviewsAnalytics' => $this->resumoAvaliacoes($pai),
         ];
+    }
+
+    protected function nomeDoClienteOculto(): string
+    {
+        return 'Cliente Beauty Kora';
     }
 }

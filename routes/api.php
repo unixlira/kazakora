@@ -381,6 +381,9 @@ Route::prefix('beautykora')->name('api.beautykora.')->group(function () {
     Route::get('produtos', [BeautyKoraCatalogoController::class, 'index'])->middleware('throttle:120,1,bk-produtos')->name('produtos');
     Route::get('produtos/{id}', [BeautyKoraCatalogoController::class, 'show'])
         ->where('id', '[a-z0-9-]{1,200}')->middleware('throttle:120,1,bk-produto')->name('produto');
+    // Avaliações do KazaKora na página do produto (30/11/2026), igual à FerraKora.
+    Route::get('produtos/{id}/avaliacoes', [BeautyKoraCatalogoController::class, 'avaliacoes'])
+        ->where('id', 'kz-[0-9]{1,10}')->middleware('throttle:120,1,bk-avaliacoes')->name('produto.avaliacoes');
     Route::post('produtos', [BeautyKoraCatalogoController::class, 'sincronizar'])->middleware('throttle:20,1,bk-produtos-sincronizar')->name('produtos.sincronizar');
     // Região do visitante (2026-10-15): o site pergunta ao abrir e mostra no card
     // o frete grátis e o raio da entrega FULL (Grande SP), pelo IP ou pelo CEP.

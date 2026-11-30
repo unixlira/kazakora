@@ -45,6 +45,23 @@ class BeautyKoraCatalogoController extends Controller
     }
 
     /**
+     * Avaliações do produto, 12 por página, no mesmo formato da FerraKora
+     * (pedido do Lira 30/11/2026: "falta avaliações" na página do produto).
+     */
+    public function avaliacoes(Request $request, string $id): JsonResponse
+    {
+        $pai = $this->catalogo->paiPublicado($id);
+
+        if ($pai === null) {
+            return response()->json(['message' => 'Produto não encontrado.'], 404);
+        }
+
+        $pagina = max(1, min(500, (int) $request->query('pagina', 1)));
+
+        return response()->json($this->catalogo->avaliacoes($pai, $pagina, 12))->header('Cache-Control', 'public, max-age=300');
+    }
+
+    /**
      * {frete_gratis, origem: "cep"|"ip"|null, uf, cidade, full: {tipo, mensagem, local}|null, turbo}
      * full = entrega FULL na Grande SP (raio); fora dela, frete grátis com a opção TURBO no checkout.
      */

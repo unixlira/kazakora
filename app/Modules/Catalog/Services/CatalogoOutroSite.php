@@ -4,6 +4,7 @@ namespace App\Modules\Catalog\Services;
 
 use App\Modules\Catalog\Models\OutroSiteSlugAntigo;
 use App\Modules\Catalog\Models\Product;
+use App\Modules\Catalog\Models\Review;
 use App\Modules\Catalog\Support\FichaTecnica;
 use App\Support\SiteAtual;
 use Illuminate\Database\Eloquent\Builder;
@@ -593,5 +594,93 @@ abstract class CatalogoOutroSite
             ->filter()
             ->map(fn ($linha) => '<p>'.e($linha).'</p>')
             ->implode('');
+    }
+
+    /** Nome de quem pediu para ocultar o nome, nas avaliações do site ("Cliente KazaKora" na loja). */
+    protected function nomeDoClienteOculto(): string
+    {
+        return 'Cliente KazaKora';
+    }
+
+    /** @return array{average_rating: float|null, count: int} */
+    public function resumoAvaliacoes(Product $pai): array
+    {
+        $resumo = $this->avaliacoesDoGrupo($pai)->toBase()->selectRaw('count(*) as total, avg(rating) as media')->first();
+        $total = (int) ($resumo->total ?? 0);
+
+        return ['average_rating' => $total > 0 ? round((float) $resumo->media, 2) : null, 'count' => $total];
+    }
+
+    /**
+     * Avaliações do produto no site (FerraKora, pedido 2026-10-28: "colocar
+     * todas as avaliações que a gente tem na base do KazaKora nos produtos da
+     * FerraKora"; Beauty Kora, 30/11/2026, no mesmo formato). As mesmas da
+     * página do produto no KazaKora: pai + variações, com foto/vídeo primeiro
+     * (foto com comentário antes da só foto) e, em cada grupo, da mais recente
+     * para a mais antiga. Nome como a loja mostra (oculto, sorteado nas
+     * importadas); a resposta ao cliente e o canal de origem não saem.
+     *
+     * @return array<string, mixed>
+     */
+    public function avaliacoes(Product $pai, int $pagina, int $porPagina): array
+    {
+        $resumo = $this->resumoAvaliacoes($pai);
+        $notas = $this->avaliacoesDoGrupo($pai)->toBase()->selectRaw('rating, count(*) as total')->groupBy('rating')->pluck('total', 'rating');
+
+        $lista = $this->avaliacoesDoGrupo($pai)
+            ->with(['user:id,name', 'images'])
+            ->ordemDaVitrine()
+            ->forPage($pagina, $porPagina)
+            ->get()
+            ->map(fn (Review $avaliacao) => [
+                'id' => $avaliacao->id,
+                'nome' => $avaliacao->reviewer_display_name === 'Cliente KazaKora' ? $this->nomeDoClienteOculto() : $avaliacao->reviewer_display_name,
+                'uf' => $avaliacao->uf ?: null,
+                'nota' => (int) $avaliacao->rating,
+                'texto' => (string) $avaliacao->comment,
+                'data' => $avaliacao->created_at?->toIso8601String(),
+                'midias' => $avaliacao->images->map(fn ($midia) => [
+                    'url' => $midia->image_url,
+                    'tipo' => preg_match('/\.(mp4|webm|mov)(\?|$)/i', (string) $midia->image_url) ? 'video' : 'imagem',
+                ])->values()->all(),
+            ])
+            ->all();
+
+        return [
+            ...$resumo,
+            // Vindas de marketplace (outra_loja): o site avisa uma vez, no topo da seção (pedido 2026-10-31).
+            'de_marketplace' => $this->avaliacoesDoGrupo($pai)->where('outra_loja', true)->exists(),
+            'por_nota' => collect([5, 4, 3, 2, 1])->mapWithKeys(fn (int $nota) => [$nota => (int) ($notas[$nota] ?? 0)])->all(),
+            'pagina' => $pagina,
+            'por_pagina' => $porPagina,
+            'ultima_pagina' => max(1, (int) ceil($resumo['count'] / $porPagina)),
+            'avaliacoes' => $lista,
+        ];
+    }
+
+    /** @return Builder<Review> */
+    private function avaliacoesDoGrupo(Product $pai): Builder
+    {
+        // Kit montado com outros produtos (products.avaliacoes_de, 26/11/2026): junta as
+        // avaliações reais dos produtos que vêm nele, como a página do KazaKora faz.
+        $ids = array_merge([$pai->id], array_values(array_filter(array_map(
+            fn ($item) => (int) ($item['id'] ?? 0),
+            is_array($pai->avaliacoes_de) ? $pai->avaliacoes_de : [],
+        ))));
+
+        return Review::query()->whereIn('product_id', Product::query()->whereIn('id', $ids)->orWhereIn('parent_product_id', $ids)->select('id'));
+    }
+
+    /** Pai publicado no site pelo id da API ("kz-<id>"). null = não está no site. */
+    public function paiPublicado(string $id): ?Product
+    {
+        if (! Str::startsWith($id, self::PREFIXO_PRODUTO) || ! ctype_digit(Str::after($id, self::PREFIXO_PRODUTO))) {
+            return null;
+        }
+
+        return Product::query()
+            ->where('is_active', true)
+            ->whereIn('id', $this->modelo()::query()->where('ativo', true)->select('product_id'))
+            ->find((int) Str::after($id, self::PREFIXO_PRODUTO));
     }
 }

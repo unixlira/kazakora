@@ -41,6 +41,7 @@ class Product extends Model
         'avaliacoes_de',
         'pagina_brinquedo',
         'escada_kits',
+        'kit_itens',
         'cartoes_opcoes',
         'grupo_modelos',
         'rotulo_modelo',
@@ -103,6 +104,7 @@ class Product extends Model
             'avaliacoes_de' => 'array',
             'pagina_brinquedo' => 'array',
             'escada_kits' => 'array',
+            'kit_itens' => 'array',
             'cartoes_opcoes' => 'array',
         ];
     }

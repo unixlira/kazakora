@@ -2,6 +2,7 @@
 
 namespace App\Modules\Marketplace\Drivers;
 
+use App\Modules\Catalog\Support\ComposicaoKit;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Fiscal\Models\Invoice;
@@ -136,8 +137,14 @@ class LojaShippingDriver implements MarketplaceChannelDriver
                     $order->id,
                     $order->site_origem,
                     // SKU e quantidade abaixo do remetente (pedido do Lira 14/11).
+                    // Kit (30/11/2026, #4731 separado errado): embaixo do SKU,
+                    // uma linha por produto que vai dentro, com a quantidade.
                     $order->loadMissing('items.product')->items
-                        ->map(fn ($i) => ['sku' => $i->product?->sku, 'quantidade' => (int) $i->quantity])
+                        ->flatMap(fn ($i) => [
+                            ['sku' => $i->product?->sku, 'quantidade' => (int) $i->quantity],
+                            ...array_map(fn (array $c) => ['nome' => $c['nome'], 'quantidade' => $c['quantidade']], ComposicaoKit::itens($i->product, (int) $i->quantity)),
+                        ])
+                        ->values()
                         ->all(),
                 );
                 // Conferência por OCR (pedido do Lira em 15/11/2026, #4198): se

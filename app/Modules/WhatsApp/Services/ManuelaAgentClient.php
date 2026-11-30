@@ -49,7 +49,8 @@ class ManuelaAgentClient
     /** Produto que a Manuela abriu com o cliente: fica na conversa pras próximas dúvidas. */
     public const PRODUCT_CONTEXT_KEY = 'manuela_produto';
 
-    private const HISTORY_LIMIT = 20;
+    /** Conversa longa com o time (30/11/2026): 20 cortava o que o José tinha combinado. */
+    private const HISTORY_LIMIT = 40;
 
     /** Voltas de ferramenta por resposta (buscar, abrir): evita laço infinito. */
     private const MAX_TOOL_ROUNDS = 4;
@@ -86,7 +87,7 @@ class ManuelaAgentClient
         $alerta = Str::contains($text, self::ALERT_TAG);
         $needsHuman = Str::contains($text, self::HANDOFF_TAG);
         $gerencia = Str::contains($text, self::GERENCIA_TAG);
-        $text = trim(str_replace([self::HANDOFF_TAG, self::ALERT_TAG, self::GERENCIA_TAG], '', $text));
+        $text = self::semRotulo(trim(str_replace([self::HANDOFF_TAG, self::ALERT_TAG, self::GERENCIA_TAG], '', self::semRotulo($text))));
 
         if ($gerencia || ManuelaSemPreco::temPreco($text)) {
             return ['reply' => ManuelaSemPreco::RESPOSTA, 'needs_human' => true, 'provider' => $provider, 'alerta_atendimento' => false, 'rascunho' => $text, 'gerencia' => true];
@@ -308,10 +309,34 @@ class ManuelaAgentClient
             ->reverse()
             ->map(fn (WhatsAppMessage $message) => [
                 'role' => $message->direction === 'inbound' ? 'user' : 'assistant',
-                'content' => $this->content($message),
+                'content' => self::rotulo($message).$this->content($message),
             ])
             ->values()
             ->all();
+    }
+
+    /**
+     * Data/hora e quem escreveu (30/11/2026: a Manuela se reapresentava no
+     * dia seguinte e não sabia o que o José tinha combinado com a cliente,
+     * porque tudo que a loja mandou chegava como se fosse fala dela).
+     */
+    public static function rotulo(WhatsAppMessage $message): string
+    {
+        $quando = $message->created_at?->copy()->setTimezone('America/Sao_Paulo')->format('d/m H:i') ?? '';
+        $quem = match (true) {
+            $message->direction === 'inbound' => 'cliente',
+            in_array($message->sent_by, [null, '', 'manuela'], true) => 'você (Manuela)',
+            in_array(Str::lower((string) $message->sent_by), ['system', 'sistema', 'claude'], true) => 'mensagem automática da loja',
+            default => $message->sent_by.', pessoa do time da loja',
+        };
+
+        return "[{$quando} · {$quem}] ";
+    }
+
+    /** Tira o rótulo "[30/11 09:05 · ...]" se a IA copiar no começo da resposta. */
+    public static function semRotulo(string $texto): string
+    {
+        return trim((string) preg_replace('/^(\s*\[\d{2}\/\d{2} \d{2}:\d{2}[^\]]*\]\s*)+/u', '', $texto));
     }
 
     /** Mídia vira descrição entre colchetes; áudio transcrito vai como texto. */

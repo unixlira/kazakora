@@ -117,7 +117,7 @@ class ContextoDoCliente
 
         foreach ($contexto['pedidos'] as $p) {
             $quando = $p['criado_em']?->copy()->setTimezone('America/Sao_Paulo')->format('d/m H:i');
-            $produtos = collect($p['produtos'])->map(fn ($x) => $x['nome'].($x['quantidade'] > 1 ? " ({$x['quantidade']} un.)" : ''))->implode(', ');
+            $produtos = collect($p['produtos'])->map(fn ($x) => $x['nome'].($x['quantidade'] > 1 ? " ({$x['quantidade']} un.)" : '').(($x['id'] ?? null) ? " (origem loja, id {$x['id']})" : ''))->implode(', ');
             $linhas[] = "- Pedido {$p['numero']} de {$quando}: {$produtos}. Situação: {$p['situacao']}"
                 .($p['rastreio'] ? ", rastreio {$p['rastreio']}" : '').'.';
         }
@@ -131,6 +131,7 @@ class ContextoDoCliente
             ."- Se o contexto já diz qual é o produto (lembrete de carrinho ou pedido), NÃO pergunte qual é o produto e NÃO liste opções: fale direto dele. Para detalhes, abra a ficha com abrir_produto (origem loja e o id acima).\n"
             ."- Comprovante de Pix, foto de pagamento, \"feito\" ou \"paguei\" depois de um pedido: agradeça e confirme o pedido (número, produto, que está pago e que o rastreio vai por aqui), sem fazer pergunta.\n"
             ."- Dúvida sobre o pedido: responda com o número e a situação acima, sem pedir o número de novo.\n"
+            ."- Dúvida de uso de um produto que o cliente comprou (como liga, como abre, onde vai a pilha, como troca o idioma): abra a ficha com abrir_produto (origem loja e o id acima) e responda pelo que está nela.\n"
             .'- Seja curta e calorosa, como uma pessoa da loja. No máximo 1 pergunta por mensagem, e só se for realmente necessária.';
     }
 

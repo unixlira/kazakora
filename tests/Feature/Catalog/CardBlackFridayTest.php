@@ -50,7 +50,7 @@ class CardBlackFridayTest extends TestCase
         $card = OfertaBlackFriday::padrao($this->produto(['checkout_discount_percentage' => 2]), livros: 3);
 
         $this->assertSame('cupom', $card['tipo']);
-        $this->assertSame('Black Friday', $card['selo']);
+        $this->assertSame('Cyber Monday', $card['selo']);
         $this->assertSame('5% de desconto extra', $card['titulo']);
         $this->assertStringContainsString('Válido até '.$cupom->expires_at->format('d/m').'.', $card['texto']);
         $this->assertSame($cupom->expires_at->format('Y-m-d'), $card['ate']);
@@ -115,6 +115,6 @@ class CardBlackFridayTest extends TestCase
 
         $this->getJson('/api/ferrakora/produtos/kz-'.$produto->id)->assertOk()
             ->assertJsonPath('product.oferta_padrao.tipo', 'cupom')
-            ->assertJsonPath('product.oferta_padrao.selo', 'Black Friday');
+            ->assertJsonPath('product.oferta_padrao.selo', 'Cyber Monday');
     }
 }

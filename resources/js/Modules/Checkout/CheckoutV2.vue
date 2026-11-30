@@ -1275,12 +1275,12 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                     <span>aplicado: {{ cupomFaixa.rotulo }}</span>
                 </p>
                 <p v-else-if="cupomAplicado" class="min-w-0 text-[13px] leading-snug sm:text-sm">
-                    <strong class="font-extrabold uppercase tracking-wide text-[#FF7A33]">Black Friday:</strong>
+                    <strong class="font-extrabold uppercase tracking-wide text-[#FF7A33]">Cyber Monday:</strong>
                     o {{ cupomFaixa.code }} dá {{ cupomFaixa.rotulo }}. Só um cupom por compra: tire o {{ cupomAplicado }} para usar o {{ cupomFaixa.code }}.
                 </p>
                 <template v-else>
                     <p class="min-w-0 text-[13px] leading-snug sm:text-sm">
-                        <strong class="font-extrabold uppercase tracking-wide text-[#FF7A33]">Black Friday:</strong>
+                        <strong class="font-extrabold uppercase tracking-wide text-[#FF7A33]">Cyber Monday:</strong>
                         {{ cupomFaixa.rotulo }} com o cupom <span class="whitespace-nowrap font-mono font-bold tracking-wider">{{ cupomFaixa.code }}</span>
                     </p>
                     <button type="button" data-reaplicar-blackfriday :disabled="cupomCarregando"
@@ -1294,7 +1294,7 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
             <div v-else class="mx-auto flex w-full max-w-[1320px] items-center justify-between gap-3 px-4 py-2 md:px-6 lg:justify-center lg:gap-5">
                 <!-- Escrito, sem botão (pedido do Lira 2026-11-24: ninguém usava o "Aplicar"). -->
                 <p class="min-w-0 text-[13px] leading-snug sm:text-sm">
-                    <strong class="font-extrabold uppercase tracking-wide text-[#FF7A33]">Black Friday:</strong>
+                    <strong class="font-extrabold uppercase tracking-wide text-[#FF7A33]">Cyber Monday:</strong>
                     digite o cupom
                     <span class="select-all whitespace-nowrap rounded-md border border-dashed border-white/60 px-1.5 py-px font-mono font-bold tracking-wider">{{ cupomFaixa.code }}</span>
                     no campo <strong>Cupom de desconto</strong> para ganhar {{ cupomFaixa.descricao }}

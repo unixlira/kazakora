@@ -921,7 +921,7 @@ class CheckoutController extends Controller
         // Black Friday automática acabou com o checkout aberto: o cupom que entrou sozinho sai.
         if (BlackFriday::venceuNoRascunho($draft)) {
             unset($draft[BlackFriday::AUTO]);
-            $motivoCupom = 'A Black Friday terminou em '.BlackFriday::ateTexto().'.';
+            $motivoCupom = 'A Cyber Monday terminou em '.BlackFriday::ateTexto().'.';
         }
         if ($motivoCupom) {
             // Cupom deixou de valer entre aplicar e pagar (expirou, esgotou...):

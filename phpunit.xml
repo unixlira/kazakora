@@ -19,6 +19,8 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <!-- Testes usam o BLACKFRIDAY criado pela migração; em produção a faixa é o CYBERMONDAY (30/11/2026). -->
+        <env name="LOJA_CUPOM_FAIXA" value="BLACKFRIDAY"/>
         <env name="OFERTAS_FIXAS" value=""/>
         <env name="LOJA_CUPOM_AUTOMATICO" value=""/>
         <!-- Black Friday automática (2026-11-24): desligada nos testes antigos; BlackFridayAutomaticaTest liga. -->

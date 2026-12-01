@@ -8,6 +8,17 @@
 
 @custom-variant dark (&:is(.dark *));
 
+/* Mãozinha em todo botão clicável (Lira, 01/12/2026: o "Aplicar" e o "Quero o 2º" do cupom no checkout
+   ficavam com a seta). O Tailwind 4 tirou o cursor: pointer padrão dos botões. */
+@layer base {
+    button:not(:disabled),
+    [role='button']:not([aria-disabled='true']),
+    input[type='submit']:not(:disabled),
+    summary {
+        cursor: pointer;
+    }
+}
+
 @theme {
     --font-sans: 'DM Sans', ui-sans-serif, system-ui, sans-serif, 'Apple Color Emoji', 'Segoe UI Emoji',
         'Segoe UI Symbol', 'Noto Color Emoji';

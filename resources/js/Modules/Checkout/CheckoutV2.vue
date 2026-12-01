@@ -425,7 +425,8 @@ const pegarLeveDois = async () => {
     try {
         if (item.quantity < 2) {
             await alterarQuantidade(item, 2 - item.quantity);
-            if ((leveDoisItem.value?.quantity ?? 0) < 2) throw new Error();
+            // Pelo id do produto: a oferta (props) é recarregada junto com os itens.
+            if ((itens.value.find((i) => i.product?.id === oferta.produto_id)?.quantity ?? 0) < 2) throw new Error();
         }
         if (cupomAplicado.value) await removerCupom();
         cupom.value = oferta.code;

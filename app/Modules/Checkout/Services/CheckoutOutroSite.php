@@ -18,6 +18,7 @@ use App\Modules\Checkout\Support\EntregaExpressa;
 use App\Modules\Checkout\Support\FreteEmbutido;
 use App\Support\FreteProvedor;
 use App\Modules\Checkout\Support\OrderPaymentFinalizer;
+use App\Modules\Checkout\Support\PrazoPorCep;
 use App\Modules\Checkout\Support\ParcelasCartao;
 use App\Modules\FerraKora\Services\PrecoMudouException;
 use App\Support\SiteAtual;
@@ -261,8 +262,8 @@ abstract class CheckoutOutroSite
         // 'correios' fica pelo contrato com os sites.
         $melhorEnvio = FreteProvedor::melhorEnvio();
         $opcoes[] = $melhorEnvio
-            ? ['id' => 'correios', 'transportadora' => 'Entrega', 'servico' => $diferenca > 0 ? 'padrão' : 'grátis', 'preco' => $diferenca, 'prazo' => $entrega['prazo']]
-            : ['id' => 'correios', 'transportadora' => 'Correios', 'servico' => mb_strtoupper($entrega['servico'] ?? 'pac'), 'preco' => $diferenca, 'prazo' => $entrega['prazo']];
+            ? ['id' => 'correios', 'transportadora' => 'Entrega', 'servico' => $diferenca > 0 ? 'padrão' : 'grátis', 'preco' => $diferenca, 'prazo' => $entrega['prazo'], 'faixa' => PrazoPorCep::faixa($entrega['prazo'] ?? null)]
+            : ['id' => 'correios', 'transportadora' => 'Correios', 'servico' => mb_strtoupper($entrega['servico'] ?? 'pac'), 'preco' => $diferenca, 'prazo' => $entrega['prazo'], 'faixa' => PrazoPorCep::faixa($entrega['prazo'] ?? null)];
         if ($turbo) {
             $opcoes[] = ['id' => 'turbo', 'transportadora' => $melhorEnvio ? 'Entrega' : 'Correios', 'servico' => $melhorEnvio ? 'rápida' : 'SEDEX', 'preco' => round((float) $turbo['preco'], 2), 'prazo' => $turbo['prazo'], 'dias_a_menos' => $turbo['dias_a_menos']];
         }

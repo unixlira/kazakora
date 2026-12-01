@@ -153,7 +153,7 @@ class EntregaRapidaExpressaTest extends TestCase
             ->assertJsonPath('entregas.0.id', 'gratis')
             ->assertJsonPath('entregas.0.nome', 'Entrega Normal')
             // PAC em 8 dias + 2 de postagem.
-            ->assertJsonPath('entregas.0.chega', 'Chega em até 10 dias úteis')
+            ->assertJsonPath('entregas.0.chega', 'Chega de 8 a 10 dias úteis')
             ->assertJsonPath('entregas.0.preco', 0)
             ->assertJsonPath('entregas.1.id', 'expressa')
             ->assertJsonPath('entregas.1.nome', 'Entrega Expressa')

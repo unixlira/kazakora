@@ -26,6 +26,16 @@ class ChatSuporteController extends Controller
         return response()->json($this->payload($chamado));
     }
 
+    /** Cliente baixa o anexo que a equipe mandou: só o dono do pedido, só mensagem de chamado desse pedido. */
+    public function anexo(Request $request, Order $order, MensagemSuporte $mensagem)
+    {
+        abort_unless($order->user_id === $request->user()->id, 403);
+        abort_unless((int) $mensagem->chamado?->order_id === (int) $order->id && $mensagem->anexo_path, 404);
+        abort_unless(\Illuminate\Support\Facades\Storage::disk(MensagemSuporte::DISCO)->exists($mensagem->anexo_path), 404);
+
+        return \Illuminate\Support\Facades\Storage::disk(MensagemSuporte::DISCO)->download($mensagem->anexo_path, $mensagem->anexo_nome);
+    }
+
     public function enviar(Request $request, Order $order): JsonResponse
     {
         abort_unless($order->user_id === $request->user()->id, 403);

@@ -9,7 +9,8 @@ const dadosCategorias = [
     { titulo: 'Dados de cadastro', texto: 'nome, sobrenome, número de telefone, cidade, estado, endereço de e-mail, CPF/CNPJ.' },
     { titulo: 'Dados de navegação', texto: 'dados de geolocalização ao acessar a Loja, preferências e interesses em relação aos produtos/serviços, dados de navegação gerais.' },
     { titulo: 'Dados de pagamento', texto: 'processados por intermediadores seguros, não armazenados diretamente pela KazaKora.' },
-    { titulo: 'Cookies', texto: 'necessários para a loja funcionar (sessão, carrinho, segurança), de navegação (um código aleatório criado no primeiro acesso que registra as páginas abertas no site e quantas foram) e, só se você clicar em Aceitar na faixa de cookies (ou aceitar ao finalizar a compra), do Pixel da Meta e da tag do Google Ads (publicidade). Com esse aceite, a loja também informa à Meta, pelo nosso servidor, os produtos colocados no carrinho e as compras aprovadas, com e-mail, telefone, nome, cidade e CEP embaralhados (hash), para medir os anúncios. Veja a Política de Cookies.' },
+    { titulo: 'Cookies', texto: 'necessários para a loja funcionar (sessão, carrinho, segurança), de navegação (um código aleatório criado no primeiro acesso que registra as páginas abertas no site e quantas foram) e do Pixel da Meta (publicidade), carregado desde o primeiro acesso: ao navegar você concorda, conforme os Termos de Uso. Com o seu aceite ao finalizar a compra, a loja também informa à Meta, pelo nosso servidor, os produtos colocados no carrinho e as compras aprovadas, com e-mail, telefone, nome, cidade e CEP embaralhados (hash), para medir os anúncios. Depois desse aceite, a tag do Google Ads (publicidade) também mede as compras vindas dos nossos anúncios no Google. Veja a Política de Cookies.' },
+    { titulo: 'Newsletter (Caderno KazaKora)', texto: 'e-mail e nome. Entra quem se inscreve no site (com o aceite e a confirmação pelo link que mandamos por e-mail; inscrição não confirmada é apagada em 30 dias) e quem conclui uma compra na KazaKora: ao comprar, você passa a receber o Caderno KazaKora (matérias do blog e ofertas) por e-mail, por legítimo interesse (LGPD, art. 7º, IX). Guardamos a data e o texto do aceite como prova. Todo e-mail tem o link para sair com 1 clique, e quem sai não é inscrito de novo.' },
     { titulo: 'Registros de acesso', texto: 'endereço IP, data e hora de acesso, guardados por 6 meses em sigilo, por obrigação do Marco Civil da Internet (Lei nº 12.965/14).' },
 ];
 
@@ -18,7 +19,7 @@ const finalidades = [
     'Comunicação com o cliente sobre seu pedido',
     'Cumprimento de obrigações legais e regulatórias',
     'Melhoria da experiência de compra',
-    'Marketing e promoções (mediante consentimento)',
+    'Marketing e promoções: newsletter Caderno KazaKora para clientes (legítimo interesse, com descadastro em 1 clique) e demais comunicações mediante consentimento',
     'Prevenção de fraudes',
 ];
 
@@ -81,6 +82,30 @@ const direitos = [
                     </ul>
                 </LegalCard>
 
+                <!-- Histórico da conta (pedido do Lira 2026-11-26): admin > Clientes dos sites > linha do tempo.
+                     Detalhe técnico: docs/privacidade-e-cookies.md, "Histórico do cliente". -->
+                <LegalCard id="historico-da-conta" title="Histórico da sua conta" class="scroll-mt-28">
+                    <p>
+                        Se você tem conta na Loja (KazaKora ou FerraKora), guardamos o histórico de uso dessa conta para
+                        atender você, dar suporte, proteger a conta contra fraude e entender como a Loja é usada (LGPD, art. 7º,
+                        V e IX): a data do cadastro e de onde você veio (site, campanha UTM e o tipo de link de anúncio, sem o
+                        código do clique), cada entrada e saída da conta, os pedidos de nova senha e as trocas de senha (nunca a
+                        senha), as trocas de foto, endereço e dados do perfil (só quais campos mudaram), carrinhos e pedidos, as
+                        formas de pagamento escolhidas, os cupons usados e as mensagens de e-mail e WhatsApp sobre seus pedidos.
+                    </p>
+                    <p>
+                        Com o seu aceite de cookies, as páginas que você abre com a conta logada ficam ligadas a ela, com data,
+                        hora e o tempo em cada página; na KazaKora, também as páginas que o mesmo navegador abriu antes de você
+                        entrar na conta, nos últimos 6 meses. Sem o aceite, guardamos só o horário do acesso, sem a página. Os
+                        cliques registrados nas páginas de produto para melhorar o site são anônimos e nunca são ligados a você.
+                    </p>
+                    <p>
+                        Esse histórico só é visto pela administração da Loja, é usado internamente e não é vendido nem passado a
+                        terceiros. Entradas, saídas e páginas ficam guardadas por 6 meses; o restante, enquanto a conta existir.
+                        Você pode pedir uma cópia ou a exclusão pelo {{ COMPANY.email }}.
+                    </p>
+                </LegalCard>
+
                 <LegalCard title="Seus Direitos (LGPD)">
                     <ul class="flex flex-col gap-2.5">
                         <li v-for="item in direitos" :key="item" class="flex items-start gap-2.5">
@@ -91,8 +116,7 @@ const direitos = [
                 </LegalCard>
 
                 <!-- Captação de dados por cookies (pedido 2026-10-24): o aceite saiu do aviso
-                     flutuante e foi para o "Finalizar pedido"; em 2026-10-25 a faixa voltou (OK ou 3 s) e em 2026-10-26 saiu de novo.
-                     Desde 2026-11-18: pop-up "Aceito" / "Somente o básico", e o Pixel só com o Aceito. Detalhe técnico: docs/privacidade-e-cookies.md. -->
+                     flutuante e foi para o "Finalizar pedido"; em 2026-10-25 a faixa voltou (OK ou 3 s) e em 2026-10-26 saiu de novo. Detalhe técnico: docs/privacidade-e-cookies.md. -->
                 <LegalCard id="cookies" title="Cookies e dados de navegação" class="scroll-mt-28">
                     <p>
                         Cookies são pequenos arquivos que a Loja grava no seu navegador. Usamos três tipos.
@@ -102,18 +126,18 @@ const direitos = [
                         aleatório de visitante, criado no primeiro acesso e que não leva o seu nome, para registrarmos as
                         páginas abertas no site e quantas foram (LGPD, art. 7º, IX, legítimo interesse).
                         <strong>Publicidade</strong>: o Pixel da Meta (Facebook e Instagram), que mede as visitas, os produtos
-                        colocados no carrinho e as compras vindas dos nossos anúncios, e a tag do Google Ads (Google), que mede as
-                        compras vindas dos nossos anúncios no Google; só são carregados com o seu consentimento
-                        (LGPD, art. 7º, I).
+                        colocados no carrinho e as compras vindas dos nossos anúncios; é carregado desde o primeiro acesso e
+                        pode ser bloqueado ou apagado nas configurações do seu navegador. A tag do Google Ads (Google), que
+                        mede as compras vindas dos nossos anúncios no Google, só é carregada depois do aceite registrado ao
+                        finalizar a compra.
                     </p>
                     <p>
-                        No primeiro acesso, uma faixa no topo do site pergunta a sua escolha. <strong>Aceitar</strong> libera os
-                        cookies de publicidade e o aviso à Meta pelo nosso servidor, descrito abaixo. <strong>Só os necessários</strong>
-                        mantém só os cookies necessários e o registro de visitas da própria Loja: nada vai para a Meta nem para o Google. A frase
-                        abaixo do botão <strong>Finalizar pedido</strong> também registra o aceite. Você muda a escolha quando
-                        quiser na <Link href="/politica-de-cookies#sua-escolha" class="font-medium text-store-accent hover:underline">Política de Cookies</Link>. O histórico das páginas abertas no site é registrado desde o primeiro acesso, por legítimo interesse (LGPD, art. 7º, IX), com um código aleatório do próprio site.
-                        Como prova da escolha (LGPD, art. 8º, § 2º), seja aceite ou recusa, guardamos a data, a hora, o endereço IP,
-                        o navegador, a versão do aviso e a escolha feita, por 5 anos.
+                        Ao navegar na Loja, você concorda com o uso de cookies e dos seus dados de navegação (LGPD, art. 7º, I),
+                        conforme os <Link href="/termos-de-uso" class="font-medium text-store-accent hover:underline">Termos de Uso</Link>.
+                        O aceite é registrado pela frase abaixo do botão <strong>Finalizar pedido</strong>; ele libera o aviso à
+                        Meta pelo nosso servidor, descrito abaixo. O histórico das páginas abertas no site é registrado desde o primeiro acesso, por legítimo interesse (LGPD, art. 7º, IX), com um código aleatório do próprio site.
+                        Como prova do aceite (LGPD, art. 8º, § 2º), guardamos a data, a hora, o endereço IP, o navegador e a
+                        versão do texto aceito, por 5 anos.
                     </p>
                     <p>
                         Em toda visita registramos a página aberta, a data e a hora, o endereço IP, o tipo de aparelho
@@ -126,8 +150,8 @@ const direitos = [
                         Se você chegou por um anúncio do Google, o código de clique (gclid) fica na sua sessão, no nosso
                         servidor, e só depois do aceite vira o cookie do Google Ads. Com o aceite, quando a compra é aprovada,
                         a tag do Google Ads informa ao Google o valor e o número do pedido e pode mandar junto e-mail e telefone
-                        embaralhados (hash SHA-256), para medir os anúncios; o Google
-                        trata esses dados conforme a política de privacidade dele (policies.google.com/privacy).
+                        embaralhados (hash SHA-256), para medir os anúncios; o Google trata esses dados conforme a política
+                        de privacidade dele (policies.google.com/privacy).
                         No pagamento, o Mercado Pago pode usar cookies próprios, conforme a política de privacidade dele.
                     </p>
                     <p>
@@ -214,7 +238,7 @@ const direitos = [
                         <div><dt class="text-xs text-store-fg-faint">E-mail</dt><dd class="text-store-fg">{{ COMPANY.email }}</dd></div>
                         <div><dt class="text-xs text-store-fg-faint">WhatsApp</dt><dd class="text-store-fg">{{ COMPANY.whatsappDisplay }}</dd></div>
                         <div><dt class="text-xs text-store-fg-faint">Horário de atendimento</dt><dd class="text-store-fg">{{ COMPANY.horario }}</dd></div>
-                        <div><dt class="text-xs text-store-fg-faint">Última atualização</dt><dd class="text-store-fg">19/11/2026</dd></div>
+                        <div><dt class="text-xs text-store-fg-faint">Última atualização</dt><dd class="text-store-fg">26/11/2026</dd></div>
                     </dl>
                     <p class="mt-2">
                         Nossa equipe está sempre disponível durante o horário comercial, inclusive aos sábados, para

@@ -16,6 +16,7 @@ use App\Modules\Catalog\Support\PromocoesDoProduto;
 use App\Modules\Checkout\Jobs\CotarFreteDoPedidoJob;
 use App\Modules\Checkout\Models\Address;
 use App\Modules\Checkout\Models\Coupon;
+use App\Modules\Checkout\Support\LeveDois;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\Payment;
 use App\Modules\Checkout\Services\FreightQuoteService;
@@ -27,17 +28,22 @@ use App\Modules\Checkout\Support\CartStockChangedException;
 use App\Modules\Checkout\Support\CupomEsgotadoException;
 use App\Modules\Checkout\Support\DiaDeEntrega;
 use App\Modules\Checkout\Support\EntregaExpressa;
+use App\Modules\Checkout\Support\EntregasDaLoja;
 use App\Modules\Checkout\Support\CompletarEnderecoPeloCep;
+use App\Modules\Checkout\Support\BlackFriday;
 use App\Modules\Checkout\Support\FreteEmbutido;
+use App\Modules\Checkout\Support\PrazoDoFornecedor;
 use App\Modules\Checkout\Support\PrazoPorCep;
 use App\Modules\Checkout\Support\GuestEmailAlreadyExistsException;
 use App\Modules\Checkout\Support\LeadsDoCheckout;
 use App\Modules\Checkout\Support\OrderPaymentFinalizer;
+use App\Modules\Checkout\Jobs\EnviarEventoMetaJob;
 use App\Services\Meta\ConversoesMeta;
 use App\Modules\Inventory\Models\StockMovement;
 use App\Modules\Inventory\Support\StockManager;
 use App\Modules\Operacional\Models\ShippingMethod;
 use App\Services\MercadoPago\Exceptions\MercadoPagoException;
+use App\Services\MercadoPago\AntifraudeMercadoPago;
 use App\Services\MercadoPago\Exceptions\PagamentoRecusadoException;
 use App\Services\MercadoPago\MercadoPagoPaymentService;
 use App\Services\Stripe\StripePaymentService;
@@ -51,6 +57,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Storage;
@@ -63,7 +70,8 @@ use Stripe\Exception\ApiErrorException;
 
 class CheckoutController extends Controller
 {
-    private const SESSION_KEY = 'checkout_draft';
+    // Pública para a Black Friday automática (BlackFriday::aplicarNoRascunho) usar o mesmo rascunho.
+    public const SESSION_KEY = 'checkout_draft';
 
     /**
      * Sem login automático (pedido do Lira 2026-10-24): o convidado ganha a
@@ -78,9 +86,15 @@ class CheckoutController extends Controller
     /** Checkout padrão: 2 = tela única (pedido 2026-10-10); 1 = antigo em 2 etapas. */
     private const CHECKOUT_VERSION = 2;
 
+    /** event_id do InitiateCheckout da Meta para o carrinho atual (2026-11-24). */
+    private const SESSION_META_IC = 'meta_initiate_checkout';
+
     private const MSG_EMAIL_EM_USO = 'Este e-mail já está em uso. Entre na sua conta para continuar.';
 
     private const MSG_CPF_EM_USO = 'Este CPF já está em uso em outra conta. Entre nessa conta para continuar.';
+
+    /** shipping_carrier_name do pedido com a Entrega Expressa por motoboy (Grande SP). */
+    public const MOTOBOY = 'Motoboy (Entrega Expressa)';
 
     public function __construct(
         private readonly CartManager $cart,
@@ -126,7 +140,8 @@ class CheckoutController extends Controller
         $data = $request->validate(['zip' => ['required', 'string']]);
 
         $cartItems = $this->cart->items();
-        $expressa = $entregaExpressa->consultar($data['zip']);
+        // Produto com prazo do fornecedor no carrinho: sem entrega expressa (28/11/2026).
+        $expressa = PrazoDoFornecedor::doCarrinho($cartItems) ? null : $entregaExpressa->consultar($data['zip']);
 
         if ($cartItems->isEmpty()) {
             return response()->json(['quotes' => [], 'entrega_expressa' => $expressa]);
@@ -159,20 +174,37 @@ class CheckoutController extends Controller
         $cartItems = $this->cart->items();
         $subtotal = round($cartItems->sum('subtotal'), 2);
         [$coupon] = $this->cupomDoRascunho($request->session()->get(self::SESSION_KEY) ?? [], $subtotal, $request->user());
-        $expressa = $entregaExpressa->consultar($cep);
+        // Prazo do fornecedor (28/11/2026): carrinho com produto do fornecedor
+        // (ex.: AliExpress) promete só o prazo dele, o maior entre os itens; sem
+        // Entrega Rápida, Expressa ou motoboy.
+        $fornecedor = PrazoDoFornecedor::doCarrinho($cartItems);
+        $expressa = $fornecedor ? null : $entregaExpressa->consultar($cep);
         $entrega = $frete->entregaDoCarrinho($cartItems);
 
         return response()->json([
             'items' => $cartItems,
             'subtotal' => $subtotal,
-            'discount_amount' => $coupon ? $coupon->discountFor($this->subtotalParaCupom($cartItems, $coupon)) : 0,
+            'discount_amount' => $coupon ? $coupon->descontoDosItens($cartItems) : 0,
+            'pix_depois_do_cupom' => (bool) $coupon?->pixDepoisDoCupom(),
             'entrega_expressa' => $expressa,
-            'prazo' => $expressa ? null : $entrega['prazo'],
+            'prazo' => $fornecedor ? $fornecedor['max'] : ($expressa ? null : $entrega['prazo']),
+            'prazo_fornecedor' => app(PrazoDoFornecedor::class)->paraTela($fornecedor),
             // Vários itens numa caixa só: o frete real sai menor que o somado no preço.
             'desconto_plataforma' => $entrega['desconto_plataforma'],
             // Na área FULL o TURBO também aparece (pedido 2026-10-23), sem o
             // "dias antes", que compara com o PAC.
-            'turbo' => $expressa ? FreteEmbutido::turboNoFull($entrega['turbo']) : $entrega['turbo'],
+            // Com o preço fixo da navegação, o SEDEX cobra só o que passa do embutido.
+            'turbo' => $turbo = $fornecedor ? null : FreteEmbutido::expressaPeloEmbutido($entrega, $expressa ? FreteEmbutido::turboNoFull($entrega['turbo']) : $entrega['turbo']),
+            // Frete do CEP acima do que já está no preço (pedido do Lira 2026-11-24):
+            // vira a linha "Frete" do resumo; 0 = grátis, sem aviso.
+            'diferenca_frete' => $entrega['diferenca'] ?? 0.0,
+            'embutido_fixo' => $entrega['embutido'] ?? 0.0,
+            'pac_real' => $entrega['pac_real'] ?? 0.0,
+            // Entrega Rápida / Entrega Expressa com "Chega ..." (pedido do Lira
+            // 2026-11-24): os nomes que o cliente vê, sem Full, Flex ou Turbo.
+            // Motoboy pelo excedente: valor menos o frete que já está no preço.
+            'motoboy' => $motoboy = $fornecedor ? null : $entregaExpressa->motoboyGrandeSp($cep, (float) ($entrega['embutido'] ?? 0)),
+            'entregas' => app(EntregasDaLoja::class)->opcoes($cep, $expressa, ['prazo' => $entrega['prazo'], 'turbo' => $turbo], $motoboy, fornecedor: $fornecedor),
         ]);
     }
 
@@ -213,9 +245,6 @@ class CheckoutController extends Controller
 
         $produto = Product::query()->with('fiscalData')->find((int) $request->query('produto'));
         $prazo = $prazoPorCep->consultar($cep, $produto);
-        if ($produto) {
-            CheckoutEvento::naPaginaDoProduto($request, CheckoutEvento::PRODUTO_CEP, $produto->id);
-        }
 
         // Rua do CEP e opção TURBO na página do produto (pedido 2026-10-23):
         // mesmo TURBO do checkout (SEDEX pela diferença), também no Full.
@@ -226,7 +255,9 @@ class CheckoutController extends Controller
         $entrega = $produto
             ? rescue(fn () => app(FreteEmbutido::class)->entregaDoCarrinho(collect([['product' => $produto, 'quantity' => $quantidade]])), null, false)
             : null;
-        $turbo = $entrega['turbo'] ?? null;
+        // Prazo do fornecedor (28/11/2026): nada de Turbo, motoboy ou "Receba SEGUNDA".
+        $fornecedor = $prazo['fornecedor'] ?? null;
+        $turbo = $fornecedor ? null : ($entrega['turbo'] ?? null);
         if (! empty($turbo['prazo'])) {
             $turbo['mensagem'] = app(DiaDeEntrega::class)->fraseCorreios((int) $turbo['prazo']);
         }
@@ -240,8 +271,12 @@ class CheckoutController extends Controller
         $grandeSp = (int) $cep >= 1000000 && (int) $cep <= 9999999;
         $gratis = collect($opcoes)->first(fn (array $opcao) => in_array($opcao['tipo'], ['flex', 'padrao'], true));
         $pac = ! $grandeSp && ! $prazo['entrega_expressa'] && $gratis
-            ? ['ate' => $gratis['ate'], 'mensagem' => "Receba em até {$gratis['ate']} dias úteis"]
+            ? ['ate' => $gratis['ate'], 'de' => $gratis['de'] ?? null, 'mensagem' => 'Receba '.PrazoPorCep::textoFaixa(['de' => $gratis['de'] ?? $gratis['ate'], 'ate' => $gratis['ate']])]
             : null;
+        $prazoFornecedor = app(PrazoDoFornecedor::class)->paraTela($fornecedor);
+        if ($prazoFornecedor) {
+            $pac = ['ate' => $prazoFornecedor['max'], 'mensagem' => $prazoFornecedor['chega']];
+        }
 
         return response()->json([
             'final_price' => $produto?->final_price,
@@ -254,19 +289,20 @@ class CheckoutController extends Controller
                 'cidade' => trim((string) ($viaCep['localidade'] ?? '')),
                 'uf' => strtoupper(trim((string) ($viaCep['uf'] ?? ''))),
             ] : null,
-            'prazo_gratis' => $entrega['prazo'] ?? null,
+            'prazo_gratis' => $fornecedor ? $fornecedor['max'] : ($entrega['prazo'] ?? null),
+            'prazo_fornecedor' => $prazoFornecedor,
             // Prazo em dia de verdade (pedido do Lira 2026-10-24): sábado à noite,
             // domingo e feriado não prometem "1 dia", dizem "a partir de TERÇA". Na
             // área do Full o grátis sai pelo Full: mesmo dia dele ("Receba SEGUNDA").
-            'flex_mensagem' => $prazo['entrega_expressa']['mensagem'] ?? app(DiaDeEntrega::class)->fraseFlex(),
+            'flex_mensagem' => $prazoFornecedor['chega'] ?? $prazo['entrega_expressa']['mensagem'] ?? app(DiaDeEntrega::class)->fraseFlex(),
             'pac' => $pac,
             'turbo' => $turbo,
             'opcoes' => $opcoes,
-            // Página do produto (pedido 2026-10-24): Turbo de motoboy na Grande SP em
-            // horário comercial (Full + motoboy, sem Flex); fora dele, Flex + Turbo SEDEX.
-            // Motoboy só junto do Full: em Mauá (fora do Full) fica o Flex grátis e o
-            // motoboy não aparece com ele (pedido do Lira 2026-10-24).
-            'motoboy' => $prazo['entrega_expressa'] ? app(EntregaExpressa::class)->motoboy($cep) : null,
+            // Entrega Expressa por motoboy (pedido do Lira 2026-11-24): toda a Grande
+            // SP em horário comercial, com preço configurado; fora dela, SEDEX
+            // pela diferença. "entregas" traz as opções com os nomes do cliente.
+            'motoboy' => $motoboy = $fornecedor ? null : app(EntregaExpressa::class)->motoboyGrandeSp($cep, (float) ($entrega['embutido'] ?? 0)),
+            'entregas' => app(EntregasDaLoja::class)->opcoes($cep, $prazo['entrega_expressa'], $entrega ? ['prazo' => $entrega['prazo'] ?? null, 'turbo' => $turbo] : null, $motoboy, fornecedor: $fornecedor),
             'fim_de_semana' => app(EntregaExpressa::class)->fimDeSemana(),
         ]);
     }
@@ -322,6 +358,7 @@ class CheckoutController extends Controller
             ],
             'shipping_quote' => ['nullable', 'array'],
             'turbo' => ['nullable', 'boolean'],
+            'motoboy' => ['nullable', 'boolean'],
             'shipping_quote.name' => ['required_with:shipping_quote', 'string', 'max:255'],
             'shipping_quote.carrier_name' => ['nullable', 'string', 'max:255'],
             'shipping_quote.price' => ['required_with:shipping_quote', 'numeric', 'min:0'],
@@ -370,6 +407,24 @@ class CheckoutController extends Controller
             $request->merge(['new_address' => array_merge($request->input('new_address'), [
                 'phone' => $request->user()?->phone ?: $request->input('guest.phone'),
             ])]);
+        }
+
+        // Celular (pedido 4562, 26/11/2026): "+55 11 99123-4567" vira "(11) 99123-4567"; nunca corta, DDD tem que existir.
+        foreach (['guest', 'new_address'] as $grupo) {
+            if (is_array($request->input($grupo)) && filled($request->input($grupo.'.phone'))) {
+                $request->merge([$grupo => array_merge($request->input($grupo), [
+                    'phone' => \App\Modules\Checkout\Support\CelularDoCheckout::formatar((string) $request->input($grupo.'.phone')),
+                ])]);
+            }
+        }
+        $celularValido = function (string $atributo, mixed $valor, \Closure $falhar) {
+            if (is_string($valor) && ($erro = \App\Modules\Checkout\Support\CelularDoCheckout::erro($valor))) {
+                $falhar($erro);
+            }
+        };
+        $rules['new_address.phone'][] = $celularValido;
+        if (isset($rules['guest.phone'])) {
+            $rules['guest.phone'][] = $celularValido;
         }
 
         $validator = Validator::make($request->all(), $rules, [
@@ -453,11 +508,18 @@ class CheckoutController extends Controller
             $this->guardarCep($request, preg_replace('/\D/', '', (string) $cepEntrega));
         }
         $data['turbo'] = (bool) ($data['turbo'] ?? false);
+        $data['motoboy'] = (bool) ($data['motoboy'] ?? false);
 
         // Cupom aplicado antes de preencher a entrega (checkout v2) não pode
         // se perder quando o rascunho é regravado.
         if ($coupon = $request->session()->get(self::SESSION_KEY.'.coupon_code')) {
             $data['coupon_code'] = $coupon;
+        }
+        // Black Friday automática (2026-11-24): as marcas "entrou sozinho" e "cliente tirou" também ficam.
+        foreach ([BlackFriday::AUTO, BlackFriday::REMOVIDO] as $marca) {
+            if ($request->session()->get(self::SESSION_KEY.'.'.$marca)) {
+                $data[$marca] = true;
+            }
         }
 
         $request->session()->put(self::SESSION_KEY, $data);
@@ -535,7 +597,12 @@ class CheckoutController extends Controller
     public function removeCouponJson(Request $request): JsonResponse
     {
         $draft = $request->session()->get(self::SESSION_KEY, []);
-        unset($draft['coupon_code']);
+        // Black Friday automática (2026-11-24): tirou o BLACKFRIDAY, ele não volta sozinho;
+        // a faixa do checkout oferece o botão para aplicar de novo.
+        if (BlackFriday::cupom() && Coupon::normalizar($draft['coupon_code'] ?? '') === BlackFriday::cupom()->code) {
+            $draft[BlackFriday::REMOVIDO] = true;
+        }
+        unset($draft['coupon_code'], $draft[BlackFriday::AUTO]);
         $request->session()->put(self::SESSION_KEY, $draft);
 
         return response()->json(['ok' => true]);
@@ -566,16 +633,23 @@ class CheckoutController extends Controller
         if ($subtotal > 0 && $this->subtotalParaCupom($cartItems, $coupon) <= 0) {
             return ['erro' => 'Este cupom não vale para os produtos do seu carrinho.'];
         }
+        // Cupom da 2ª unidade (LeveDois, 27/11/2026): precisa de 2 unidades do mesmo produto da promoção.
+        if ($coupon->segunda_unidade && $coupon->descontoDosItens($cartItems) <= 0) {
+            return ['erro' => 'O cupom '.$coupon->code.' vale na compra de 2 unidades do mesmo produto (fora da Oferta do Dia e da Relâmpago). Aumente a quantidade e aplique de novo.'];
+        }
 
+        // Cupom único: o digitado fica no lugar do que estava (não acumula).
         $draft['coupon_code'] = $coupon->code;
+        unset($draft[BlackFriday::AUTO], $draft[BlackFriday::REMOVIDO]);
         $request->session()->put(self::SESSION_KEY, $draft);
 
         return [
             'code' => $coupon->code,
             'discount_type' => $coupon->discount_type,
             'discount_value' => (float) $coupon->discount_value,
-            'discount_amount' => $coupon->discountFor($this->subtotalParaCupom($cartItems, $coupon)),
+            'discount_amount' => $coupon->descontoDosItens($cartItems),
             'descricao' => $coupon->descricaoDesconto(),
+            'pix_depois_do_cupom' => $coupon->pixDepoisDoCupom(),
         ];
     }
 
@@ -632,7 +706,113 @@ class CheckoutController extends Controller
      * eles não têm fase de "autorizado sem capturar" no Stripe, então só são
      * criados depois que a parte com cartão já autorizou com segurança.
      */
+    /**
+     * "Finalizar" com repetição segura (pedido do Lira em 27/11/2026, depois
+     * da cliente Bernardete: "perder venda é inaceitável"). A tela repete
+     * sozinha até 6 vezes quando a rede ou o servidor falham, sempre com a
+     * mesma chave de tentativa. Aqui a chave garante que a repetição nunca
+     * cobra duas vezes: se a tentativa já criou o pedido, devolve a mesma
+     * tela (mesmo QR do Pix, mesmo cartão aprovado); se ainda está rodando,
+     * responde 409 e a tela espera e tenta de novo.
+     */
     public function storePayment(Request $request): RedirectResponse|Response
+    {
+        $chave = self::chaveDaTentativa($request);
+        if (! $chave) {
+            return $this->processarPagamento($request);
+        }
+
+        if ($feito = Cache::get($chave)) {
+            return $this->respostaDaTentativa($request, $feito);
+        }
+
+        $trava = Cache::lock($chave.':trava', 120);
+        if (! $trava->get()) {
+            abort(409, 'Pagamento desta tentativa ainda em andamento.');
+        }
+
+        try {
+            // Outra requisição da mesma tentativa pode ter terminado enquanto esta esperava.
+            if ($feito = Cache::get($chave)) {
+                return $this->respostaDaTentativa($request, $feito);
+            }
+
+            return $this->processarPagamento($request);
+        } finally {
+            $trava->release();
+        }
+    }
+
+    private static function chaveDaTentativa(Request $request): ?string
+    {
+        // Só a chave aleatória da tela (UUID): a sessão do convidado é renovada
+        // quando o pedido nasce, então não pode entrar na chave.
+        $tentativa = preg_replace('/[^A-Za-z0-9-]/', '', (string) $request->input('tentativa', ''));
+
+        return strlen($tentativa) < 16 ? null : 'checkout:tentativa:'.sha1(mb_substr($tentativa, 0, 64));
+    }
+
+    /** Guarda o que a tentativa criou, para a repetição devolver a mesma tela. */
+    private function guardarTentativa(Request $request, Order $order, array $methods, mixed $paymentResult): void
+    {
+        if ($chave = self::chaveDaTentativa($request)) {
+            Cache::put($chave, [
+                'order_id' => $order->id,
+                'metodo' => $methods[0],
+                'segundo' => $methods[1] ?? null,
+                'mp' => is_array($paymentResult) ? $paymentResult : null,
+            ], now()->addMinutes(30));
+        }
+    }
+
+    private function respostaDaTentativa(Request $request, array $feito): RedirectResponse|Response
+    {
+        $order = Order::query()->find($feito['order_id']);
+        if (! $order) {
+            return redirect()->route('finalizacao.entrega');
+        }
+        $draft = $request->session()->get(self::SESSION_KEY) ?? [];
+        Log::info('checkout.tentativa_repetida', ['order_id' => $order->id, 'metodo' => $feito['metodo']]);
+
+        if (is_array($feito['mp'])) {
+            return match ($feito['metodo']) {
+                Payment::METHOD_PIX => $this->renderConfirmingMercadoPagoPix($draft, $order, $feito['mp']),
+                Payment::METHOD_BOLETO => $this->renderBoletoGerado($draft, $order, $feito['mp']),
+                default => $this->renderConfirmingMercadoPagoCard($draft, $order, $feito['segundo']),
+            };
+        }
+
+        return redirect()->route('finalizacao.confirmacao', $order);
+    }
+
+    /**
+     * A tela desistiu depois das 6 tentativas (ou o banco não respondeu):
+     * avisa o Lira no WhatsApp e no sino do admin, com o que deu errado.
+     */
+    public function pagamentoFalhou(Request $request): \Illuminate\Http\JsonResponse
+    {
+        $dados = $request->validate([
+            'status' => ['nullable', 'integer', 'between:0,599'],
+            'tentativas' => ['nullable', 'integer', 'between:0,20'],
+            'metodo' => ['nullable', 'string', 'max:20'],
+            'etapa' => ['nullable', 'string', 'max:30'],
+        ]);
+        $draft = $request->session()->get(self::SESSION_KEY) ?? [];
+        $cliente = $request->user()?->name ?? ($draft['guest']['name'] ?? 'visitante');
+        $telefone = $request->user()?->phone ?? ($draft['guest']['phone'] ?? '');
+        $total = round((float) $this->cart->items()->sum('subtotal'), 2);
+        $motivo = sprintf('%s (%s) não conseguiu finalizar: %s respondeu %s depois de %d tentativas automáticas, %s, carrinho R$ %s.',
+            $cliente, $telefone ?: 'sem telefone', $dados['etapa'] ?? 'pagamento', ($dados['status'] ?? 0) ?: 'sem conexão',
+            (int) ($dados['tentativas'] ?? 0), $dados['metodo'] ?? '?', number_format($total, 2, ',', '.'));
+
+        Log::error('checkout.pagamento_bloqueado', $dados + ['cliente' => $cliente, 'telefone' => $telefone, 'total' => $total]);
+        rescue(fn () => app(\App\Modules\Financeiro\Support\AlertaColetaFinanceira::class)
+            ->avisar('CHECKOUT, venda travada', $motivo, 'checkout:'.sha1($request->session()->getId()), 10), report: false);
+
+        return response()->json(['ok' => true]);
+    }
+
+    private function processarPagamento(Request $request): RedirectResponse|Response
     {
         $draft = $request->session()->get(self::SESSION_KEY);
 
@@ -738,6 +918,11 @@ class CheckoutController extends Controller
         $shipping = $this->resolveShipping($draft, $cartItems, $this->cepDoRascunho($request, $draft));
         $subtotal = round($cartItems->sum('subtotal'), 2);
         [$coupon, $motivoCupom] = $this->cupomDoRascunho($draft, $subtotal, $request->user());
+        // Black Friday automática acabou com o checkout aberto: o cupom que entrou sozinho sai.
+        if (BlackFriday::venceuNoRascunho($draft)) {
+            unset($draft[BlackFriday::AUTO]);
+            $motivoCupom = 'A Cyber Monday terminou em '.BlackFriday::ateTexto().'.';
+        }
         if ($motivoCupom) {
             // Cupom deixou de valer entre aplicar e pagar (expirou, esgotou...):
             // tira do rascunho e avisa, em vez de cobrar diferente do que a tela mostrou.
@@ -747,7 +932,25 @@ class CheckoutController extends Controller
             return redirect()->route($this->usesCheckoutV2($request) ? 'finalizacao.entrega' : 'finalizacao.pagamento')
                 ->withErrors(['code' => $motivoCupom.' O desconto foi removido — confira o total e finalize de novo.']);
         }
-        $discount = $coupon ? $coupon->discountFor($this->subtotalParaCupom($cartItems, $coupon)) : 0;
+        // Cupom da 2ª unidade (LeveDois, 27/11/2026): o registro por item vai no pedido.
+        // Sem par elegível (a quantidade baixou depois de aplicar), o pedido sai sem o cupom.
+        $leveDois = [];
+        if ($coupon?->segunda_unidade) {
+            ['total' => $discount, 'itens' => $leveDois] = LeveDois::conta($cartItems);
+            if ($discount <= 0) {
+                $coupon = null;
+                $discount = 0;
+            }
+        } else {
+            $discount = $coupon ? $coupon->descontoDosItens($cartItems) : 0;
+        }
+        // Cupom de entrega em mãos (27/11/2026): o Lira entrega pessoalmente,
+        // então não há frete a cobrar nem etiqueta a gerar.
+        $emMaos = (bool) $coupon?->entrega_em_maos;
+        if ($emMaos) {
+            $shipping['cost'] = 0.0;
+            $shipping['carrier_name'] = Order::ENTREGA_EM_MAOS;
+        }
         // Frete embutido com vários itens numa caixa só (2026-10-12).
         $descontoPlataforma = app(FreteEmbutido::class)->ligado()
             ? app(FreteEmbutido::class)->entregaDoCarrinho($cartItems)['desconto_plataforma']
@@ -763,7 +966,7 @@ class CheckoutController extends Controller
         // Desde 2026-10-24 sobre o valor ANTES do cupom: 3% do BEMVINDO + 2%
         // do Pix = 5% (nunca passa do que sobrou depois do cupom).
         $pixDiscount = $methods === [Payment::METHOD_PIX]
-            ? DescontoPix::descontoSobreCupom($subtotal - $descontoPlataforma, $discount, DescontoPix::percentualDosItens($cartItems))
+            ? DescontoPix::descontoSobreCupom($subtotal - $descontoPlataforma, $discount, DescontoPix::percentualDosItens($cartItems), (bool) $coupon?->pixDepoisDoCupom())
             : 0.0;
         $total = round($subtotal - $discount - $descontoPlataforma - $pixDiscount + $shipping['cost'], 2);
 
@@ -779,7 +982,7 @@ class CheckoutController extends Controller
         $sessaoDoLead = $request->session()->getId();
 
         try {
-            [$order, $paymentResult] = DB::transaction(function () use ($request, $draft, $cartItems, $shipping, $subtotal, $coupon, $discount, $descontoPlataforma, $pixDiscount, $total, $methods, $data, $useMercadoPago) {
+            [$order, $paymentResult] = DB::transaction(function () use ($request, $draft, $cartItems, $shipping, $subtotal, $coupon, $discount, $descontoPlataforma, $pixDiscount, $total, $methods, $data, $useMercadoPago, $emMaos, $leveDois) {
                 // BUG REAL 2026-09-29: trava/valida o estoque ANTES de criar
                 // conta de convidado, pedido ou qualquer cobrança — ver
                 // lockProductsForCart().
@@ -831,6 +1034,7 @@ class CheckoutController extends Controller
                     'subtotal' => $subtotal,
                     'shipping_cost' => $shipping['cost'],
                     'coupon_code' => $coupon?->code,
+                    'entrega_em_maos' => $emMaos,
                     // discount_amount é o desconto TOTAL do pedido (vDesc da
                     // NF-e, financeiro, devolução) — cupom + Pix + plataforma;
                     // Pix e plataforma ficam também à parte.
@@ -840,11 +1044,14 @@ class CheckoutController extends Controller
                     'total' => $total,
                 ]);
 
-                $this->createOrderItems($order, $cartItems, $lockedProducts);
+                $this->createOrderItems($order, $cartItems, $lockedProducts, $coupon ? $leveDois : []);
                 $this->garantirLivrosDigitais($order);
                 // Transportadora do Melhor Envio fica escolhida no pedido e a
                 // etiqueta sai com ela (pedido do Lira em 2026-11-03).
-                CotarFreteDoPedidoJob::dispatch($order->id)->afterCommit();
+                // Entrega em mãos não tem frete para cotar.
+                if (! $emMaos) {
+                    CotarFreteDoPedidoJob::dispatch($order->id)->afterCommit();
+                }
 
                 $primaryMethod = $methods[0];
                 $isSplit = count($methods) > 1;
@@ -889,7 +1096,7 @@ class CheckoutController extends Controller
 
                 if ($useMercadoPago) {
                     $mpOrder = $this->mercadoPago->createOrder(
-                        $this->mercadoPagoOrderPayload($primaryAmount, $user, $data, ! $isSplit, "order-{$order->id}-payment-1"),
+                        AntifraudeMercadoPago::aplicar($this->mercadoPagoOrderPayload($primaryAmount, $user, $data, ! $isSplit, "order-{$order->id}-payment-1"), $order, $primaryAmount),
                         "order:{$order->id}:payment:1",
                     );
                     $mpOrderPayment = $mpOrder['transactions']['payments'][0] ?? [];
@@ -987,6 +1194,14 @@ class CheckoutController extends Controller
                 return redirect()->route('finalizacao.entrega')->withErrors(['cpf' => 'O Mercado Pago recusou o CPF informado. Confira o CPF e tente de novo.']);
             }
 
+            // Cartão recusado (2026-11-10): a frase genérica fazia o cliente
+            // desistir (08/11, "high_risk" duas vezes e saiu). Diz que foi o
+            // cartão e oferece o Pix, que não passa por esse antifraude.
+            // Desde 2026-11-24 diz o motivo (CVV, validade, limite...).
+            if ($exception instanceof PagamentoRecusadoException) {
+                return redirect()->route('finalizacao.pagamento')->withErrors(['payment' => $exception->mensagemCliente()]);
+            }
+
             return redirect()->route('finalizacao.pagamento')->withErrors(['payment' => 'Não foi possível iniciar o pagamento agora. Tente novamente em instantes ou escolha outra forma de pagamento.']);
         }
 
@@ -996,6 +1211,7 @@ class CheckoutController extends Controller
 
         CheckoutEvento::pedidoCriado($request, $visitanteMedicao, $order->user_id);
         app(LeadsDoCheckout::class)->converter($order, $sessaoDoLead);
+        $this->guardarTentativa($request, $order, $methods, $paymentResult);
 
         if ($useMercadoPago) {
             if ($methods[0] === Payment::METHOD_BOLETO) {
@@ -1315,8 +1531,8 @@ class CheckoutController extends Controller
                     'endereco' => trim($order->shipping_street.', '.$order->shipping_number.($order->shipping_complement ? ' - '.$order->shipping_complement : '')),
                     'bairro_cidade' => trim($order->shipping_neighborhood.' - '.$order->shipping_city.'/'.$order->shipping_state, ' -/'),
                     'cep' => $order->shipping_zip,
-                    'transportadora' => $order->shipping_carrier_name,
-                    'codigo_rastreio' => $order->trackingCode(),
+                    'transportadora' => $order->transportadoraParaCliente(),
+                    'codigo_rastreio' => \App\Support\LinkRastreio::codigo($order->trackingCode()),
                     'rastreio_url' => route('rastreio.ver', $order->trackingRef()),
                 ],
             ],
@@ -1465,7 +1681,13 @@ class CheckoutController extends Controller
             return response('O livro fica disponível para baixar assim que o pagamento do pedido for confirmado.', 403);
         }
 
-        abort_unless(Storage::disk('local')->exists($livro->arquivo), 404);
+        // PDF sumido (24/11/2026): avisa o Lira e não gasta o link; ele volta
+        // a baixar assim que o PDF for reposto no admin.
+        if (! $livro->arquivoExiste()) {
+            \App\Modules\Catalog\Support\AvisoLivroDigital::arquivoAusente($livro, $order, 'link de download do cliente');
+
+            return response('O arquivo deste livro está sendo atualizado. Seu link continua valendo: tente de novo mais tarde ou fale com a gente pelo atendimento do pedido.', 503);
+        }
 
         return null;
     }
@@ -1703,10 +1925,13 @@ class CheckoutController extends Controller
         $cep = $this->cepDoRascunho(request(), $draft);
         app(FreteEmbutido::class)->usarCep($cep);
         $cartItems = $this->cart->items();
+        // Black Friday automática (2026-11-24): o BLACKFRIDAY entra sozinho ao abrir o checkout.
+        BlackFriday::aplicarNoRascunho(request()->session(), $cartItems, request()->user());
+        $draft = request()->session()->get(self::SESSION_KEY) ?? $draft;
         $subtotal = round($cartItems->sum('subtotal'), 2);
         $shippingCost = ! empty($draft['shipping_method_id']) ? $this->resolveShipping($draft, $cartItems, $cep)['cost'] : 0.0;
         [$coupon] = $this->cupomDoRascunho($draft, $subtotal, request()->user());
-        $descontoCupom = $coupon ? $coupon->discountFor($this->subtotalParaCupom($cartItems, $coupon)) : 0;
+        $descontoCupom = $coupon ? $coupon->descontoDosItens($cartItems) : 0;
         $plataforma = app(FreteEmbutido::class)->ligado() ? app(FreteEmbutido::class)->entregaDoCarrinho($cartItems)['desconto_plataforma'] : 0.0;
         $discount = round($descontoCupom + $plataforma, 2);
 
@@ -1722,7 +1947,7 @@ class CheckoutController extends Controller
             // Pagando 100% no Pix (pedido 2026-10-09).
             'pixDiscountPercentage' => $pixPercentual = DescontoPix::percentualDosItens($cartItems),
             'boletoDiasVencimento' => (int) config('loja.boleto_dias_vencimento', 3),
-            'pixDiscountAmount' => DescontoPix::descontoSobreCupom($subtotal - $plataforma, $descontoCupom, $pixPercentual),
+            'pixDiscountAmount' => DescontoPix::descontoSobreCupom($subtotal - $plataforma, $descontoCupom, $pixPercentual, (bool) $coupon?->pixDepoisDoCupom()),
             'paymentGateway' => PaymentGateway::active(),
             'mercadoPagoPublicKey' => PaymentGateway::active() === PaymentGateway::MERCADOPAGO
                 ? \App\Services\MercadoPago\CredenciaisCheckout::publicKey()
@@ -1781,7 +2006,10 @@ class CheckoutController extends Controller
         return $products;
     }
 
-    private function createOrderItems(Order $order, $cartItems, $products): void
+    /**
+     * @param  array<int, array{unidades: int, preco_normal: float, preco: float, desconto: float}>  $leveDois  LeveDois::conta()['itens'], por id do produto
+     */
+    private function createOrderItems(Order $order, $cartItems, $products, array $leveDois = []): void
     {
         $freteDoPedido = 0.0;
 
@@ -1807,6 +2035,12 @@ class CheckoutController extends Controller
                 'quantity' => $quantity,
                 'subtotal' => round($unitPrice * $quantity, 2),
                 'frete_embutido' => $frete,
+                // "Compre 1, o 2º sai por R$ X" (27/11/2026): unidades pelo preço da 2ª,
+                // preço normal da unidade, preço da promoção e desconto do cupom neste item.
+                'leve2_unidades' => $leveDois[$product->id]['unidades'] ?? null,
+                'leve2_preco_normal' => $leveDois[$product->id]['preco_normal'] ?? null,
+                'leve2_preco' => $leveDois[$product->id]['preco'] ?? null,
+                'leve2_desconto' => $leveDois[$product->id]['desconto'] ?? null,
             ]);
 
             $this->stock->adjust(
@@ -1948,6 +2182,7 @@ class CheckoutController extends Controller
         ]);
         // Senha temporária: a loja pede para trocar ao entrar (pedido 2026-10-10).
         $user->forceFill(['deve_trocar_senha' => true])->save();
+        \App\Modules\Clientes\Support\HistoricoDoCliente::cadastroKazaKora($user, 'compra sem conta (senha temporária por e-mail)');
 
         // Sem Auth::login (pedido do Lira 2026-10-24): a conta nasce, mas o
         // cliente só entra nela fazendo login com a senha do e-mail.
@@ -1968,10 +2203,25 @@ class CheckoutController extends Controller
      */
     private function resolveShipping(array $draft, $cartItems = null, ?string $cep = null): array
     {
+        // Prazo do fornecedor (28/11/2026): carrinho com produto do fornecedor não
+        // tem Entrega Expressa; motoboy/SEDEX vindos do navegador são ignorados.
+        if ($cartItems && PrazoDoFornecedor::doCarrinho($cartItems)) {
+            unset($draft['motoboy'], $draft['turbo']);
+        }
+
+        // Entrega Expressa por motoboy na Grande SP (pedido do Lira 2026-11-24):
+        // área, horário e excedente (valor menos o frete já no preço) conferidos
+        // aqui de novo, nunca o valor do navegador; fora da área, do horário ou
+        // sem valor configurado, segue no grátis.
+        if (! empty($draft['motoboy']) && $cartItems && $cep
+            && ($motoboy = app(EntregaExpressa::class)->motoboyGrandeSp($cep, (float) (app(FreteEmbutido::class)->entregaDoCarrinho($cartItems)['embutido'] ?? 0)))) {
+            return ['method_id' => null, 'carrier_name' => self::MOTOBOY, 'cost' => (float) $motoboy['preco']];
+        }
+
         // TURBO (2026-10-12): SEDEX no lugar do grátis, cobrando só a diferença,
         // recalculada aqui (nunca o valor que veio do navegador).
         if (! empty($draft['turbo']) && $cartItems && $cep) {
-            $turbo = app(FreteEmbutido::class)->entregaDoCarrinho($cartItems)['turbo'];
+            $turbo = FreteEmbutido::expressaPeloEmbutido(app(FreteEmbutido::class)->entregaDoCarrinho($cartItems));
             if ($turbo) {
                 return ['method_id' => null, 'carrier_name' => FreteEmbutido::TURBO, 'cost' => (float) $turbo['preco']];
             }
@@ -1988,11 +2238,19 @@ class CheckoutController extends Controller
         }
 
         $shippingMethod = ShippingMethod::findOrFail($draft['shipping_method_id']);
+        $cost = (float) $shippingMethod->price;
+
+        // Frete grátis com o preço fixo da navegação (pedido do Lira 2026-11-24):
+        // se o CEP de entrega pede mais frete que o já embutido no preço, a
+        // diferença é cobrada aqui, a mesma que a tela mostrou na linha "Frete".
+        if ($cost <= 0 && $cartItems && $cep) {
+            $cost = app(FreteEmbutido::class)->diferencaDoCarrinho($cartItems)['diferenca'];
+        }
 
         return [
             'method_id' => $shippingMethod->id,
             'carrier_name' => $shippingMethod->name,
-            'cost' => (float) $shippingMethod->price,
+            'cost' => $cost,
         ];
     }
 
@@ -2043,10 +2301,18 @@ class CheckoutController extends Controller
             app(FreteEmbutido::class)->usarCep($cepDoRascunho);
         }
         $cartItems = $this->cart->items();
+        // Black Friday automática (2026-11-24): o BLACKFRIDAY entra sozinho ao abrir o checkout
+        // (link direto e carrinho recuperado também), salvo se o cliente tirou ou usa outro cupom.
+        BlackFriday::aplicarNoRascunho($request->session(), $cartItems, $user);
+        $draft = $request->session()->get(self::SESSION_KEY) ?? [];
         $subtotal = round($cartItems->sum('subtotal'), 2);
         [$coupon] = $this->cupomDoRascunho($draft, $subtotal, $user);
         // Visitas ao site (2026-11-12): a visita desta tela guarda o valor e os itens do checkout.
         \App\Modules\Analytics\Support\PrecoVisto::guardarCheckout($request, $cartItems);
+        // Leads (15/11/2026): abrir o checkout já cria a linha, mesmo sem nada digitado.
+        if ($request->isMethod('get') && $cartItems->isNotEmpty()) {
+            app(\App\Modules\Checkout\Support\LeadsDigitados::class)->registrarAbertura($request);
+        }
 
         return [
             'items' => $cartItems,
@@ -2055,13 +2321,17 @@ class CheckoutController extends Controller
             'subtotal' => $subtotal,
             'productsDiscount' => $this->productsDiscount(),
             'couponCode' => $coupon?->code,
-            'discountAmount' => $coupon ? $coupon->discountFor($this->subtotalParaCupom($cartItems, $coupon)) : 0,
+            'discountAmount' => $coupon ? $coupon->descontoDosItens($cartItems) : 0,
+            // Cupom da 2ª unidade (LeveDois): o Pix vale sobre o que sobra depois do cupom.
+            'couponPixDepois' => (bool) $coupon?->pixDepoisDoCupom(),
             'pixDiscountPercentage' => DescontoPix::percentualDosItens($cartItems),
             'boletoDiasVencimento' => (int) config('loja.boleto_dias_vencimento', 3),
             // Livros de brinde como linha GRÁTIS no resumo do pedido (2026-10-21).
             'livrosBrinde' => PromocoesDoProduto::livrosDoCarrinho(
                 Product::query()->whereIn('id', $cartItems->map(fn ($item) => data_get($item, 'product.id'))->filter()->unique())->get()
             ),
+            // "Compre 1, o 2º sai por R$ X" como opção no resumo, depois do PDF (pedido do Lira 28/11/2026).
+            'leveDoisOferta' => rescue(fn () => \App\Modules\Checkout\Support\LeveDois::paraCheckout($cartItems, $coupon?->code), null, false),
             'addresses' => $user ? $user->addresses : [],
             'shippingMethods' => [ShippingMethod::freteGratis()->only(['id', 'name', 'estimated_days', 'price'])],
             'customer' => $user ? $user->only('name', 'email', 'cpf', 'phone') : null,
@@ -2072,7 +2342,47 @@ class CheckoutController extends Controller
             'avaliacoesCarrossel' => fn () => app(AvaliacoesDoCheckout::class)->paraProdutos($cartItems->map(fn ($item) => data_get($item, 'product.id'))),
             // Faixa do cupom (BLACKFRIDAY, pedido 2026-11-06) no lugar do pop-up do BEMVINDO.
             'cupomFaixa' => fn () => $this->subtotalParaCupom($cartItems) <= 0 ? null : $this->cupomFaixa($subtotal, $user, $draft),
+            // InitiateCheckout (2026-11-24): o event_id que o Pixel usa, o mesmo do servidor.
+            'metaInitiateCheckout' => $this->initiateCheckoutNaMeta($request, $cartItems, $subtotal),
         ];
+    }
+
+    /**
+     * InitiateCheckout na API de Conversões da Meta (pedido 2026-11-24).
+     * O event_id fica na sessão enquanto o carrinho for o mesmo: recarregar a
+     * tela (ou voltar do CEP) devolve o mesmo id ao Pixel e o servidor manda
+     * uma vez só; a Meta junta os dois. Carrinho mudou = evento novo.
+     * Servidor só com o OK de cookies (docs/privacidade-e-cookies.md); o
+     * Pixel do navegador dispara para todos, como os outros eventos.
+     *
+     * @return array{event_id: string}|null
+     */
+    private function initiateCheckoutNaMeta(Request $request, $cartItems, float $subtotal): ?array
+    {
+        if ($cartItems->isEmpty()) {
+            return null;
+        }
+
+        $assinatura = md5($cartItems->map(fn ($item) => data_get($item, 'product.id').'x'.data_get($item, 'quantity'))->sort()->implode(','));
+        $guardado = (array) $request->session()->get(self::SESSION_META_IC, []);
+        if (($guardado['assinatura'] ?? null) !== $assinatura || blank($guardado['event_id'] ?? null)) {
+            $guardado = ['assinatura' => $assinatura, 'event_id' => 'ic-'.Str::uuid(), 'enviado' => false];
+        }
+
+        if ($request->isMethod('get') && ! $guardado['enviado']) {
+            ConversoesMeta::semQuebrar(function () use ($request, $cartItems, $subtotal, &$guardado) {
+                $conversoes = app(ConversoesMeta::class);
+                if (! $conversoes->consentiu($request)) {
+                    return;
+                }
+                EnviarEventoMetaJob::dispatch($conversoes->eventoInitiateCheckout($request, $cartItems, $subtotal, $guardado['event_id']));
+                $guardado['enviado'] = true;
+            });
+        }
+
+        $request->session()->put(self::SESSION_META_IC, $guardado);
+
+        return ['event_id' => $guardado['event_id']];
     }
 
     /**
@@ -2097,7 +2407,8 @@ class CheckoutController extends Controller
     /**
      * Cupom da faixa do checkout da KazaKora (config loja.cupom_faixa,
      * BLACKFRIDAY de 5%, pedido 2026-11-06): no lugar do pop-up do BEMVINDO,
-     * a faixa mostra o código com "Aplicar" (põe no campo e aplica no clique) e nunca aplica sozinho.
+     * a faixa mostra o código com "Aplicar" (põe no campo e aplica no clique). Na Black Friday
+     * automática (BlackFriday, 2026-11-24) o cupom já entra sozinho e a faixa só confirma.
      * Null (sem faixa) quando não há código, o cupom não existe ou não vale
      * para este carrinho e cliente. Nunca cria cupom.
      *
@@ -2111,8 +2422,18 @@ class CheckoutController extends Controller
         if (! $coupon || $coupon->motivoInvalido($subtotal, $user, ...$this->identidadeDoRascunho($draft, $user))) {
             return null;
         }
+        // Black Friday automática (2026-11-24): passou a data, a faixa some junto.
+        if (BlackFriday::encerrada() && $coupon->code === Coupon::normalizar((string) config('loja.cupom_faixa'))) {
+            return null;
+        }
 
-        return ['code' => $coupon->code, 'descricao' => $coupon->descricaoDesconto()];
+        // auto: a faixa diz "Cupom BLACKFRIDAY aplicado: 5% OFF" e, se o cliente tirou, mostra "Aplicar de novo".
+        return [
+            'code' => $coupon->code,
+            'descricao' => $coupon->descricaoDesconto(),
+            'rotulo' => BlackFriday::rotulo($coupon),
+            'auto' => BlackFriday::cupom()?->code === $coupon->code,
+        ];
     }
 
     /**

@@ -50,8 +50,8 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue';
 import Modal from '@/Shared/Modal.vue';
 import { cardImageUrl, formatPrice, primaryImage, specLine, toggleFavorite } from '@/Shared/productCard';
 import { ehFavorito } from '@/Shared/favoritos';
-import { imagensLiberadas } from '@/Shared/imagensDepoisDoTopo';
 import { parcelaMaxima } from '@/Shared/parcelas';
+import { imagensLiberadas } from '@/Shared/imagensDepoisDoTopo';
 
 const props = defineProps({
     product: {
@@ -92,7 +92,8 @@ const props = defineProps({
 const emit = defineEmits(['escolher']);
 const nomeDoCard = computed(() => String(props.nome || props.product.name || '').trim());
 
-const page = usePage();
+// Sem tabela do Mercado Pago, a parcela não mostra valor.
+const PARCELAS = 12;
 
 
 const secondImage = computed(() => {
@@ -135,7 +136,12 @@ const secondImageVisible = computed(() => isHovering.value && secondImageLoaded.
 
 // Navegação rápida (pedido 2026-10-10): ao passar o mouse ou encostar o dedo
 // no card, a página do produto já é buscada; o clique abre na hora.
-const prefetchProduct = () => props.escolher || router.prefetch(`/produtos/${props.product.slug}`, { method: 'get' }, { cacheFor: '1m' });
+// Link da página: com variação, abre na mesma variação do preço do card (27/11/2026).
+const urlProduto = computed(() => {
+    const v = props.escolher ? null : props.product.preco_vitrine;
+    return v?.id && v.id !== props.product.id ? `/produtos/${props.product.slug}?opcao=${v.id}` : `/produtos/${props.product.slug}`;
+});
+const prefetchProduct = () => props.escolher || router.prefetch(urlProduto.value, { method: 'get' }, { cacheFor: '1m' });
 
 const onPointerEnter = () => {
     isHovering.value = true;
@@ -145,7 +151,7 @@ const onPointerEnter = () => {
     }
 };
 
-const goToProduct = () => router.visit(`/produtos/${props.product.slug}`);
+const goToProduct = () => router.visit(urlProduto.value);
 
 // Card inteiro clicável (pedido 2026-10-23): clicar em qualquer parte abre o
 // produto. Botões e links de dentro (carrinho, Avaliar, Detalhes) fazem a
@@ -158,7 +164,7 @@ const clicarCard = (evento) => {
     if (evento.target.closest('a, button, input, textarea, select')) return;
     if (window.getSelection?.().toString()) return;
     if (evento.ctrlKey || evento.metaKey) {
-        window.open(`/produtos/${props.product.slug}`, '_blank', 'noopener');
+        window.open(urlProduto.value, '_blank', 'noopener');
         return;
     }
     goToProduct();
@@ -277,20 +283,38 @@ onBeforeUnmount(() => {
 // Anúncio com variação mostra o da variação mais barata (pedido 2026-10-16).
 // Kit: o preço do próprio kit (preco_vitrine seria o da variação mais barata do grupo).
 const preco = computed(() => (props.escolher ? props.product : (props.product.preco_vitrine ?? props.product)));
+// Black Friday automática (pedido do Lira 2026-11-24): o servidor manda pronto o preço com o
+// cupom ({ de, por, pix, code }, BlackFriday::precos, a mesma conta do checkout). Riscado = preço
+// sem o cupom; grande = com o cupom; embaixo, no Pix. Null fora da BF: o card de sempre.
+const cupomBf = computed(() => preco.value.preco_cupom ?? null);
+const bfNoAr = computed(() => !!inertia.props.blackfriday);
+// principal 'venda' (Compressor 4 em 1, 26/11/2026): grande = preço de venda, riscado = "de" do cadastro.
+// Página de brinquedo (27/11/2026): lá o preço grande é o sem cupom ("de 239,00 por 97,99") e o
+// cupom vem depois; o card segue a página para o cliente não ver um preço no card e outro ao abrir.
+const comoPaginaBrinquedo = computed(() => !props.escolher && props.product.layout_card === 'brinquedo');
+const cupomSecundario = computed(() => cupomBf.value?.principal === 'venda' || (!!cupomBf.value && comoPaginaBrinquedo.value));
+const precoVenda = computed(() => Number(cupomBf.value && !cupomSecundario.value ? cupomBf.value.por : preco.value.final_price));
 const precoAntes = computed(() => {
+    if (cupomSecundario.value) {
+        if (cupomBf.value.antes) return Number(cupomBf.value.antes);
+        return comoPaginaBrinquedo.value && preco.value.has_discount ? Number(preco.value.preco_de ?? preco.value.price) : null;
+    }
+    if (cupomBf.value) return Number(cupomBf.value.de);
     // Oferta Relâmpago (2026-10-14) risca o preço sem ela, como a Oferta do Dia.
     if ((preco.value.oferta_do_dia || preco.value.oferta_relampago) && preco.value.preco_sem_oferta) return Number(preco.value.preco_sem_oferta);
     return preco.value.has_discount ? Number(preco.value.preco_de ?? preco.value.price) : null;
 });
 const descontoPct = computed(() => (precoAntes.value
-    ? Math.max(1, Math.round((1 - Number(preco.value.final_price) / precoAntes.value) * 100))
+    ? Math.max(1, Math.round((1 - precoVenda.value / precoAntes.value) * 100))
     : 0));
 const precoPartes = computed(() => {
-    const [inteiro, centavos] = Number(preco.value.final_price).toFixed(2).split('.');
+    const [inteiro, centavos] = precoVenda.value.toFixed(2).split('.');
     return { inteiro: Number(inteiro).toLocaleString('pt-BR'), centavos };
 });
-// Mesma parcela real da página do produto, com os juros do Mercado Pago (Botrel, 2026-11-02).
-const parcela = computed(() => parcelaMaxima(preco.value.final_price, page.props.parcelamento));
+// Parcela real, com os juros do Mercado Pago (pedido do Lira 2026-11-02).
+const inertia = usePage();
+const tabelaParcelas = computed(() => inertia.props.parcelamento);
+const parcela = computed(() => parcelaMaxima(cupomBf.value ? Number(cupomBf.value.por) : precoVenda.value, tabelaParcelas.value));
 </script>
 
 <template>
@@ -360,13 +384,15 @@ const parcela = computed(() => parcelaMaxima(preco.value.final_price, page.props
                 <div ref="medidorEl" class="titulo-card pointer-events-none invisible absolute left-0 top-0 font-semibold" aria-hidden="true" style="height: auto"></div>
             </div>
             <!-- Estrelas da média, a nota em negrito e a quantidade de avaliações, em
-                 todo card (pedidos 2026-10-20 e 2026-10-22). Sem avaliação: estrelas
-                 vazias e "(0)", na mesma altura. -->
+                 todo card (pedidos 2026-10-20 e 2026-10-22). Sem avaliação real (pedido do
+                 Lira 26/11/2026): nada de estrelas vazias nem "(0)"; a linha fica vazia na
+                 mesma altura, para os cards continuarem alinhados. -->
             <!-- No celular, fonte um ponto menor: no card de 149 px, "★★★★★ 4,8 (735)" cabe certo.
                  Card mais estreito (tela de 320 px): a nota sai e ficam estrelas e quantidade. -->
             <div class="@container">
-                <div class="flex h-4 items-center gap-px whitespace-nowrap text-[10px] text-amber-400 md:text-[11px]" role="img"
-                    :aria-label="totalAvaliacoes ? `Nota ${notaTexto} de 5, ${totalAvaliacoes} ${totalAvaliacoes === 1 ? 'avaliação' : 'avaliações'}` : 'Sem avaliações'">
+                <div v-if="totalAvaliacoes === 0" class="h-4" aria-hidden="true"></div>
+                <div v-else class="flex h-4 items-center gap-px whitespace-nowrap text-[10px] text-amber-400 md:text-[11px]" role="img"
+                    :aria-label="`Nota ${notaTexto} de 5, ${totalAvaliacoes} ${totalAvaliacoes === 1 ? 'avaliação' : 'avaliações'}`">
                     <i v-for="n in 5" :key="n" :class="estrelaClasse(n)" aria-hidden="true"></i>
                     <span v-if="nota > 0" class="ml-1 hidden text-[11px] font-bold text-store-fg @[7rem]:inline md:text-xs" aria-hidden="true">{{ notaTexto }}</span>
                     <span class="ml-0.5 text-[11px] text-store-fg-muted md:ml-1 md:text-xs" aria-hidden="true">({{ totalAvaliacoes.toLocaleString('pt-BR') }})</span>
@@ -383,15 +409,18 @@ const parcela = computed(() => parcelaMaxima(preco.value.final_price, page.props
                     </div>
                     <s v-if="precoAntes" class="min-w-0 truncate whitespace-nowrap pb-px text-[11px] text-store-fg-faint">{{ formatPrice(precoAntes) }}</s>
                 </div>
-                <p class="mt-1 flex items-center gap-1 whitespace-nowrap text-[11px] text-store-fg-muted">
+                <p v-if="cupomBf" class="mt-0.5 truncate whitespace-nowrap text-[11px] text-store-fg-muted" data-card-cupom>
+                    com cupom <b>{{ cupomBf.code }}</b><template v-if="cupomSecundario">: <b>{{ formatPrice(cupomBf.por) }}</b></template><template v-if="cupomBf.pix !== null"> · <span class="font-semibold text-store-verde-texto">No Pix: {{ formatPrice(cupomBf.pix) }}</span></template>
+                </p>
+                <p v-if="parcela || !tabelaParcelas?.length" class="mt-1 flex items-center gap-1 whitespace-nowrap text-[11px] text-store-fg-muted">
                     <i class="far fa-credit-card" aria-hidden="true"></i>
-                    <template v-if="parcela">ou até {{ parcela.parcelas }}x de <span class="font-semibold text-store-verde-texto">{{ formatPrice(parcela.valor) }}</span></template>
-                    <template v-else>ou em até 12x no cartão</template>
+                    <template v-if="parcela">ou {{ parcela.parcelas }}x de <span class="font-semibold text-store-verde-texto">{{ formatPrice(parcela.valor) }}</span></template>
+                    <template v-else>ou em até {{ PARCELAS }}x</template>
                 </p>
                 <p v-if="product.stock <= 0" class="mt-1 text-[11px] font-semibold text-red-600">Esgotado</p>
                 <p v-else class="mt-1 flex items-center gap-1 whitespace-nowrap text-[11px] font-semibold text-store-verde-texto">
                     Frete grátis
-                    <span class="font-extrabold italic"><i class="fa-solid fa-bolt"></i>FULL</span>
+                    <i class="fa-solid fa-bolt" aria-hidden="true"></i>
                 </p>
             </div>
             <div v-else class="mt-auto pt-1">
@@ -420,6 +449,16 @@ const parcela = computed(() => parcelaMaxima(preco.value.final_price, page.props
                         <span class="ml-px mt-[3px] text-[11px] font-semibold md:text-xs">{{ precoPartes.centavos }}</span>
                     </div>
                 </div>
+                <!-- Black Friday: duas linhas de altura fixa em todo card enquanto a BF está no ar
+                     (produto sem cupom, como Oferta do Dia, fica com elas vazias: cards do mesmo tamanho). -->
+                <template v-if="bfNoAr">
+                    <p class="flex h-4 items-center truncate whitespace-nowrap text-[11px] text-store-fg-muted md:text-xs" data-card-cupom>
+                        <template v-if="cupomBf">com cupom <b class="ml-1">{{ cupomBf.code }}</b><template v-if="cupomSecundario">:<b class="ml-1">{{ formatPrice(cupomBf.por) }}</b></template></template>
+                    </p>
+                    <p class="flex h-4 items-center truncate whitespace-nowrap text-[11px] font-semibold text-store-verde-texto md:text-xs" data-card-pix>
+                        <template v-if="cupomBf && cupomBf.pix !== null">No Pix: {{ formatPrice(cupomBf.pix) }}</template>
+                    </p>
+                </template>
                 <!-- Extra do card de kit (preço por brinquedo e economia); vazio nas vitrines. -->
                 <slot />
                 <div class="mt-1.5 flex h-5 items-center gap-2">
@@ -429,7 +468,7 @@ const parcela = computed(() => parcelaMaxima(preco.value.final_price, page.props
                          Menor (pedido 2026-10-22): no card estreito o FULL ficava embaixo do "Detalhes". -->
                     <p v-else class="flex h-5 min-w-0 flex-1 items-center gap-1 whitespace-nowrap text-[11px] font-semibold text-store-verde-texto md:text-xs">
                         Frete grátis
-                        <span class="font-extrabold italic"><i class="fa-solid fa-bolt"></i>FULL</span>
+                        <i class="fa-solid fa-bolt" aria-hidden="true"></i>
                     </p>
                     <!-- Detalhes (pedido 2026-10-15, mesmo comportamento do FerraKora): no
                          computador fica na linha do "Frete grátis ⚡FULL", alinhado com o FULL
@@ -443,7 +482,7 @@ const parcela = computed(() => parcelaMaxima(preco.value.final_price, page.props
                         @click.stop="emit('escolher')">
                         {{ selecionado ? 'Escolhido' : 'Escolher' }}
                     </button>
-                    <Link v-else :href="`/produtos/${product.slug}`"
+                    <Link v-else :href="urlProduto"
                         class="-my-[2px] hidden h-6 shrink-0 items-center botao-detalhes rounded-md bg-[#ff9500] px-2.5 text-[11px] font-semibold text-white shadow-sm transition-colors hover:bg-[#ffa726] md:inline-flex">
                         Detalhes
                     </Link>

@@ -6,6 +6,7 @@ use App\Models\User;
 use App\Modules\FerraKora\Models\FerraKoraCliente;
 use App\Modules\Fiscal\Models\Invoice;
 use App\Modules\Fiscal\Models\InvoiceGenerationLog;
+use App\Modules\Marketplace\Jobs\CancelarEtiquetaMelhorEnvioJob;
 use App\Modules\Marketplace\Models\ChannelShipment;
 use App\Modules\Marketplace\Models\CorreiosPrePostagem;
 use App\Modules\Marketplace\Models\MarketplaceAccount;
@@ -62,6 +63,21 @@ class Order extends Model
     {
         static::saving(function (Order $order) {
             $order->projeto_origem = self::projetoDoSite($order->site_origem);
+
+            // Data da entrega (2026-11-23): base do pedido de avaliação, 5 dias depois (loja:pedir-avaliacao).
+            if ($order->status === self::STATUS_COMPLETED && $order->entregue_em === null && $order->isDirty('status')) {
+                $order->entregue_em = now();
+            }
+        });
+
+        // Pedido cancelado (admin, cliente, estorno, canal): etiqueta paga no
+        // Melhor Envio e ainda não postada é cancelada lá (29/11, #4466: a
+        // Jadlog ficou paga depois do cancelamento). Em fila e depois do
+        // commit; nunca derruba o cancelamento.
+        static::updated(function (Order $order) {
+            if ($order->status === self::STATUS_CANCELLED && $order->wasChanged('status')) {
+                rescue(fn () => CancelarEtiquetaMelhorEnvioJob::paraOPedido($order), report: true);
+            }
         });
     }
 
@@ -93,9 +109,25 @@ class Order extends Model
      * Filtra uma query (Eloquent ou Query Builder) pelo canal de métrica:
      * 'loja' = site kazakora.com (site_origem nulo); 'ferrakora'/'beautykora'
      * = loja com aquele site_origem; demais = origin.
+     *
+     * Lista de canais (um grupo: Marketplaces ou E-commerces, ver
+     * GruposDeCanais) = pedido de QUALQUER um deles.
      */
-    public static function filtrarCanal($query, string $canal, string $orders = 'orders')
+    public static function filtrarCanal($query, string|array $canal, string $orders = 'orders')
     {
+        if (is_array($canal)) {
+            $canais = array_values(array_unique($canal));
+            if ($canais === []) {
+                return $query->whereRaw('1 = 0');
+            }
+
+            return $query->where(function ($q) use ($canais, $orders) {
+                foreach ($canais as $um) {
+                    $q->orWhere(fn ($sub) => self::filtrarCanal($sub, (string) $um, $orders));
+                }
+            });
+        }
+
         if ($canal === self::ORIGIN_STORE) {
             return $query->where("{$orders}.origin", self::ORIGIN_STORE)->whereNull("{$orders}.site_origem");
         }
@@ -177,6 +209,16 @@ class Order extends Model
     // separado de venda operacional, expedição, marketplace e métricas.
     public const ORIGIN_SALES_RETURN_INVOICE = 'nota_devolucao_venda';
 
+    // Nota de bonificação do brinde físico da oferta (2026-11-21, pedido do
+    // Lira): pedido fiscal técnico, filho de uma venda do site, só com o
+    // brinde a R$ 0,00 (CFOP 5910/6910). Fica fora de venda, expedição e
+    // métricas, como as devoluções. fiscal_referenced_nfe_key = chave da
+    // nota de venda (liga as duas; o XML não referencia, finalidade normal).
+    public const ORIGIN_BONUS_INVOICE = 'nota_bonificacao';
+
+    /** Pedidos fiscais técnicos: não são venda, não contam em métrica nem expedição. */
+    public const ORIGENS_FISCAIS_TECNICAS = [self::ORIGIN_PURCHASE_RETURN_INVOICE, self::ORIGIN_SALES_RETURN_INVOICE, self::ORIGIN_BONUS_INVOICE];
+
     /**
      * Número de endereço sem nenhum dígito ("", "S/N", "Lopes") — achado
      * real 2026-10-08: pedidos Amazon saíram com nota e etiqueta "S/N" e
@@ -214,35 +256,6 @@ class Order extends Model
         }
 
         return false;
-    }
-
-    /**
-     * Endereço que não serve para a NF-e: escondido ("XXXXXXX"), CEP que
-     * não tem 8 dígitos ou é "00000000", ou rua vazia/"Não informado" (o
-     * que o MercadoLivreDriver grava quando o /shipments não responde).
-     * O ML recusa a nota se o CEP não for o da venda (pedidos #3838 e
-     * #3860, 05/11/2026).
-     */
-    public static function enderecoInvalidoParaNota(array $endereco): bool
-    {
-        foreach (['shipping_zip', 'shipping_street', 'shipping_number', 'shipping_complement'] as $campo) {
-            if (self::textoMascarado($endereco[$campo] ?? null)) {
-                return true;
-            }
-        }
-
-        $cep = preg_replace('/\D/', '', (string) ($endereco['shipping_zip'] ?? ''));
-        $rua = trim((string) ($endereco['shipping_street'] ?? ''));
-
-        return strlen($cep) !== 8
-            || $cep === '00000000'
-            || $rua === ''
-            || $rua === 'Não informado';
-    }
-
-    public function enderecoIncompletoParaNota(): bool
-    {
-        return self::enderecoInvalidoParaNota($this->only(['shipping_zip', 'shipping_street', 'shipping_number', 'shipping_complement']));
     }
 
     /**
@@ -358,6 +371,7 @@ class Order extends Model
         'subtotal',
         'shipping_cost',
         'coupon_code',
+        'entrega_em_maos',
         'discount_amount',
         'pix_discount_amount',
         'desconto_plataforma_amount',
@@ -373,9 +387,14 @@ class Order extends Model
     // (a confirmação e "Minhas Compras" mandam o pedido inteiro ao navegador).
     protected $hidden = ['meta_rastreio'];
 
+    /** Transportadora gravada no pedido do cupom de entrega em mãos. */
+    public const ENTREGA_EM_MAOS = 'Entrega em mãos';
+
     protected function casts(): array
     {
         return [
+            // Venda entregue pelo Lira em mãos (cupom de entrega em mãos, 27/11/2026): sem frete e sem etiqueta.
+            'entrega_em_maos' => 'boolean',
             'amostra_em' => 'datetime',
             // Endereço original da compra, gravado na 1ª alteração (EnderecoDoPedido).
             'endereco_digitado' => 'array',
@@ -396,6 +415,8 @@ class Order extends Model
             'whatsapp_entregue_em' => 'datetime',
             'whatsapp_retirada_em' => 'datetime',
             'whatsapp_nao_recebi_em' => 'datetime',
+            'entregue_em' => 'datetime',
+            'pedido_avaliacao_enviado_em' => 'datetime',
             'projeto_origem' => 'integer',
             'disputed_at' => 'datetime',
             'stock_restored_at' => 'datetime',
@@ -487,6 +508,49 @@ class Order extends Model
         return $this->hasOne(ChannelShipment::class);
     }
 
+    /** Etiqueta do Melhor Envio mais recente (pedido do site). */
+    public function melhorEnvioEnvio(): HasOne
+    {
+        return $this->hasOne(\App\Modules\Marketplace\Models\MelhorEnvioEnvio::class)->latestOfMany();
+    }
+
+    /** Código do fornecedor estrangeiro (dropshipping) e os eventos do provedor (28/11/2026). */
+    public function rastreioInternacional(): HasOne
+    {
+        return $this->hasOne(RastreioInternacional::class)->latestOfMany();
+    }
+
+    /** Transportadora que leva o pacote: a do Melhor Envio quando houver, senão a do checkout. */
+    public function transportadoraDoEnvio(): ?string
+    {
+        return $this->melhorEnvioEnvio?->servico ?: $this->shipping_carrier_name;
+    }
+
+    /**
+     * Transportadora com o nome que o cliente vê (pedido do Lira 2026-11-24):
+     * sem os termos internos de logística. "SEDEX (TURBO)" e o motoboy viram
+     * "Entrega Expressa"; Full e Flex, "Entrega Rápida". O admin continua com
+     * transportadoraDoEnvio(), que traz o nome técnico.
+     */
+    public function transportadoraParaCliente(): ?string
+    {
+        return self::nomeDaEntregaParaCliente($this->transportadoraDoEnvio());
+    }
+
+    public static function nomeDaEntregaParaCliente(?string $nome): ?string
+    {
+        if ($nome === null || trim($nome) === '') {
+            return $nome;
+        }
+
+        return match (true) {
+            $nome === \App\Modules\Checkout\Support\FreteEmbutido::TURBO => 'Entrega Expressa (SEDEX)',
+            (bool) preg_match('/turbo|motoboy/i', $nome) => 'Entrega Expressa',
+            (bool) preg_match('/\b(full|flex)\b/i', $nome) => 'Entrega Rápida',
+            default => $nome,
+        };
+    }
+
     /** Comprovante da entrega ao entregador do Flex (KoraFlex), quando houve. */
     public function pickupReceipt(): BelongsTo
     {
@@ -496,12 +560,6 @@ class Order extends Model
     public function correiosPrePostagens(): HasMany
     {
         return $this->hasMany(CorreiosPrePostagem::class)->orderByDesc('created_at')->orderByDesc('id');
-    }
-
-    /** Etiqueta do Melhor Envio do pedido do site (transportadora escolhida e custo do frete). */
-    public function melhorEnvioEnvio(): HasOne
-    {
-        return $this->hasOne(\App\Modules\Marketplace\Models\MelhorEnvioEnvio::class)->latestOfMany();
     }
 
     public function latestCorreiosPrePostagem(): HasOne
@@ -546,6 +604,9 @@ class Order extends Model
         return $query->nonPurchaseReturn()
             ->where(fn ($q) => $q->where($this->qualifyColumn('origin'), '!=', self::ORIGIN_MANUAL_INVOICE)->orWhereNull($this->qualifyColumn('origin')))
             ->whereNull($this->qualifyColumn('estornado_em'))
+            // Devolução concluída não é venda (pedido do Lira em 12/11/2026),
+            // o mesmo filtro de ContributionMargin::semDevolucao().
+            ->tap(fn ($q) => \App\Modules\Marketplace\Support\ContributionMargin::semDevolucaoConcluida($q, $this->getTable()))
             ->semAmostra();
     }
 
@@ -585,7 +646,7 @@ class Order extends Model
     }
 
     /** Canal de métrica (ver canalSql/filtrarCanal). */
-    public function scopeDoCanal($query, string $canal)
+    public function scopeDoCanal($query, string|array $canal)
     {
         return self::filtrarCanal($query, $canal, $this->getTable());
     }
@@ -594,7 +655,7 @@ class Order extends Model
     {
         return $query
             ->where(function ($query) {
-                $query->whereNotIn($this->qualifyColumn('origin'), [self::ORIGIN_PURCHASE_RETURN_INVOICE, self::ORIGIN_SALES_RETURN_INVOICE])
+                $query->whereNotIn($this->qualifyColumn('origin'), self::ORIGENS_FISCAIS_TECNICAS)
                     ->orWhereNull($this->qualifyColumn('origin'));
             })
             ->where(function ($query) {

@@ -9,11 +9,40 @@ use Illuminate\Support\Facades\Cache;
 /**
  * Prazo pelo CEP de um produto: Full (entrega expressa na área da Grande SP)
  * ou Flex (Correios entregam em até 3 dias úteis). Usado pela página do
- * produto do KazaKora e pelo site FerraKora, com a mesma regra.
+ * produto do KazaKora e pelo site FerraKora, com a mesma regra. Produto com
+ * prazo do fornecedor (PrazoDoFornecedor) usa só esse prazo.
  */
 class PrazoPorCep
 {
     public const DIAS_FLEX = 3;
+
+    /** Menor "de" da faixa de entrega (pedido do Lira 30/11/2026). */
+    public const FAIXA_MINIMO = 3;
+
+    /**
+     * Faixa da entrega grátis (pedido do Lira 30/11/2026, opção 1): "de Y a Y+folga
+     * dias úteis", Y = prazo que a transportadora devolve na cotação, com mínimo de
+     * 3. Sem prazo: de 3 ao prazo padrão (7).
+     *
+     * @return array{de: int, ate: int}
+     */
+    public static function faixa(?int $prazoTransportadora): array
+    {
+        $ate = $prazoTransportadora
+            ? $prazoTransportadora + (int) config('frete_embutido.folga_dias', 2)
+            : (int) config('frete_embutido.prazo_padrao_dias', 7);
+        $de = max(self::FAIXA_MINIMO, (int) ($prazoTransportadora ?: self::FAIXA_MINIMO));
+
+        return ['de' => min($de, $ate), 'ate' => max($ate, $de)];
+    }
+
+    /** "de 6 a 8 dias úteis" (de = até: "em até 3 dias úteis"). */
+    public static function textoFaixa(array $faixa): string
+    {
+        return $faixa['de'] === $faixa['ate']
+            ? "em até {$faixa['ate']} dias úteis"
+            : "de {$faixa['de']} a {$faixa['ate']} dias úteis";
+    }
 
     public function __construct(
         private readonly EntregaExpressa $entregaExpressa,
@@ -21,10 +50,21 @@ class PrazoPorCep
     ) {}
 
     /**
-     * @return array{entrega_expressa: array<string, mixed>|null, prazo_dias: int|null, modalidade: string|null}
+     * @return array{entrega_expressa: array<string, mixed>|null, prazo_dias: int|null, modalidade: string|null, fornecedor?: array{min: int, max: int}}
      */
     public function consultar(string $cep, ?Product $product): array
     {
+        // Prazo do fornecedor (28/11/2026): sem entrega expressa nem Correios,
+        // o prazo é o do fornecedor em dias úteis.
+        if ($fornecedor = PrazoDoFornecedor::doProduto($product)) {
+            return [
+                'entrega_expressa' => null,
+                'prazo_dias' => $fornecedor['max'],
+                'modalidade' => null,
+                'fornecedor' => $fornecedor,
+            ];
+        }
+
         $expressa = $this->entregaExpressa->consultar($cep);
 
         // Fora da entrega expressa: prazo mais rápido dos Correios para esse CEP
@@ -67,6 +107,19 @@ class PrazoPorCep
      */
     public static function opcoes(array $prazo, ?array $entrega): array
     {
+        // Prazo do fornecedor: uma linha só, grátis, com as datas; sem Turbo.
+        if (! empty($prazo['fornecedor'])) {
+            return [[
+                'tipo' => 'padrao',
+                'de' => $prazo['fornecedor']['min'],
+                'ate' => $prazo['fornecedor']['max'],
+                'geralmente' => null,
+                'fornecedor' => true,
+                'mensagem' => app(PrazoDoFornecedor::class)->chega($prazo['fornecedor']),
+                'preco' => 0.0,
+            ]];
+        }
+
         $turbo = $entrega['turbo'] ?? null;
 
         if ($prazo['entrega_expressa']) {
@@ -93,6 +146,8 @@ class PrazoPorCep
                 ? $geralmente + (int) config('frete_embutido.folga_dias', 2)
                 : (int) config('frete_embutido.prazo_padrao_dias', 7),
             'geralmente' => $geralmente,
+            // Faixa "de Y a Y+2 dias úteis" (30/11/2026).
+            'de' => self::faixa($geralmente)['de'],
             'preco' => 0.0,
         ];
         $opcoes = $gratis['tipo'] === 'flex' ? [$gratis] : [];

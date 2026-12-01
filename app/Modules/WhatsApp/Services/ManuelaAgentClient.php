@@ -4,7 +4,6 @@ namespace App\Modules\WhatsApp\Services;
 
 use App\Modules\WhatsApp\Models\WhatsAppConversation;
 use App\Modules\WhatsApp\Models\WhatsAppMessage;
-use App\Modules\WhatsApp\Support\ManuelaCancelamento;
 use App\Modules\WhatsApp\Support\WhatsAppNumeros;
 use App\Modules\WhatsApp\Support\ManuelaSemPreco;
 use Illuminate\Support\Facades\Http;
@@ -50,7 +49,8 @@ class ManuelaAgentClient
     /** Produto que a Manuela abriu com o cliente: fica na conversa pras próximas dúvidas. */
     public const PRODUCT_CONTEXT_KEY = 'manuela_produto';
 
-    private const HISTORY_LIMIT = 20;
+    /** Conversa longa com o time (30/11/2026): 20 cortava o que o José tinha combinado. */
+    private const HISTORY_LIMIT = 40;
 
     /** Voltas de ferramenta por resposta (buscar, abrir): evita laço infinito. */
     private const MAX_TOOL_ROUNDS = 4;
@@ -74,9 +74,7 @@ class ManuelaAgentClient
 
     /**
      * @param  (callable(string): void)|null  $sendNow  manda uma mensagem pro cliente na hora (o "só um minutinho")
-     * `ficha`: anotações para o atendente (cancelamento, ManuelaCancelamento); nunca vai ao cliente.
-     *
-     * @return array{reply: string, needs_human: bool, provider: string, alerta_atendimento: bool, rascunho: string, ficha: string, gerencia?: bool}
+     * @return array{reply: string, needs_human: bool, provider: string, alerta_atendimento: bool, rascunho: string, gerencia?: bool}
      */
     public function reply(WhatsAppConversation $conversation, string $systemPrompt, ?callable $sendNow = null): array
     {
@@ -86,30 +84,26 @@ class ManuelaAgentClient
             ? $this->replyFromHermes($conversation, $systemPrompt)
             : $this->replyFromGemini($conversation, $systemPrompt, $sendNow);
 
-        // A ficha do atendente sai do texto antes de qualquer outra regra: o cliente nunca a vê.
-        [$text, $ficha] = ManuelaCancelamento::separar($text);
-        $ficha = trim(str_replace([self::HANDOFF_TAG, self::ALERT_TAG, self::GERENCIA_TAG], '', $ficha));
-
         $alerta = Str::contains($text, self::ALERT_TAG);
-        $needsHuman = Str::contains($text, self::HANDOFF_TAG) || $ficha !== '';
+        $needsHuman = Str::contains($text, self::HANDOFF_TAG);
         $gerencia = Str::contains($text, self::GERENCIA_TAG);
-        $text = trim(str_replace([self::HANDOFF_TAG, self::ALERT_TAG, self::GERENCIA_TAG], '', $text));
+        $text = self::semRotulo(trim(str_replace([self::HANDOFF_TAG, self::ALERT_TAG, self::GERENCIA_TAG], '', self::semRotulo($text))));
 
         if ($gerencia || ManuelaSemPreco::temPreco($text)) {
-            return ['reply' => ManuelaSemPreco::RESPOSTA, 'needs_human' => true, 'provider' => $provider, 'alerta_atendimento' => false, 'rascunho' => $text, 'ficha' => $ficha, 'gerencia' => true];
+            return ['reply' => ManuelaSemPreco::RESPOSTA, 'needs_human' => true, 'provider' => $provider, 'alerta_atendimento' => false, 'rascunho' => $text, 'gerencia' => true];
         }
 
         $alerta = $alerta || self::respostaNegativa($text);
 
         if ($alerta) {
-            return ['reply' => '', 'needs_human' => true, 'provider' => $provider, 'alerta_atendimento' => true, 'rascunho' => $text, 'ficha' => $ficha];
+            return ['reply' => '', 'needs_human' => true, 'provider' => $provider, 'alerta_atendimento' => true, 'rascunho' => $text];
         }
 
         if ($text === '') {
             throw new RuntimeException("Manuela ({$provider}) devolveu só a marcação, sem texto pro cliente.");
         }
 
-        return ['reply' => $text, 'needs_human' => $needsHuman, 'provider' => $provider, 'alerta_atendimento' => false, 'rascunho' => '', 'ficha' => $ficha];
+        return ['reply' => $text, 'needs_human' => $needsHuman, 'provider' => $provider, 'alerta_atendimento' => false, 'rascunho' => ''];
     }
 
     public static function respostaNegativa(string $text): bool
@@ -315,10 +309,34 @@ class ManuelaAgentClient
             ->reverse()
             ->map(fn (WhatsAppMessage $message) => [
                 'role' => $message->direction === 'inbound' ? 'user' : 'assistant',
-                'content' => $this->content($message),
+                'content' => self::rotulo($message).$this->content($message),
             ])
             ->values()
             ->all();
+    }
+
+    /**
+     * Data/hora e quem escreveu (30/11/2026: a Manuela se reapresentava no
+     * dia seguinte e não sabia o que o José tinha combinado com a cliente,
+     * porque tudo que a loja mandou chegava como se fosse fala dela).
+     */
+    public static function rotulo(WhatsAppMessage $message): string
+    {
+        $quando = $message->created_at?->copy()->setTimezone('America/Sao_Paulo')->format('d/m H:i') ?? '';
+        $quem = match (true) {
+            $message->direction === 'inbound' => 'cliente',
+            in_array($message->sent_by, [null, '', 'manuela'], true) => 'você (Manuela)',
+            in_array(Str::lower((string) $message->sent_by), ['system', 'sistema', 'claude'], true) => 'mensagem automática da loja',
+            default => $message->sent_by.', pessoa do time da loja',
+        };
+
+        return "[{$quando} · {$quem}] ";
+    }
+
+    /** Tira o rótulo "[30/11 09:05 · ...]" se a IA copiar no começo da resposta. */
+    public static function semRotulo(string $texto): string
+    {
+        return trim((string) preg_replace('/^(\s*\[\d{2}\/\d{2} \d{2}:\d{2}[^\]]*\]\s*)+/u', '', $texto));
     }
 
     /** Mídia vira descrição entre colchetes; áudio transcrito vai como texto. */

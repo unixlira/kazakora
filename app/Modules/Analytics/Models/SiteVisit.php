@@ -33,6 +33,7 @@ class SiteVisit extends Model
         'site',
         'visitor_id',
         'user_id',
+        'ferrakora_cliente_id',
         'path',
         'preco_visto',
         'frete_visto',
@@ -52,9 +53,6 @@ class SiteVisit extends Model
         'dispositivo',
         'consentiu',
         'cookies',
-        'cliques_selo_google',
-        'cliques_selo_reclame_aqui',
-        'cliques_selo_norton',
         'ignorada',
     ];
 

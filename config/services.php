@@ -77,6 +77,19 @@ return [
         'auth_url' => env('MERCADOPAGO_AUTH_URL', 'https://auth.mercadopago.com.br/authorization'),
     ],
 
+    /**
+     * 17TRACK (28/11/2026): rastreio dos pacotes de fornecedor estrangeiro
+     * (dropshipping, AliExpress/Cainiao). Sem chave fica desligado e a tela de
+     * rastreio continua como antes. O plano grátis tem cerca de 100 registros
+     * por mês: cota_mes trava os registros novos ao chegar no limite.
+     */
+    'seventeen_track' => [
+        'key' => env('SEVENTEEN_TRACK_KEY'),
+        'url' => env('SEVENTEEN_TRACK_URL', 'https://api.17track.net/track/v2.2'),
+        'timeout' => (int) env('SEVENTEEN_TRACK_TIMEOUT', 10),
+        'cota_mes' => (int) env('SEVENTEEN_TRACK_COTA_MES', 100),
+    ],
+
     'melhorenvio' => [
         'client_id' => env('MELHORENVIO_CLIENT_ID'),
         'client_secret' => env('MELHORENVIO_CLIENT_SECRET'),
@@ -149,6 +162,25 @@ return [
      */
     'alerts' => [
         'email' => env('ALERT_EMAIL'),
+    ],
+
+    /*
+     * Vigia das coletas (loja:vigiar-coletas, 24/11/2026): e-mail quando uma
+     * fonte para de chegar e outro quando volta. Ligado só na produção (a
+     * homologação tem dados velhos e mandaria alarme falso).
+     *
+     * Limites em horas. Pedidos: as maiores lacunas normais em 30 dias foram
+     * 17 h (TikTok), 19 h (Shopee) e 22 h (Mercado Livre), madrugada; com
+     * 12 h o e-mail chegaria toda noite.
+     */
+    'alerta_coleta_email' => [
+        'ativo' => (bool) env('ALERTA_COLETA_EMAIL_ATIVO', parse_url((string) env('APP_URL'), PHP_URL_HOST) === 'kazakora.com'),
+        'para' => env('ALERTA_COLETA_EMAIL', 'korashopecom@gmail.com'),
+        'horas' => [
+            'tiktok_demonstrativo' => (int) env('ALERTA_COLETA_HORAS_TIKTOK_DEMONSTRATIVO', 6),
+            'pedidos' => (int) env('ALERTA_COLETA_HORAS_PEDIDOS', 24),
+            'amazon_taxas' => (int) env('ALERTA_COLETA_HORAS_AMAZON_TAXAS', 4),
+        ],
     ],
 
     'print_agent' => [
@@ -456,8 +488,13 @@ return [
                     // Carrinho abandonado (2026-11-21), ver o bloco da KazaKora abaixo.
                     'carrinho_lembrete' => env('WHATSAPP_FERRAKORA_TEMPLATE_CARRINHO_LEMBRETE'),
                     'carrinho_lembrete_idioma' => env('WHATSAPP_FERRAKORA_TEMPLATE_CARRINHO_LEMBRETE_IDIOMA', 'pt_BR'),
+                    'carrinho_lembrete_imagem' => env('WHATSAPP_FERRAKORA_TEMPLATE_CARRINHO_LEMBRETE_IMAGEM'),
+                    'carrinho_lembrete_imagem_idioma' => env('WHATSAPP_FERRAKORA_TEMPLATE_CARRINHO_LEMBRETE_IMAGEM_IDIOMA', 'pt_BR'),
                     'carrinho_novidade' => env('WHATSAPP_FERRAKORA_TEMPLATE_CARRINHO_NOVIDADE'),
                     'carrinho_novidade_idioma' => env('WHATSAPP_FERRAKORA_TEMPLATE_CARRINHO_NOVIDADE_IDIOMA', 'pt_BR'),
+                    // Pedido de avaliação pós-entrega (2026-11-23), ver o bloco da KazaKora abaixo.
+                    'pedido_avaliacao' => env('WHATSAPP_FERRAKORA_TEMPLATE_PEDIDO_AVALIACAO'),
+                    'pedido_avaliacao_idioma' => env('WHATSAPP_FERRAKORA_TEMPLATE_PEDIDO_AVALIACAO_IDIOMA', 'pt_BR'),
                 ],
             ],
         ],
@@ -471,6 +508,19 @@ return [
         // Com o template preenchido, a NF-e do pedido do site espera o "Tudo
         // Certo" ou 30 min sem resposta (FaturarPedidoSemResposta). O template
         // confirmacao_pedido_kazakora_v3 traz a frase dos 30 minutos.
+        // Falha na coleta financeira da Amazon/TikTok: a Manuela avisa o Lira
+        // (2026-10-16, ver AlertaColetaFinanceira). Ligado só no kazakora.com:
+        // o homolog também roda com APP_ENV=production e o mesmo WhatsApp, e
+        // não pode mandar aviso repetido. Template opcional para
+        // fora da janela de 24 h: corpo {{1}} = canal, {{2}} = motivo.
+        'alerta_coleta' => [
+            'ativo' => (bool) env('ALERTA_COLETA_WHATSAPP', parse_url((string) env('APP_URL'), PHP_URL_HOST) === 'kazakora.com'),
+            'para' => env('ALERTA_COLETA_WHATSAPP_PARA', '5511990253050'),
+            'template' => env('ALERTA_COLETA_WHATSAPP_TEMPLATE'),
+            'template_idioma' => env('ALERTA_COLETA_WHATSAPP_TEMPLATE_IDIOMA', 'pt_BR'),
+            'intervalo_minutos' => (int) env('ALERTA_COLETA_WHATSAPP_INTERVALO', 60),
+        ],
+
         'templates' => [
             'pedido_aprovado' => env('WHATSAPP_TEMPLATE_PEDIDO_APROVADO'),
             'pedido_aprovado_idioma' => env('WHATSAPP_TEMPLATE_PEDIDO_APROVADO_IDIOMA', 'pt_BR'),
@@ -493,10 +543,32 @@ return [
             // {{2}} produto, botão URL dinâmico (sufixo). Novidade (2º ao 6º):
             // cabeçalho imagem do produto, corpo {{1}} nome, {{2}} produto,
             // {{3}} texto da notícia, botão URL dinâmico.
+            // Botão "Sair" (28/11/2026): os modelos *_v2 têm a resposta rápida
+            // "Sair" depois do botão URL (o URL continua no índice 0). Trocar no
+            // .env quando a Meta aprovar: carrinho_lembrete_kazakora_v2,
+            // carrinho_novidade_kazakora_v2, recuperacao_carrinho_kazakora_v2
+            // (e os _ferrakora_v2 no bloco da FerraKora). Ver ForaDoMarketing.
             'carrinho_lembrete' => env('WHATSAPP_TEMPLATE_CARRINHO_LEMBRETE'),
             'carrinho_lembrete_idioma' => env('WHATSAPP_TEMPLATE_CARRINHO_LEMBRETE_IDIOMA', 'pt_BR'),
+            // D+1 com a foto do produto (27/11/2026, Lira: "tá chegando só texto"): modelo
+            // aprovado com imagem no topo e botão https://kazakora.com/produtos/{{1}}.
+            'carrinho_lembrete_imagem' => env('WHATSAPP_TEMPLATE_CARRINHO_LEMBRETE_IMAGEM', 'recuperacao_carrinho_kazakora'),
+            'carrinho_lembrete_imagem_idioma' => env('WHATSAPP_TEMPLATE_CARRINHO_LEMBRETE_IMAGEM_IDIOMA', 'pt_BR'),
             'carrinho_novidade' => env('WHATSAPP_TEMPLATE_CARRINHO_NOVIDADE'),
             'carrinho_novidade_idioma' => env('WHATSAPP_TEMPLATE_CARRINHO_NOVIDADE_IDIOMA', 'pt_BR'),
+            // Pedido de avaliação 5 dias depois da entrega (loja:pedir-avaliacao,
+            // 2026-11-23). Vazio = só o e-mail. Corpo {{1}} primeiro nome,
+            // {{2}} produto; botão URL dinâmico https://kazakora.com/avaliar-pedido/{{1}}.
+            'pedido_avaliacao' => env('WHATSAPP_TEMPLATE_PEDIDO_AVALIACAO'),
+            'pedido_avaliacao_idioma' => env('WHATSAPP_TEMPLATE_PEDIDO_AVALIACAO_IDIOMA', 'pt_BR'),
+            // Matéria do Caderno KazaKora (28/11/2026): cabeçalho imagem da
+            // matéria, corpo {{1}} primeiro nome, {{2}} título, botão URL
+            // "Ler matéria" https://kazakora.com/{{1}} (sufixo blog/slug?utm) e
+            // resposta rápida "Sair". Aprovado na Meta: blog_materia_sair.
+            // Só para campanha manual (Admin > WhatsApp > Campanhas), que pula
+            // quem saiu do marketing (ForaDoMarketing).
+            'blog_materia' => env('WHATSAPP_TEMPLATE_BLOG_MATERIA'),
+            'blog_materia_idioma' => env('WHATSAPP_TEMPLATE_BLOG_MATERIA_IDIOMA', 'pt_BR'),
         ],
 
         // Opcional e desligado (decisão 2026-10-08: a Manuela fica no Gemini).
@@ -601,6 +673,8 @@ return [
     // Site Beauty Kora (2026-10-12): domínios que podem avisar visita em
     // POST /api/beautykora/visita (lista separada por vírgula, sem www).
     'beautykora' => [
+        // Endereço do site nos e-mails dos pedidos da Beauty Kora (MarcaDoEmail).
+        'url' => env('BEAUTYKORA_URL', 'https://beautykora.com'),
         'origens' => env('BEAUTYKORA_ORIGENS', 'beautykora.devlira.com.br'),
         // Catálogo vindo do KazaKora (2026-10-12): token de quem envia o JSON
         // dos produtos em POST /api/beautykora/produtos.

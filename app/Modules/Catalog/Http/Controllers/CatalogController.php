@@ -11,16 +11,22 @@ use App\Modules\Catalog\Models\Favorite;
 use App\Modules\Catalog\Models\OfertaDoDia;
 use App\Modules\Catalog\Models\OfertaRelampago;
 use App\Modules\Catalog\Models\Product;
-use App\Modules\Catalog\Support\FichaTecnica;
-use App\Modules\Catalog\Support\LayoutDaPagina;
-use App\Modules\Catalog\Support\PaginaBrinquedo;
 use App\Modules\Catalog\Models\ProductImage;
 use App\Modules\Catalog\Models\Review;
+use App\Modules\Catalog\Support\CartoesDeOpcoes;
+use App\Modules\Catalog\Support\EscadaDeKits;
+use App\Modules\Catalog\Support\FaixaDoTopo;
+use App\Modules\Catalog\Support\FichaTecnica;
+use App\Modules\Catalog\Support\FotosDoComparativo;
+use App\Modules\Catalog\Support\LayoutDaPagina;
+use App\Modules\Catalog\Support\MarcaDaLoja;
 use App\Modules\Catalog\Support\OfertaBlackFriday;
+use App\Modules\Catalog\Support\PaginaBrinquedo;
 use App\Modules\Catalog\Support\PromocoesDoProduto;
 use App\Modules\Catalog\Support\VitrineHome;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\OrderItem;
+use App\Modules\Checkout\Support\PrazoDoFornecedor;
 use App\Modules\Operacional\Models\ShippingMethod;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -102,8 +108,8 @@ class CatalogController extends Controller
             ->when($ordenar === 'nome', fn ($query) => $query->orderBy('name'))
             // Na busca, quem começa com o termo vem primeiro.
             ->when($ordenar === '' && $search->isNotEmpty(), fn ($query) => $query->orderByRaw(
-                'CASE WHEN name LIKE ? THEN 0 WHEN name LIKE ? THEN 1 ELSE 2 END',
-                [$search.'%', '%'.$search.'%'],
+                'CASE WHEN name LIKE ? THEN 0 WHEN name LIKE ? OR termos_busca LIKE ? THEN 1 ELSE 2 END',
+                [$search.'%', '%'.$search.'%', '%'.$search.'%'],
             ));
 
         // Primeira leva com 8 e depois de 12 em 12 (pedido 2026-10-13): a
@@ -187,7 +193,7 @@ class CatalogController extends Controller
             ->comPrecoDaVariacao()
             ->with(['images' => fn ($images) => $images->select(['id', 'product_id', 'path', 'thumb_path', 'position', 'is_primary'])
                 ->reorder()->orderByDesc('is_primary')->orderBy('position')->limit(1)])
-            ->orderByRaw('CASE WHEN name LIKE ? THEN 0 WHEN name LIKE ? THEN 1 ELSE 2 END', [$search.'%', '%'.$search.'%'])
+            ->orderByRaw('CASE WHEN name LIKE ? THEN 0 WHEN name LIKE ? OR termos_busca LIKE ? THEN 1 ELSE 2 END', [$search.'%', '%'.$search.'%', '%'.$search.'%'])
             ->latest()
             ->take(8)
             ->get()
@@ -195,7 +201,10 @@ class CatalogController extends Controller
                 'nome' => $produto->name,
                 'slug' => $produto->slug,
                 'imagem' => $produto->images->first()?->thumb_url ?? $produto->images->first()?->url,
-                'preco' => $produto->variacaoMaisBarata()->final_price,
+                // Preço único (26/11/2026): o número grande do card, com o cupom da Black Friday quando ela está no ar.
+                // Produto com o preço de venda como principal (loja.blackfriday_preco_principal_produtos): o de venda.
+                'preco' => (($cupom = ($maisBarata = $produto->variacaoMaisBarata())->preco_cupom) && $cupom['principal'] !== 'venda' ? $cupom['por'] : null) ?? $maisBarata->final_price,
+                'preco_sem_cupom' => $maisBarata->final_price,
             ]);
 
         return response()->json(['produtos' => $produtos, 'total' => $total]);
@@ -204,20 +213,19 @@ class CatalogController extends Controller
     /**
      * Busca (pedido 2026-10-10): cada palavra no nome, marca, modelo, SKU ou departamento, em qualquer ordem.
      * Desde 2026-11-19 também no slug: o Livro Falante (id 213) mudou de nome e sumia de "livro".
-     * Desde 2026-11-19 também na descrição completa: título persuasivo sem a palavra básica
-     * ("livro", "parafusadeira") ainda acha o produto. Quem tem a palavra no nome segue na frente.
+     * Desde 2026-11-26 também em termos_busca: o nome antigo, guardado ao trocar pelo título persuasivo.
      */
     private static function filtrarBusca($query, string $search): void
     {
         foreach (preg_split('/\s+/', trim($search)) as $palavra) {
             $termo = '%'.str_replace(['%', '_'], ['\%', '\_'], $palavra).'%';
             $query->where(fn ($q) => $q->where('name', 'like', $termo)
+                ->orWhere('termos_busca', 'like', $termo)
                 ->orWhere('brand', 'like', $termo)
                 ->orWhere('model', 'like', $termo)
                 ->orWhere('sku', 'like', $termo)
                 ->orWhere('tags', 'like', $termo)
                 ->orWhere('slug', 'like', $termo)
-                ->orWhere('description', 'like', $termo)
                 ->orWhereHas('category', fn ($c) => $c->where('name', 'like', $termo)));
         }
     }
@@ -336,9 +344,18 @@ class CatalogController extends Controller
         return \App\Modules\Catalog\Support\MenuDaLoja::departamentos();
     }
 
-    public function show(Request $request, Product $product): Response
+    public function show(Request $request, Product $product): Response|RedirectResponse
     {
-        abort_unless($product->naKazaKora(), 404);
+        // Produto tirado da vitrine (fora_da_vitrine_kz, 26/11/2026): 301 para o que ficou no
+        // lugar, mantendo UTMs e fbclid dos anúncios.
+        // Variação que virou opção do anúncio do pai (26/11/2026): 301 para o pai com ela escolhida.
+        if ($redirecionamento = $product->redirecionamentoNaKazaKora()) {
+            return redirect(Product::enderecoDoRedirecionamento($redirecionamento, $request->getQueryString()), 301);
+        }
+        // Prévia (departamento Pet, 28/11/2026): produto inativo abre só para a equipe
+        // logada, com faixa de prévia e noindex, para revisar a página antes de ligar.
+        $previa = ! $product->naKazaKora() && (bool) $request->user()?->isStaff();
+        abort_unless($product->naKazaKora() || $previa, 404);
 
         $product->load([
             'category:id,name,slug',
@@ -384,7 +401,10 @@ class CatalogController extends Controller
         // Ficha técnica (pedido 2026-10-24): sem SKU, categoria e variação.
         $product->setAttribute('ficha_tecnica', FichaTecnica::linhas($product));
         $product->setAttribute('dimensoes_embalagem', FichaTecnica::dimensoesEmbalagem($product));
+        $product->setAttribute('medidas_embalagem', FichaTecnica::medidasEmbalagem($product));
         $product->setAttribute('reviews_avg_rating', $publico['resumo']['media']);
+        // Botão de compra com a chamada do produto (2026-11-24); nulo = "Comprar agora".
+        $product->setAttribute('texto_botao_compra', $product->textoBotaoCompra());
 
         $user = $request->user();
 
@@ -405,7 +425,8 @@ class CatalogController extends Controller
         $variations = Product::query()
             ->whereIn('id', $product->variantGroupIds())
             ->where('id', '!=', $product->id)
-            ->naKazaKora()
+            // Na prévia entram também as opções ainda desligadas (só a equipe vê).
+            ->when($previa, fn ($query) => $query->where('so_ferrakora', false), fn ($query) => $query->naKazaKora())
             ->with([
                 'images' => fn ($query) => $query->where(fn ($q) => $q->where('is_primary', true)->orWhere('is_variant', true))->reorder()->orderByDesc('is_variant')->limit(1),
                 'quantityDiscounts',
@@ -417,7 +438,7 @@ class CatalogController extends Controller
             // Trocar de variação é na própria página, sem recarregar (pedido
             // 2026-10-15): cada uma leva preço final, SKU, estoque e desconto
             // por quantidade. Custo é dado interno.
-            ->each(fn (Product $variation) => $variation->makeHidden('cost_price')->append('preco_pix')->setAttribute('ficha_tecnica', FichaTecnica::linhas($variation))->setAttribute('dimensoes_embalagem', FichaTecnica::dimensoesEmbalagem($variation)));
+            ->each(fn (Product $variation) => $variation->makeHidden('cost_price')->append(['preco_pix', 'precos_cupom'])->setAttribute('ficha_tecnica', FichaTecnica::linhas($variation))->setAttribute('dimensoes_embalagem', FichaTecnica::dimensoesEmbalagem($variation))->setAttribute('medidas_embalagem', FichaTecnica::medidasEmbalagem($variation)));
 
         // Galeria única do grupo de variações (pedido 2026-10-15): todas as
         // variações mostram as mesmas fotos, na mesma ordem (as do produto
@@ -479,17 +500,46 @@ class CatalogController extends Controller
         // Cópia de apresentação: preserva o anúncio no banco e todos os preços.
         if ($version === 2 && $product->adContent) {
             $conteudoCard = clone $product->adContent;
-            $conteudoCard->comparativo = OfertaBlackFriday::comparativoPercentual(
+            $conteudoCard->comparativo = FotosDoComparativo::comUrls(OfertaBlackFriday::comparativoPercentual(
                 $conteudoCard->comparativo, collect([$product])->concat($variations),
-            );
+            ));
+            // Bloco com vídeo e link para outro kit (26/11/2026): o link abre a página dele na KazaKora.
+            $conteudoCard->blocos = FotosDoComparativo::blocosComVideo($conteudoCard->blocos, function (int $id) {
+                $outro = Product::query()->find($id);
+
+                return $outro && $outro->naKazaKora() && $outro->slug ? route('produtos.ver', $outro->slug, false) : null;
+            });
             $product->setRelation('adContent', $conteudoCard);
+        }
+
+        // Nome da loja no texto (pedido do Lira 26/11/2026): a descrição e o conteúdo são os mesmos
+        // da FerraKora, então aqui "FerraKora" vira "KazaKora". Só na tela; o banco não muda.
+        $product->setAttribute('description', MarcaDaLoja::paraKazaKora($product->description));
+        $product->setAttribute('seo_description', MarcaDaLoja::paraKazaKora($product->seo_description));
+        if ($product->adContent) {
+            $conteudoDaLoja = clone $product->adContent;
+            foreach (['destaques', 'chamada', 'blocos', 'comparativo', 'beneficios', 'duvidas', 'cta'] as $campo) {
+                $conteudoDaLoja->{$campo} = MarcaDaLoja::paraKazaKora($conteudoDaLoja->{$campo});
+            }
+            $product->setRelation('adContent', $conteudoDaLoja);
         }
 
         return Inertia::render($version === 2 ? 'Catalog/ProductDetailV2' : 'Catalog/ProductDetail', [
             // Custo é dado interno: não vai no JSON da página pública.
             // preco_pix: valor no Pix com a conta do checkout (pedido 2026-10-23).
-            'product' => $product->makeHidden('cost_price')->append('preco_pix'),
+            // precos_cupom: Black Friday automática (2026-11-24), preço com o cupom por quantidade (kits).
+            'product' => $product->makeHidden('cost_price')->append(['preco_pix', 'precos_cupom']),
             'variations' => $variations,
+            // Prazo do fornecedor (28/11/2026): por id do produto e das variações,
+            // com "Chega entre DD/MM e DD/MM"; vazio = produto com o prazo normal.
+            'prazosFornecedor' => collect([$product])->concat($variations)
+                ->mapWithKeys(fn (Product $item) => [$item->id => app(PrazoDoFornecedor::class)->paraTela(PrazoDoFornecedor::doProduto($item))])
+                ->filter()
+                ->all() ?: null,
+            'previa' => $previa,
+            // "Compre 1, o 2º sai por R$ X" fica SÓ no checkout (Lira 28/11/2026: "isso
+            // não deve estar na tela do produto"). A página não recebe mais a oferta.
+            'leveDois' => null,
             'galeria' => $galeria,
             'modelos' => $this->modelosLigados($product),
             'reviews' => $reviews,
@@ -523,13 +573,13 @@ class CatalogController extends Controller
             // Entregáveis: sorteios, livros digitais (sem o PDF) e a imagem
             // dos tablets do quadro dos livros (null = padrão das costas).
             'sorteios' => $promocoes['sorteios'],
-            'livrosDigitais' => PromocoesDoProduto::mostraQuadroDosLivros($product, $promocoes['livrosQuadro']) ? $promocoes['livrosDigitais'] : [],
+            'livrosDigitais' => $promocoes['livrosDigitais'],
             'livrosQuadro' => $promocoes['livrosQuadro'],
             // Card de Black Friday acima do preço em todo produto (14/11/2026): o padrão, para quem não
             // tem oferta própria no cadastro. Só afirma o que o checkout dá para este produto.
             'ofertaPadrao' => OfertaBlackFriday::padrao(
                 $product,
-                PromocoesDoProduto::mostraQuadroDosLivros($product, $promocoes['livrosQuadro']) ? count($promocoes['livrosDigitais']) : 0,
+                count($promocoes['livrosDigitais']),
             ),
             // Condições e botão para a página da promoção de cada quadro (2026-10-21).
             'quadrosPromocao' => $promocoes['quadros'],
@@ -551,6 +601,18 @@ class CatalogController extends Controller
                 ? Review::query()->where('user_id', $user->id)->whereIn('product_id', $relatedIds)->pluck('product_id')
                 : [],
             'salesCount' => $salesCount,
+            // Faixa do topo com os benefícios deste produto (pedido do Lira 2026-11-24); sem conteúdo, as gerais.
+            'faixa' => FaixaDoTopo::paraProduto($product->adContent),
+            // Escada de kits (pedido do Lira 26/11/2026, oferta do Compressor 4 em 1 também na KazaKora):
+            // os cartões de todos os kits, cada um com a página dele. null sem escada.
+            'kits' => $version === 2 ? MarcaDaLoja::paraKazaKora(EscadaDeKits::paraKazaKora($product)) : null,
+            // Opções do anúncio em cartões, no formato dos kits do Livro Falante (pedido do Lira 26/11/2026,
+            // Compressor 4 em 1): products.cartoes_opcoes do pai; null = seletor de variação de sempre.
+            'cartoesOpcoes' => $version === 2 && $variations->isNotEmpty()
+                ? MarcaDaLoja::paraKazaKora(CartoesDeOpcoes::paraPagina($product, $variations->pluck('id')->push($product->id)->all()))
+                : null,
+            // Opção já escolhida ao abrir (?opcao=<id>, links antigos das opções, 26/11/2026).
+            'opcaoInicial' => $variations->pluck('id')->push($product->id)->contains((int) $request->query('opcao')) ? (int) $request->query('opcao') : null,
             // Layout da página (pedido do Lira 24/11/2026): "brinquedo" liga os kits em
             // cartões, as seções coloridas e o "aeee"; "padrao" é a página de sempre.
             'layout' => LayoutDaPagina::para($product),
@@ -688,10 +750,7 @@ class CatalogController extends Controller
         return Review::query()
             ->whereIn('product_id', self::idsDasAvaliacoes($product))
             ->with(['user:id,name', 'images'])
-            ->withCount('images')
-            ->orderByRaw('images_count > 0 desc')
-            ->latest()
-            ->orderByDesc('id')
+            ->ordemDaVitrine()
             ->when($quantidade !== null, fn ($query) => $query->skip($pular)->take($quantidade))
             ->get()
             // Nome oculto: o usuário não vai no JSON da página.

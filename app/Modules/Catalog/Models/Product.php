@@ -40,12 +40,21 @@ class Product extends Model
         'layout_pagina',
         'avaliacoes_de',
         'pagina_brinquedo',
+        'escada_kits',
+        'kit_itens',
+        'cartoes_opcoes',
         'grupo_modelos',
         'rotulo_modelo',
         'video_path',
         'video_duration_seconds',
         'price',
         'cost_price',
+        'fornecedor',
+        'fornecedor_link',
+        'preco_catalogo_fornecedor',
+        'repasse_marketplace_fornecedor',
+        'prazo_fornecedor_min',
+        'prazo_fornecedor_max',
         'discount_percentage',
         'discount_amount',
         'checkout_discount_percentage',
@@ -53,22 +62,31 @@ class Product extends Model
         'stock',
         'is_active',
         'so_ferrakora',
+        'fora_da_vitrine_kz',
+        'vitrine_kz_redireciona_para',
         'is_featured',
         'is_new_release',
         'seo_title',
         'seo_description',
+        'cta_compra',
         'tags',
+        'termos_busca',
+        'brinde_fisico',
     ];
 
-    protected $appends = ['video_url', 'final_price', 'has_discount', 'oferta_do_dia', 'oferta_relampago', 'preco_sem_oferta', 'preco_de', 'preco_vitrine'];
+    protected $appends = ['video_url', 'final_price', 'has_discount', 'oferta_do_dia', 'oferta_relampago', 'preco_sem_oferta', 'preco_de', 'preco_vitrine', 'preco_cupom', 'layout_card'];
 
-    /** Só serve para calcular o preco_vitrine; não vai no JSON. */
-    protected $hidden = ['variacoesAtivas', 'avaliacoes_de', 'pagina_brinquedo'];
+    /**
+     * Só serve para calcular o preco_vitrine; não vai no JSON. Fornecedor e
+     * link (28/11/2026) são internos: o admin mostra com makeVisible().
+     */
+    protected $hidden = ['variacoesAtivas', 'avaliacoes_de', 'pagina_brinquedo', 'escada_kits', 'cartoes_opcoes', 'fornecedor', 'fornecedor_link', 'preco_catalogo_fornecedor', 'repasse_marketplace_fornecedor'];
 
     protected function casts(): array
     {
         return [
             'parent_product_id' => 'integer',
+            'brinde_fisico' => 'array',
             'price' => 'decimal:2',
             'cost_price' => 'decimal:2',
             'discount_percentage' => 'decimal:4',
@@ -76,14 +94,22 @@ class Product extends Model
             'checkout_discount_amount' => 'decimal:2',
             'discount_amount' => 'decimal:2',
             'stock' => 'integer',
+            'prazo_fornecedor_min' => 'integer',
+            'prazo_fornecedor_max' => 'integer',
             'is_active' => 'boolean',
             'so_ferrakora' => 'boolean',
+            'fora_da_vitrine_kz' => 'boolean',
             'is_featured' => 'boolean',
             'is_new_release' => 'boolean',
             'video_duration_seconds' => 'integer',
             'tags' => 'array',
             'avaliacoes_de' => 'array',
             'pagina_brinquedo' => 'array',
+            'escada_kits' => 'array',
+            'kit_itens' => 'array',
+            'preco_catalogo_fornecedor' => 'decimal:2',
+            'repasse_marketplace_fornecedor' => 'array',
+            'cartoes_opcoes' => 'array',
         ];
     }
 
@@ -167,6 +193,52 @@ class Product extends Model
     public function getPrecoPixAttribute(): ?float
     {
         return \App\Support\DescontoPix::precoPix($this);
+    }
+
+    /**
+     * Black Friday automática (2026-11-24): 1 unidade com o cupom, a conta do
+     * checkout pronta para o card e a página ({de, por, pix, code, ...}).
+     * Null fora da BF e fora da loja KazaKora.
+     */
+    public function getPrecoCupomAttribute(): ?array
+    {
+        return $this->id ? \App\Modules\Checkout\Support\BlackFriday::precos($this, 1, false) : null;
+    }
+
+    /**
+     * Página do produto (com append): o preço com o cupom para cada quantidade
+     * até o maior kit, com o desconto do kit e o da caixa única do checkout.
+     */
+    public function getPrecosCupomAttribute(): ?array
+    {
+        return $this->id ? \App\Modules\Checkout\Support\BlackFriday::porQuantidade($this) : null;
+    }
+
+    /**
+     * Layout da página do produto, para o card mostrar o preço do mesmo jeito (27/11/2026):
+     * na página de brinquedo o preço grande é o sem cupom ("de 239,00 por 97,99") e o card
+     * mostrava o com cupom (93,09). Só "brinquedo" ou null; fora da categoria de brinquedos
+     * não consulta nada a mais.
+     */
+    public function getLayoutCardAttribute(): ?string
+    {
+        if (! $this->id) {
+            return null;
+        }
+        // Sem layout escolhido e fora da categoria de brinquedos: padrão, sem consultar o conteúdo.
+        // Ids das categorias de brinquedo guardados na memória da requisição (store "array"): nada de
+        // uma consulta por produto nas listas grandes.
+        $brinquedo = \Illuminate\Support\Facades\Cache::store('array')->rememberForever('catalogo:categorias-brinquedo', fn () => Category::whereIn('slug', \App\Modules\Catalog\Support\LayoutDaPagina::CATEGORIAS_BRINQUEDO)->pluck('id')->all());
+        if (! $this->layout_pagina && ! in_array($this->category_id, $brinquedo)
+            && ($this->parent_product_id === null || (! $this->parent?->layout_pagina && ! in_array($this->parent?->category_id, $brinquedo)))) {
+            return null;
+        }
+
+        // O card (forCard) não carrega o pagina_brinquedo, que é grande: busca o produto inteiro só
+        // aqui, para os poucos da categoria de brinquedos.
+        $produto = array_key_exists('pagina_brinquedo', $this->attributes) ? $this : (static::query()->find($this->id) ?? $this);
+
+        return \App\Modules\Catalog\Support\LayoutDaPagina::para($produto) === \App\Modules\Catalog\Support\LayoutDaPagina::BRINQUEDO ? 'brinquedo' : null;
     }
 
     /** Preço "de" riscado no card quando há desconto, com o mesmo frete embutido do final_price. */
@@ -323,6 +395,9 @@ class Product extends Model
         $precos = collect([$this])->concat($this->variacoesAtivas)->map(fn (Product $opcao) => $opcao->final_price);
 
         return [
+            // Variação do preço mostrado: o card abre a página nela (?opcao=), para o cliente
+            // ver o mesmo preço do card (27/11/2026: árvore R$ 369 no card abria em R$ 622).
+            'id' => $maisBarata->id,
             'final_price' => $maisBarata->final_price,
             'price' => (float) $maisBarata->price,
             'has_discount' => $maisBarata->has_discount,
@@ -330,6 +405,7 @@ class Product extends Model
             'preco_sem_oferta' => $maisBarata->preco_sem_oferta,
             'oferta_do_dia' => $maisBarata->oferta_do_dia,
             'oferta_relampago' => $maisBarata->oferta_relampago,
+            'preco_cupom' => $maisBarata->preco_cupom,
             'a_partir_de' => $precos->min() < $precos->max(),
         ];
     }
@@ -379,12 +455,89 @@ class Product extends Model
      */
     public function scopeNaKazaKora(Builder $query): Builder
     {
-        return $query->where('is_active', true)->where('so_ferrakora', false);
+        // fora_da_vitrine_kz (26/11/2026): ativo para marketplace e pedidos, fora da loja.
+        return $query->where('is_active', true)->where('so_ferrakora', false)->where('fora_da_vitrine_kz', false);
     }
 
     public function naKazaKora(): bool
     {
-        return $this->is_active && ! $this->so_ferrakora;
+        return $this->is_active && ! $this->so_ferrakora && ! $this->fora_da_vitrine_kz;
+    }
+
+    /**
+     * Para onde o link deste produto na kazakora.com responde 301 (26/11/2026): [página, id da
+     * opção já escolhida ou null]. Dois casos: produto fora da vitrine (fora_da_vitrine_kz) vai
+     * para vitrine_kz_redireciona_para; variação com vitrine_kz_redireciona_para = o próprio pai
+     * vai para a página do pai com ela escolhida (anúncio único com opções, Compressor 4 em 1).
+     * null = a página deste produto responde normalmente.
+     *
+     * @return array{0: self, 1: int|null}|null
+     */
+    public function redirecionamentoNaKazaKora(): ?array
+    {
+        if ($this->opcaoDoPai()) {
+            return [$this->parent, $this->id];
+        }
+        if (! $this->fora_da_vitrine_kz || ! ($destino = $this->paginaNaKazaKora()) || $destino->id === $this->id) {
+            return null;
+        }
+
+        return $destino->opcaoDoPai() ? [$destino->parent, $destino->id] : [$destino, null];
+    }
+
+    /** Variação que abre como opção na página do pai (vitrine_kz_redireciona_para = pai). */
+    private function opcaoDoPai(): bool
+    {
+        return $this->parent_product_id
+            && (int) $this->vitrine_kz_redireciona_para === (int) $this->parent_product_id
+            && $this->naKazaKora()
+            && $this->parent?->naKazaKora()
+            && $this->parent->slug;
+    }
+
+    /** Endereço do redirecionamento com a query de quem chegou (UTMs, fbclid) e a opção. */
+    public static function enderecoDoRedirecionamento(array $redirecionamento, ?string $query): string
+    {
+        [$pagina, $opcao] = $redirecionamento;
+        parse_str((string) $query, $parametros);
+        unset($parametros['opcao']);
+        if ($opcao) {
+            $parametros['opcao'] = $opcao;
+        }
+        $query = http_build_query($parametros);
+
+        return route('produtos.ver', $pagina->slug).($query !== '' ? '?'.$query : '');
+    }
+
+    /**
+     * Página da kazakora.com que responde por este produto: ele mesmo, se está na vitrine, ou o
+     * produto para onde ele foi redirecionado (fora_da_vitrine_kz, 26/11/2026). null = 404.
+     */
+    public function paginaNaKazaKora(): ?self
+    {
+        if ($this->naKazaKora()) {
+            return $this;
+        }
+        if (! $this->fora_da_vitrine_kz || ! $this->vitrine_kz_redireciona_para) {
+            return null;
+        }
+        $destino = self::query()->find($this->vitrine_kz_redireciona_para);
+
+        return $destino && $destino->naKazaKora() && $destino->slug ? $destino : null;
+    }
+
+    /**
+     * Texto do botão principal de compra da página (pedido 2026-11-24): o do
+     * produto, senão o do produto pai (variação sem texto próprio). Nulo =
+     * a página usa "Comprar agora".
+     */
+    public function textoBotaoCompra(): ?string
+    {
+        if (filled($this->cta_compra)) {
+            return $this->cta_compra;
+        }
+
+        return $this->parent_product_id ? $this->parent()->value('cta_compra') ?: null : null;
     }
 
     /**
@@ -425,6 +578,10 @@ class Product extends Model
                 // página pela tabela por localidade: preços diferentes (2026-10-25).
                 'categoria_frete',
                 'created_at',
+                // Kit que junta avaliações de outros produtos (26/11/2026): ver avaliacoesDeOutrosNoCard().
+                'avaliacoes_de',
+                // Card de brinquedo mostra o preço como a página (27/11/2026): ver getLayoutCardAttribute().
+                'layout_pagina',
             ])
             // Anúncio com variação mostra o menor preço (pedido 2026-10-16).
             ->comPrecoDaVariacao()
@@ -441,7 +598,41 @@ class Product extends Model
             ->addSelect([
                 'reviews_avg_rating' => self::avaliacoesDoGrupo('avg(reviews.rating)'),
                 'reviews_count' => self::avaliacoesDoGrupo('count(*)'),
-            ]);
+            ])
+            ->afterQuery(fn ($produtos) => self::avaliacoesDeOutrosNoCard($produtos));
+    }
+
+    /**
+     * Card de kit com avaliacoes_de (pedido do Lira 26/11/2026, "produto sem avaliação no card"):
+     * a página do kit já junta as avaliações reais dos produtos que vêm nele
+     * (CatalogController::avaliacoesDeOutros), mas o card contava só o grupo do próprio kit e
+     * mostrava "(0)". Aqui a nota e a quantidade do card passam a usar o mesmo conjunto da
+     * página: o grupo do kit mais cada produto listado e as variações dele, sem repetir.
+     * Só roda para os poucos cards que têm avaliacoes_de; nada é copiado nem inventado.
+     */
+    private static function avaliacoesDeOutrosNoCard($produtos)
+    {
+        foreach ($produtos as $produto) {
+            if (! $produto instanceof self || ! array_key_exists('avaliacoes_de', $produto->getAttributes())) {
+                continue;
+            }
+            $lista = $produto->avaliacoes_de;
+            $outros = is_array($lista) ? array_values(array_filter(array_map(fn ($item) => (int) ($item['id'] ?? 0), $lista))) : [];
+            if (! $outros) {
+                continue;
+            }
+            // Mesmo conjunto de CatalogController::idsDasAvaliacoes(): o grupo do kit e, com as
+            // apagadas, cada produto listado e as variações dele.
+            $ids = self::query()->where('id', $produto->id)->orWhere('parent_product_id', $produto->id)->pluck('id')
+                ->merge(self::withTrashed()->whereIn('id', $outros)->orWhereIn('parent_product_id', $outros)->pluck('id'))
+                ->unique()->values();
+            $resumo = Review::query()->whereIn('product_id', $ids)->toBase()
+                ->selectRaw('count(*) as total, avg(rating) as media')->first();
+            $produto->setAttribute('reviews_count', (int) ($resumo->total ?? 0));
+            $produto->setAttribute('reviews_avg_rating', ($resumo->total ?? 0) ? (float) $resumo->media : null);
+        }
+
+        return $produtos;
     }
 
     /**

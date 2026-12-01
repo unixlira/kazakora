@@ -94,7 +94,23 @@ return [
     | 2026_11_06_100000 cria o BLACKFRIDAY de 5%, só KazaKora). Inexistente,
     | inativo ou que não vale para o carrinho: a faixa não aparece. Vazio desliga.
     */
-    'cupom_faixa' => env('LOJA_CUPOM_FAIXA', 'BLACKFRIDAY'),
+    'cupom_faixa' => env('LOJA_CUPOM_FAIXA', 'CYBERMONDAY'),
+
+    /*
+    | Black Friday automática (pedido do Lira 2026-11-24, BlackFriday.php): até
+    | esta data e hora (horário de Brasília) o cupom da faixa acima entra sozinho
+    | no carrinho e no checkout, e a loja mostra "De / Por com cupom / No Pix"
+    | em todo produto e a faixa do topo da Black Friday. Passou, desliga tudo
+    | sozinho (aplicação, faixas e riscados). Vazio desliga a automática.
+    */
+    'blackfriday_ate' => env('LOJA_BLACKFRIDAY_ATE', '2026-11-30 23:59:59'),
+
+    /*
+    | Produtos em que o preço grande da Black Friday é o de venda, não o com cupom
+    | (pedido do Lira 26/11/2026, Compressor 4 em 1): "de R$ 435,52" riscado e
+    | "por R$ 297,00" grande; o com cupom e o Pix ficam nas linhas de baixo.
+    */
+    'blackfriday_preco_principal_produtos' => [413],
 
     'boleto_dias_vencimento' => (int) env('LOJA_BOLETO_DIAS_VENCIMENTO', 3),
     'boleto_cancelar_apos_dias' => (int) env('LOJA_BOLETO_CANCELAR_APOS_DIAS', 7),
@@ -121,6 +137,26 @@ return [
         'aliquota' => (float) env('LOJA_SIMPLES_ALIQUOTA', 4.5),
         'desde' => env('LOJA_SIMPLES_DESDE', '2026-09-01'),
     ],
+
+    /*
+    | Planilha da Zaio (agência de Shopee, ML e TikTok; 27/11/2026): Google
+    | Sheets compartilhada por link. O comando zaio:planilha copia as abas
+    | para o painel financeiro (referência da agência, não entra no lucro).
+    */
+    'zaio' => [
+        // Só no .env: com o ID qualquer um abre a planilha.
+        'planilha_id' => env('LOJA_ZAIO_PLANILHA_ID', ''),
+    ],
+
+    /*
+    | Insumos de embalagem (caixa/envelope, fita, etiqueta) por pedido, em R$
+    | (pedido do Lira em 12/11/2026, regra oficial do dono: R$ 2,00). Sai da
+    | margem de toda venda efetiva que a loja embala (ContributionMargin,
+    | linha "insumos"); o Full do ML fica de fora, quem embala é o ML. É o
+    | mesmo valor do teto_insumos da conta de preço (config/frete_embutido).
+    | 0 desliga.
+    */
+    'insumos_por_pedido' => (float) env('LOJA_INSUMOS_POR_PEDIDO', 2.0),
 
     /*
     | Selo do cliente no Meu Perfil (pedido 2026-10-14): todo cliente começa
@@ -160,4 +196,31 @@ return [
     // mesmo WhatsApp, e não pode mandar mensagem a cliente. Desligado, o
     // comando importa e para normalmente, mas não manda nada.
     'carrinho_sequencia_ativa' => (bool) env('CARRINHO_SEQUENCIA_ATIVA', in_array(parse_url((string) env('APP_URL'), PHP_URL_HOST), ['kazakora.com', 'www.kazakora.com'], true)),
+
+    /*
+    | Pedido de avaliação depois da entrega (pedido do Lira 23/11/2026, comando
+    | loja:pedir-avaliacao, de hora em hora das 9h às 20h): pedido do site
+    | (KazaKora e FerraKora) entregue há `dias` ou mais (e no máximo há
+    | `max_dias`) recebe por e-mail, e por WhatsApp se houver modelo aprovado,
+    | o link assinado para avaliar cada produto. O link vale `validade_dias`.
+    | Ligado só no kazakora.com, como a sequência do carrinho.
+    */
+    'pedido_avaliacao' => [
+        'ativo' => (bool) env('PEDIDO_AVALIACAO_ATIVO', in_array(parse_url((string) env('APP_URL'), PHP_URL_HOST), ['kazakora.com', 'www.kazakora.com'], true)),
+        'dias' => (int) env('PEDIDO_AVALIACAO_DIAS', 5),
+        'max_dias' => (int) env('PEDIDO_AVALIACAO_MAX_DIAS', 60),
+        'validade_dias' => 30,
+        'limite' => (int) env('PEDIDO_AVALIACAO_LIMITE', 50),
+    ],
+
+    /*
+    | Promoções na sequência de carrinho (pedido do Lira 22/11/2026). Exceção à
+    | regra "sem desconto" da sequência: enquanto vale, o texto abaixo entra no
+    | lugar da novidade do Gemini nos disparos 2 a 6 (D+3, D+5, D+7...) do
+    | carrinho cujo produto (ou produto pai) tem o slug com `slug_contem`; o
+    | calendário de dias não muda. Só afirmar o que o checkout dá de verdade:
+    | o Pix do Livro Falante foi para 5% (2% + 3%) na migração 2026_11_22_130000.
+    */
+    // Lousa de brinde do Livro Falante encerrada e removida (Lira 01/12/2026).
+    'carrinho_promocoes' => [],
 ];

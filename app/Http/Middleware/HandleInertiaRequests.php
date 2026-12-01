@@ -72,26 +72,6 @@ class HandleInertiaRequests extends Middleware
     {
         return [
             ...parent::share($request),
-            'jornadaSessao' => function () use ($request) {
-                if ($request->is('admin*') || ! \App\Modules\Analytics\Support\JornadaSnapshot::habilitada()) {
-                    return null;
-                }
-                if (! $request->session()->has('jornada_sessao')) {
-                    $request->session()->put('jornada_sessao', bin2hex(random_bytes(16)));
-                }
-                return $request->session()->get('jornada_sessao');
-            },
-            'jornadaCarrinho' => function () use ($request) {
-                if ($request->is('admin*') || ! \App\Modules\Analytics\Support\JornadaSnapshot::habilitada()) {
-                    return null;
-                }
-                // Apenas IDs/quantidades/preços do carrinho real, nunca o modelo completo ou PII.
-                $items = app(CartManager::class)->items();
-                return ['currency' => 'BRL', 'subtotal' => (int) round($items->sum('subtotal') * 100),
-                    'discount' => null, 'shipping' => null, 'interest' => null, 'total' => null,
-                    'items' => $items->take(20)->map(fn ($i) => ['product_id' => $i['product']->id,
-                        'quantity' => $i['quantity'], 'unit_price' => $i['quantity'] > 0 ? (int) round($i['subtotal'] / $i['quantity'] * 100) : 0])->values()->all()];
-            },
             'auth' => [
                 'user' => $request->user()?->only('id', 'name', 'email', 'role', 'avatar_url', 'initials', 'deve_trocar_senha'),
             ],
@@ -112,14 +92,16 @@ class HandleInertiaRequests extends Middleware
             ], null, false),
             // Checkout com o Mercado Pago em modo teste: faixa amarela avisando.
             'pagamentoTeste' => fn () => $request->is('finalizacao*') && \App\Services\MercadoPago\CredenciaisCheckout::emTeste(),
-            // Parcelas reais do cartão (Botrel, 2026-11-02): preço de vitrine e página do produto.
+            // Parcelas reais do cartão (pedido do Lira 2026-11-02): preço de vitrine e página do produto.
             'parcelamento' => fn () => $request->is('admin*') ? null : \App\Modules\Checkout\Support\ParcelasCartao::tabela(),
-            // Pop-up de cookies (docs/privacidade-e-cookies.md, 2026-11-18): aparece
-            // até a pessoa escolher "Aceito" ou "Somente o básico". Admin não tem.
+            // Black Friday automática (2026-11-24): faixa do topo da loja; null fora da data e no admin.
+            'blackfriday' => fn () => $request->is('admin*') ? null : rescue(fn () => \App\Modules\Checkout\Support\BlackFriday::faixa(), null, false),
+            // Frases da faixa do topo (pedido do Lira 2026-11-24): gerais aqui; a página de produto troca pelas do produto.
+            'faixa' => fn () => $request->is('admin*') ? null : \App\Modules\Catalog\Support\FaixaDoTopo::geral(),
+            // Aviso de cookies (docs/privacidade-e-cookies.md): some depois do OK.
             'cookies' => fn () => $request->is('admin*') ? null : [
                 'aceito' => \App\Support\Privacidade\Cookies::aceitou($request),
-                'escolhido' => \App\Support\Privacidade\Cookies::escolheu($request),
-                // Pixel da Meta: o front só carrega com `aceito` (de novo desde 2026-11-18); ID do admin.
+                // Pixel da Meta (2026-10-16): o front só carrega depois do OK; ID do admin.
                 'pixelMeta' => \App\Support\PixelMeta::id(),
                 // Tag do Google Ads (2026-11-19): o front só carrega com `aceito`.
                 'googleAds' => \App\Support\GoogleAds::id(),
@@ -128,6 +110,8 @@ class HandleInertiaRequests extends Middleware
             'avaliacaoModal' => fn () => ! $request->is('admin*') && $request->user() && ! $request->user()->isStaff() && \App\Modules\Catalog\Support\ModalAvaliacao::ativo($request->session())
                 ? rescue(fn () => app(\App\Modules\Catalog\Support\ModalAvaliacao::class)->proximo($request->user(), $request->session()), null, false)
                 : null,
+            // Mapa de cliques em toda página da loja (2026-11-26): qual página está aberta (MedicaoDaLoja).
+            'medicao' => fn () => rescue(fn () => \App\Modules\Infoprodutos\Support\MedicaoDaLoja::daRequisicao($request), null, false),
             'cart' => fn () => [
                 // Ícone do topo: o carrinho de verdade, mesmo durante uma compra direta.
                 'count' => app(CartManager::class)->quantidadeNoCarrinho(),
@@ -167,8 +151,6 @@ class HandleInertiaRequests extends Middleware
                     // Item Perguntas MK Place do menu: perguntas pra você + chats não lidos
                     // (Shopee, Amazon e TikTok Shop).
                     'atendimentoMkplace' => $perguntasMkplace + $shopeeChatNaoLidas + array_sum(\App\Modules\Admin\Http\Controllers\MarketplaceChatController::naoLidasPorAba()),
-                    // Atendimento › Instagram e Facebook: conversas com mensagem não lida (2026-10-27).
-                    ...collect(\App\Modules\Admin\Http\Controllers\RedesSociaisChatController::naoLidasPorRede())->mapWithKeys(fn (int $n, string $rede) => [$rede.'NaoLidas' => $n])->all(),
                     'whatsappNaoLidas' => rescue(fn () => \App\Modules\WhatsApp\Models\WhatsAppConversation::query()->where('unread_count', '>', 0)->count(), 0, false),
                 ]
                 : [],
@@ -204,9 +186,7 @@ class HandleInertiaRequests extends Middleware
         // pra cada query — MorphMany não clona a Builder interna de forma
         // confiável, então reconstruir do zero evita as duas consultas se
         // contaminarem.
-        // As telas /notificacoes* da equipe usam o layout do painel: o sino
-        // mostra o mesmo que em /admin (pedido do Lira 2026-10-31).
-        $isAdminArea = $request->is('admin*') || ($request->is('notificacoes*') && $user->isStaff());
+        $isAdminArea = $request->is('admin*');
 
         $scope = function ($query) use ($isAdminArea) {
             if (! $isAdminArea) {

@@ -19,6 +19,7 @@ use App\Modules\WhatsApp\Support\WhatsAppSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
@@ -53,56 +54,11 @@ class WhatsAppInboxController extends Controller
 
     private const AUDIO_TYPES = ['audio/aac', 'audio/mp4', 'audio/mpeg', 'audio/amr', 'audio/ogg'];
 
-    // Reações rápidas do WhatsApp (as mesmas da tela).
-    private const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
-
-    // Seletor do "+" da barra de reações (pedido do Lira 04/11): a tela
-    // recebe esta lista e o servidor só aceita reação que esteja nela.
-    private const REACTION_GROUPS = [
-        ['key' => 'carinhas', 'label' => 'Carinhas', 'icon' => '😀', 'emojis' => [
-            '😀', '😃', '😄', '😁', '😆', '😅', '🤣', '😂', '🙂', '🙃', '😉', '😊', '😇', '🥰', '😍', '🤩',
-            '😘', '😗', '😚', '😙', '🥲', '😋', '😛', '😜', '🤪', '😝', '🤑', '🤗', '🤭', '🤫', '🤔', '🤐',
-            '🤨', '😐', '😑', '😶', '😏', '😒', '🙄', '😬', '😌', '😔', '😪', '🤤', '😴', '😷', '🤒', '🤕',
-            '🥵', '🥶', '🥴', '😵', '🤯', '🤠', '🥳', '😎', '🤓', '🧐', '😕', '😟', '🙁', '😮', '😯', '😲',
-            '😳', '🥺', '😦', '😧', '😨', '😰', '😥', '😢', '😭', '😱', '😖', '😣', '😞', '😓', '😩', '😫',
-            '🥱', '😤', '😡', '😠', '🤬', '😈', '🤡', '👻', '👽', '🤖', '😺', '😸', '😹', '😻', '🙈', '🙉', '🙊',
-        ]],
-        ['key' => 'gestos', 'label' => 'Gestos', 'icon' => '👍', 'emojis' => [
-            '👍', '👎', '👌', '🤌', '✌️', '🤞', '🤟', '🤘', '🤙', '👈', '👉', '👆', '👇', '☝️', '✋', '🤚',
-            '🖐️', '🖖', '👋', '👏', '🙌', '👐', '🤲', '🤝', '🙏', '✍️', '💪', '👀', '🫶', '🫡', '🙋', '🤷',
-            '🤦', '🙇', '💁', '🙆', '🙅',
-        ]],
-        ['key' => 'coracoes', 'label' => 'Corações', 'icon' => '❤️', 'emojis' => [
-            '❤️', '🧡', '💛', '💚', '💙', '💜', '🖤', '🤍', '🤎', '💔', '❣️', '💕', '💞', '💓', '💗', '💖',
-            '💘', '💝', '💟', '💋', '🌹', '🌷', '🌸', '🌻',
-        ]],
-        ['key' => 'objetos', 'label' => 'Objetos', 'icon' => '📦', 'emojis' => [
-            '🎉', '🎊', '🎁', '🎈', '🏆', '🥇', '⭐', '🌟', '✨', '🔥', '💯', '💥', '⚡', '☀️', '🌈', '☕',
-            '🍕', '🍔', '🍰', '🍫', '🍻', '🥂', '📦', '🚚', '🛒', '🛍️', '💳', '💰', '💸', '🏷️', '📍', '📞',
-            '📱', '💻', '📷', '📸', '🔧', '🔨', '🪛', '🧰', '🏠', '⏰', '📅', '✏️', '📝', '🔔', '💡', '🚀',
-        ]],
-        ['key' => 'simbolos', 'label' => 'Símbolos', 'icon' => '✅', 'emojis' => [
-            '✅', '☑️', '✔️', '❌', '❎', '⚠️', '❗', '❓', '‼️', '⁉️', '🆗', '🆕', '🆓', '🔝', '🔴', '🟢',
-            '🟡', '🔵', '⬆️', '⬇️', '➡️', '⬅️', '🔄', '♻️', '➕', '➖', '💤', '👑', '🇧🇷',
-        ]],
-    ];
-
-    /**
-     * Toda reação aceita: as rápidas e as do seletor "+", sem repetir.
-     *
-     * @return list<string>
-     */
-    private static function reacoesPermitidas(): array
-    {
-        return array_values(array_unique(array_merge(self::REACTIONS, ...array_column(self::REACTION_GROUPS, 'emojis'))));
-    }
-
     public function index(WhatsAppSettings $settings, ManuelaAgentClient $agent): Response
     {
         return Inertia::render('Admin/WhatsApp/Inbox', [
             'conversations' => $this->conversationQuery()->limit(self::CONVERSATION_PAGE)->get()->map(fn ($c) => $this->conversationPayload($c)),
             'serverTime' => now()->toISOString(),
-            'reactionGroups' => self::REACTION_GROUPS,
             'status' => [
                 'readyToSend' => $settings->isReadyToSend(),
                 'enabled' => $settings->bool('enabled'),
@@ -118,6 +74,7 @@ class WhatsAppInboxController extends Controller
     {
         $query = $conversation->messages()
             ->whereIn('direction', ['inbound', 'outbound'])
+            ->where('type', '!=', 'reaction')
             ->orderByDesc('id')
             ->limit(self::MESSAGE_PAGE);
 
@@ -126,6 +83,7 @@ class WhatsAppInboxController extends Controller
         }
 
         $messages = $query->get()->reverse()->values();
+        $reacoes = $this->reacoes($conversation->id);
 
         // Cliente e vendas só ao abrir a conversa (não a cada página de mensagens antigas).
         $extra = [];
@@ -137,7 +95,7 @@ class WhatsAppInboxController extends Controller
 
         return response()->json([
             'conversation' => $this->conversationPayload($conversation) + $extra,
-            'messages' => $messages->map(fn ($m) => $this->messagePayload($m)),
+            'messages' => $messages->map(fn ($m) => $this->messagePayload($m, $reacoes, $conversation->loja)),
             'hasMore' => $messages->count() === self::MESSAGE_PAGE,
         ]);
     }
@@ -262,16 +220,19 @@ class WhatsAppInboxController extends Controller
             $messages = WhatsAppMessage::query()
                 ->where('conversation_id', (int) $request->query('conversation'))
                 ->whereIn('direction', ['inbound', 'outbound'])
+                ->where('type', '!=', 'reaction')
                 ->where('updated_at', '>=', $since)
                 ->orderBy('id')
                 ->limit(200)
                 ->get();
         }
+        $reacoes = $request->filled('conversation') ? $this->reacoes((int) $request->query('conversation')) : [];
+        $loja = $messages->isNotEmpty() ? WhatsAppConversation::query()->whereKey((int) $request->query('conversation'))->value('loja') : null;
 
         return response()->json([
             'serverTime' => $now->toISOString(),
             'conversations' => $conversations->map(fn ($c) => $this->conversationPayload($c)),
-            'messages' => $messages->map(fn ($m) => $this->messagePayload($m)),
+            'messages' => $messages->map(fn ($m) => $this->messagePayload($m, $reacoes, $loja)),
         ]);
     }
 
@@ -318,148 +279,14 @@ class WhatsAppInboxController extends Controller
     {
         $validated = $request->validate([
             'body' => ['required', 'string', 'max:4096'],
-            'reply_to' => ['nullable', 'integer'],
         ]);
-
-        // Responder (pedido do Lira 04/11): a mensagem citada tem que ser
-        // desta conversa e ter o wamid da Meta (sem ele não há "context").
-        $citada = null;
-        if (! empty($validated['reply_to'])) {
-            $citada = WhatsAppMessage::query()
-                ->where('conversation_id', $conversation->id)
-                ->where('type', '!=', 'reaction')
-                ->whereNotNull('wa_message_id')
-                ->find((int) $validated['reply_to']);
-
-            if (! $citada) {
-                return response()->json(['message' => 'A mensagem respondida não foi encontrada nesta conversa.'], 422);
-            }
-        }
 
         $this->humanTakesOver($conversation);
 
-        $message = $outbox->sendText($conversation, $validated['body'], $request->user()->name, $request->user()->id, [], $citada?->wa_message_id);
+        $message = $outbox->sendText($conversation, $validated['body'], $request->user()->name, $request->user()->id);
 
         return response()->json([
-            'message' => $this->messagePayload($message),
-            'conversation' => $this->conversationPayload($conversation->fresh()),
-        ]);
-    }
-
-    /**
-     * Modelos aprovados do número da conversa (pedido do Lira 11/11/2026),
-     * para mandar fora da janela de 24h sem ir para Disparos.
-     */
-    public function modelos(Request $request, WhatsAppConversation $conversation, WhatsAppModelos $modelos): JsonResponse
-    {
-        if ($request->boolean('atualizar')) {
-            $modelos->esquecer($conversation->loja);
-        }
-
-        try {
-            $lista = $modelos->aprovados($conversation->loja);
-        } catch (Throwable $exception) {
-            Log::warning('whatsapp_modelos_falhou', ['loja' => $conversation->loja, 'error' => $exception->getMessage()]);
-
-            return response()->json(['message' => $exception->getMessage()], 502);
-        }
-
-        return response()->json(['loja' => WhatsAppNumeros::nome($conversation->loja), 'modelos' => $lista]);
-    }
-
-    public function sendTemplate(Request $request, WhatsAppConversation $conversation, WhatsAppModelos $modelos, WhatsAppOutbox $outbox): JsonResponse
-    {
-        $validated = $request->validate([
-            'nome' => ['required', 'string', 'max:512'],
-            'idioma' => ['required', 'string', 'max:16'],
-            'variaveis' => ['nullable', 'array'],
-            'variaveis.*' => ['nullable', 'string', 'max:1024'],
-            'botoes' => ['nullable', 'array'],
-            'botoes.*' => ['nullable', 'string', 'max:2000'],
-            'cabecalho_link' => ['nullable', 'url:https', 'max:2000'],
-        ]);
-
-        try {
-            $modelo = $modelos->encontrar($conversation->loja, $validated['nome'], $validated['idioma']);
-        } catch (Throwable $exception) {
-            return response()->json(['message' => $exception->getMessage()], 502);
-        }
-
-        if ($modelo === null) {
-            return response()->json(['message' => 'Esse modelo não está aprovado no WhatsApp da '.WhatsAppNumeros::nome($conversation->loja).'.'], 422);
-        }
-
-        if (! $modelo['suportado']) {
-            return response()->json(['message' => $modelo['motivo']], 422);
-        }
-
-        $valores = [];
-        foreach ($modelo['variaveis'] as $chave) {
-            $valor = trim((string) ($validated['variaveis'][$chave] ?? ''));
-            if ($valor === '') {
-                return response()->json(['message' => "Preencha a variável {{{$chave}}} do modelo."], 422);
-            }
-            $valores[$chave] = $valor;
-        }
-
-        $botoes = [];
-        foreach ($modelo['botoes'] as $botao) {
-            if (! $botao['variavel']) {
-                continue;
-            }
-            $valor = trim((string) ($validated['botoes'][$botao['indice']] ?? ''));
-            if ($valor === '') {
-                return response()->json(['message' => "Preencha o final do link do botão \"{$botao['texto']}\"."], 422);
-            }
-            $botoes[$botao['indice']] = $valor;
-        }
-
-        $formato = $modelo['cabecalho']['formato'] ?? null;
-        if (in_array($formato, ['IMAGE', 'VIDEO', 'DOCUMENT'], true) && blank($validated['cabecalho_link'] ?? null)) {
-            return response()->json(['message' => 'Esse modelo tem '.['IMAGE' => 'imagem', 'VIDEO' => 'vídeo', 'DOCUMENT' => 'documento'][$formato].' no cabeçalho: cole o link (https) do arquivo.'], 422);
-        }
-
-        $this->humanTakesOver($conversation);
-
-        $message = $outbox->sendTemplate($conversation, $modelo, $valores, $botoes, $validated['cabecalho_link'] ?? null, $request->user()->name, $request->user()->id);
-
-        return response()->json([
-            'message' => $this->messagePayload($message),
-            'conversation' => $this->conversationPayload($conversation->fresh()),
-        ]);
-    }
-
-    /**
-     * Reação do atendente a uma mensagem do cliente (pedido do Lira 04/11),
-     * com as reações rápidas do WhatsApp. Emoji vazio tira a reação.
-     */
-    public function react(Request $request, WhatsAppConversation $conversation, WhatsAppOutbox $outbox): JsonResponse
-    {
-        $validated = Validator::make($request->all(), [
-            'message_id' => ['required', 'integer'],
-            'emoji' => ['present', 'nullable', 'string', 'in:'.implode(',', self::reacoesPermitidas())],
-        ], [
-            'emoji.in' => 'Reação não permitida.',
-        ]);
-
-        if ($validated->fails()) {
-            return response()->json(['message' => $validated->errors()->first()], 422);
-        }
-
-        $target = WhatsAppMessage::query()
-            ->where('conversation_id', $conversation->id)
-            ->where('direction', 'inbound')
-            ->whereNotNull('wa_message_id')
-            ->find((int) $request->input('message_id'));
-
-        if (! $target || $target->type === 'reaction') {
-            return response()->json(['message' => 'Mensagem não encontrada nesta conversa.'], 422);
-        }
-
-        $message = $outbox->sendReaction($conversation, $target, (string) $request->input('emoji', ''), $request->user()->name, $request->user()->id);
-
-        return response()->json([
-            'message' => $this->messagePayload($message),
+            'message' => $this->messagePayload($message, [], $conversation->loja),
             'conversation' => $this->conversationPayload($conversation->fresh()),
         ]);
     }
@@ -539,7 +366,7 @@ class WhatsAppInboxController extends Controller
         }
 
         return response()->json([
-            'message' => $this->messagePayload($message),
+            'message' => $this->messagePayload($message, [], $conversation->loja),
             'conversation' => $this->conversationPayload($conversation->fresh()),
         ]);
     }
@@ -550,6 +377,89 @@ class WhatsAppInboxController extends Controller
     }
 
     /** Pessoa respondeu: a Manuela sai da conversa até alguém devolver, e o alerta de "precisa de humano" está atendido. */
+    /**
+     * Modelos aprovados do número da conversa (pedido do Lira 11/11/2026),
+     * para mandar fora da janela de 24h sem ir para Disparos.
+     */
+    public function modelos(Request $request, WhatsAppConversation $conversation, WhatsAppModelos $modelos): JsonResponse
+    {
+        if ($request->boolean('atualizar')) {
+            $modelos->esquecer($conversation->loja);
+        }
+
+        try {
+            $lista = $modelos->aprovados($conversation->loja);
+        } catch (Throwable $exception) {
+            Log::warning('whatsapp_modelos_falhou', ['loja' => $conversation->loja, 'error' => $exception->getMessage()]);
+
+            return response()->json(['message' => $exception->getMessage()], 502);
+        }
+
+        return response()->json(['loja' => WhatsAppNumeros::nome($conversation->loja), 'modelos' => $lista]);
+    }
+
+    public function sendTemplate(Request $request, WhatsAppConversation $conversation, WhatsAppModelos $modelos, WhatsAppOutbox $outbox): JsonResponse
+    {
+        $validated = $request->validate([
+            'nome' => ['required', 'string', 'max:512'],
+            'idioma' => ['required', 'string', 'max:16'],
+            'variaveis' => ['nullable', 'array'],
+            'variaveis.*' => ['nullable', 'string', 'max:1024'],
+            'botoes' => ['nullable', 'array'],
+            'botoes.*' => ['nullable', 'string', 'max:2000'],
+            'cabecalho_link' => ['nullable', 'url:https', 'max:2000'],
+        ]);
+
+        try {
+            $modelo = $modelos->encontrar($conversation->loja, $validated['nome'], $validated['idioma']);
+        } catch (Throwable $exception) {
+            return response()->json(['message' => $exception->getMessage()], 502);
+        }
+
+        if ($modelo === null) {
+            return response()->json(['message' => 'Esse modelo não está aprovado no WhatsApp da '.WhatsAppNumeros::nome($conversation->loja).'.'], 422);
+        }
+
+        if (! $modelo['suportado']) {
+            return response()->json(['message' => $modelo['motivo']], 422);
+        }
+
+        $valores = [];
+        foreach ($modelo['variaveis'] as $chave) {
+            $valor = trim((string) ($validated['variaveis'][$chave] ?? ''));
+            if ($valor === '') {
+                return response()->json(['message' => "Preencha a variável {{{$chave}}} do modelo."], 422);
+            }
+            $valores[$chave] = $valor;
+        }
+
+        $botoes = [];
+        foreach ($modelo['botoes'] as $botao) {
+            if (! $botao['variavel']) {
+                continue;
+            }
+            $valor = trim((string) ($validated['botoes'][$botao['indice']] ?? ''));
+            if ($valor === '') {
+                return response()->json(['message' => "Preencha o final do link do botão \"{$botao['texto']}\"."], 422);
+            }
+            $botoes[$botao['indice']] = $valor;
+        }
+
+        $formato = $modelo['cabecalho']['formato'] ?? null;
+        if (in_array($formato, ['IMAGE', 'VIDEO', 'DOCUMENT'], true) && blank($validated['cabecalho_link'] ?? null)) {
+            return response()->json(['message' => 'Esse modelo tem '.['IMAGE' => 'imagem', 'VIDEO' => 'vídeo', 'DOCUMENT' => 'documento'][$formato].' no cabeçalho: cole o link (https) do arquivo.'], 422);
+        }
+
+        $this->humanTakesOver($conversation);
+
+        $message = $outbox->sendTemplate($conversation, $modelo, $valores, $botoes, $validated['cabecalho_link'] ?? null, $request->user()->name, $request->user()->id);
+
+        return response()->json([
+            'message' => $this->messagePayload($message, [], $conversation->loja),
+            'conversation' => $this->conversationPayload($conversation->fresh()),
+        ]);
+    }
+
     private function humanTakesOver(WhatsAppConversation $conversation): void
     {
         $conversation->update([
@@ -652,9 +562,34 @@ class WhatsAppInboxController extends Controller
     private function conversationQuery()
     {
         return WhatsAppConversation::query()
+            ->select('whatsapp_conversations.*')
+            // Status (✓, ✓✓, azul) da última mensagem, para o tique da prévia na lista.
+            ->addSelect(['ultimo_status' => $this->ultimoStatusQuery()->whereColumn('conversation_id', 'whatsapp_conversations.id')])
             ->whereNotNull('last_message_preview')
             ->orderByDesc('last_message_at')
             ->orderByDesc('id');
+    }
+
+    /** Última mensagem que aparece na conversa (a mesma da prévia da lista). */
+    private function ultimoStatusQuery()
+    {
+        return WhatsAppMessage::query()
+            ->select('status')
+            ->whereIn('direction', ['inbound', 'outbound'])
+            ->orderByDesc('id')
+            ->limit(1);
+    }
+
+    /** Tique da prévia na lista: só quando a última mensagem foi nossa. */
+    private function previewStatus(WhatsAppConversation $c): ?string
+    {
+        if ($c->last_message_direction !== 'outbound') {
+            return null;
+        }
+
+        return array_key_exists('ultimo_status', $c->getAttributes())
+            ? $c->getAttribute('ultimo_status')
+            : $this->ultimoStatusQuery()->where('conversation_id', $c->id)->value('status');
     }
 
     private function conversationPayload(WhatsAppConversation $c): array
@@ -673,23 +608,105 @@ class WhatsAppInboxController extends Controller
             'unread' => (int) $c->unread_count,
             'preview' => $c->last_message_preview,
             'previewDirection' => $c->last_message_direction,
+            'previewStatus' => $this->previewStatus($c),
             'lastMessageAt' => $c->last_message_at?->toISOString(),
             'insideWindow' => $c->insideServiceWindow(),
             // Venda e nome do cadastro guardados ao abrir a conversa (ClienteDaConversa).
             'pedidoId' => $c->metadata['pedido_id'] ?? null,
-            // Ficha que a Manuela deixou para o atendente (cancelamento, 2026-11-14).
-            'ficha' => $c->metadata[\App\Modules\WhatsApp\Support\ManuelaCancelamento::FICHA_KEY] ?? null,
             'clienteNome' => $c->metadata['cliente_nome'] ?? null,
             // Loja do cliente (kazakora.com ou ferrakora.devlira.com.br), pela venda principal.
             'clienteLoja' => isset($c->metadata['cliente_loja']) ? ClienteDaConversa::loja($c->metadata['cliente_loja']) : null,
         ];
     }
 
-    private function messagePayload(WhatsAppMessage $m): array
+    /**
+     * Reações do cliente por wa_message_id da mensagem reagida. Vale a última
+     * de cada pessoa; emoji vazio = reação removida.
+     *
+     * @return array<string, list<string>>
+     */
+    private function reacoes(int $conversationId): array
+    {
+        $porAlvo = [];
+        WhatsAppMessage::query()
+            ->where('conversation_id', $conversationId)
+            ->where('type', 'reaction')
+            ->orderBy('id')
+            ->get(['direction', 'payload'])
+            ->each(function (WhatsAppMessage $r) use (&$porAlvo) {
+                $alvo = $r->payload['reaction']['message_id'] ?? null;
+                if ($alvo) {
+                    $porAlvo[$alvo][$r->direction] = (string) ($r->payload['reaction']['emoji'] ?? '');
+                }
+            });
+
+        return array_map(fn ($emojis) => array_values(array_filter($emojis, 'filled')), $porAlvo);
+    }
+
+    /**
+     * Balão do modelo igual ao do WhatsApp (pedido do Lira 23/11/2026):
+     * imagem do cabeçalho, corpo com variáveis e formatação, rodapé e botões.
+     * Mensagem antiga, sem as variáveis no payload, ou modelo que não está
+     * mais aprovado: null, e a tela mostra o texto gravado.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function templateRender(WhatsAppMessage $m, ?string $loja): ?array
+    {
+        $payload = $m->payload ?? [];
+        if ($m->type !== 'template' || ! filled($payload['template'] ?? null) || ! array_key_exists('variaveis', $payload)) {
+            return null;
+        }
+
+        $modelos = $this->modelosDaLoja($loja ?? $m->conversation?->loja ?? WhatsAppNumeros::KAZAKORA);
+        foreach ($modelos as $modelo) {
+            if ($modelo['nome'] === $payload['template'] && $modelo['idioma'] === ($payload['idioma'] ?? $modelo['idioma'])) {
+                return WhatsAppModelos::renderizar($modelo, $payload);
+            }
+        }
+
+        return null;
+    }
+
+    /** @var array<string, list<array<string, mixed>>> */
+    private array $modelosPorLoja = [];
+
+    /**
+     * Modelos aprovados da loja, uma vez por requisição. A Graph fora do ar
+     * não pode travar o polling de 3s: a falha fica guardada 2 minutos e os
+     * balões caem no texto gravado.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function modelosDaLoja(string $loja): array
+    {
+        $loja = WhatsAppNumeros::normalizar($loja);
+        if (array_key_exists($loja, $this->modelosPorLoja)) {
+            return $this->modelosPorLoja[$loja];
+        }
+
+        $falhou = "whatsapp_modelos_falhou_{$loja}";
+        if (Cache::has($falhou)) {
+            return $this->modelosPorLoja[$loja] = [];
+        }
+
+        try {
+            return $this->modelosPorLoja[$loja] = app(WhatsAppModelos::class)->aprovados($loja);
+        } catch (Throwable $exception) {
+            Log::info('whatsapp_modelos_balao_indisponivel', ['loja' => $loja, 'error' => mb_substr($exception->getMessage(), 0, 200)]);
+            Cache::put($falhou, true, now()->addMinutes(2));
+
+            return $this->modelosPorLoja[$loja] = [];
+        }
+    }
+
+    /** @param  array<string, list<string>>  $reacoes */
+    private function messagePayload(WhatsAppMessage $m, array $reacoes = [], ?string $loja = null): array
     {
         $payload = $m->payload ?? [];
 
         return [
+            'template_render' => $this->templateRender($m, $loja),
             'id' => $m->id,
             'direction' => $m->direction,
             'type' => $m->type,
@@ -702,54 +719,7 @@ class WhatsAppInboxController extends Controller
             'fileName' => $payload['document']['filename'] ?? null,
             'transcription' => $payload['transcription'] ?? null,
             'error' => $m->status === 'failed' ? ($payload['error'] ?? null) : null,
-            'reaction' => $this->reacaoPayload($m),
-            'replyTo' => $this->citacaoPayload($m),
-        ];
-    }
-
-    /**
-     * Mensagem citada pelo Responder (pedido do Lira 04/11), para a tela
-     * mostrar a citação no balão enviado.
-     */
-    private function citacaoPayload(WhatsAppMessage $m): ?array
-    {
-        $wamid = $m->payload['responde_a'] ?? null;
-        if (! is_string($wamid) || $wamid === '') {
-            return null;
-        }
-
-        $citada = WhatsAppMessage::query()->where('conversation_id', $m->conversation_id)->where('wa_message_id', $wamid)->first();
-        if (! $citada) {
-            return ['id' => null, 'direction' => null, 'sentBy' => null, 'type' => null, 'body' => null];
-        }
-
-        return [
-            'id' => $citada->id,
-            'direction' => $citada->direction,
-            'sentBy' => $citada->sent_by,
-            'type' => $citada->type,
-            'body' => $citada->body !== null ? mb_substr($citada->body, 0, 300) : null,
-        ];
-    }
-
-    /**
-     * Emoji e a mensagem reagida (id local), para a tela grudar o emoji no
-     * balão certo em vez de mostrar a reação como mensagem própria.
-     */
-    private function reacaoPayload(WhatsAppMessage $m): ?array
-    {
-        $reacao = $m->reacao();
-        if (! $reacao) {
-            return null;
-        }
-
-        $alvoId = filled($reacao['alvo'])
-            ? WhatsAppMessage::query()->where('conversation_id', $m->conversation_id)->where('wa_message_id', $reacao['alvo'])->value('id')
-            : null;
-
-        return [
-            'emoji' => $reacao['emoji'],
-            'targetId' => $alvoId,
+            'reactions' => $reacoes[$m->wa_message_id] ?? [],
         ];
     }
 }

@@ -55,10 +55,6 @@ class OutroSiteVisitaController extends Controller
         }
 
         $userAgent = (string) $request->userAgent();
-        $journey = $request->query('jornada_sessao');
-        if ($journey !== null && (! is_string($journey) || preg_match('/^[a-f0-9]{32}$/D', $journey) !== 1)) {
-            return response('', 422);
-        }
         // Robô (navegador ou rede de robô) não é gravado; IP da lista e casa da equipe: gravado marcado (VisitaIgnorada, 26/11/2026).
         $ignorada = VisitaIgnorada::navegadorDeRobo($userAgent) ? VisitaIgnorada::ROBO : rescue(fn () => VisitaIgnorada::doIp($request->ip(), $request->header('CF-IPCountry')), null, false);
         if ($ignorada !== VisitaIgnorada::ROBO) {
@@ -79,8 +75,8 @@ class OutroSiteVisitaController extends Controller
 
             SiteVisit::query()->create([
                 'site' => $site,
-                // Jornada nova: identidade aleatória; preserva só o fallback legado.
-                'visitor_id' => $journey ?? ($ip !== null ? substr(md5($ip), 0, 32) : 'anonimo'),
+                // Sem cookie em outro domínio: o visitante é o IP.
+                'visitor_id' => $ip !== null ? substr(md5($ip), 0, 32) : 'anonimo',
                 'ip' => $ip,
                 // O aviso passa pela Cloudflare do kazakora.com: localização do visitante.
                 ...LocalizacaoDaVisita::doRequest($request),
@@ -104,16 +100,33 @@ class OutroSiteVisitaController extends Controller
                 'click_id' => $clickParam === 'fbclid' ? $clickValor : null,
                 'cookies' => $this->cookiesDoPixel($request),
                 'ignorada' => $ignorada,
+                'ferrakora_cliente_id' => $site === 'ferrakora' ? $this->clienteLogadoComAceite($request) : null,
             ]);
 
             // Lugar aproximado do IP, igual à loja (2026-10-24); a "sessão" é o visitante.
             if ($ip !== null) {
-                $visitante = $journey ?? substr(md5($ip), 0, 32);
+                $visitante = substr(md5($ip), 0, 32);
                 rescue(fn () => app(GeoDoVisitante::class)->registrar($request, $site, $visitante, $visitante), null, false);
             }
         }
 
         return response('', 204);
+    }
+
+    /**
+     * Histórico do cliente (26/11/2026): a FerraKora manda o token da sessão
+     * da conta no corpo do aviso (campo t, nunca na URL) só quando a pessoa
+     * está logada E clicou em "Aceito" no aviso de cookies (ac=1). Sem os
+     * dois, a visita fica sem dono, como sempre foi.
+     */
+    private function clienteLogadoComAceite(Request $request): ?int
+    {
+        $token = $request->input('t');
+        if ($request->input('ac') !== '1' || ! is_string($token) || $token === '' || strlen($token) > 200) {
+            return null;
+        }
+
+        return rescue(fn () => \App\Modules\FerraKora\Models\FerraKoraSessao::doToken($token)?->cliente_id, null, false);
     }
 
     private function texto(Request $request, string $campo, int $limite): ?string

@@ -4,6 +4,7 @@ namespace App\Modules\Catalog\Support;
 
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Checkout\Models\Coupon;
+use App\Modules\Checkout\Support\BlackFriday;
 use App\Support\DescontoPix;
 
 /**
@@ -27,7 +28,7 @@ use App\Support\DescontoPix;
  */
 class OfertaBlackFriday
 {
-    public const SELO = 'Black Friday';
+    public const SELO = 'Presente de Natal';
 
     /** Só apresentação: não altera conteúdo cadastrado nem cálculo comercial.
      * Converte economia monetária apenas quando coincide com um desconto real
@@ -72,6 +73,17 @@ class OfertaBlackFriday
     {
         $cupom = self::cupom($produto, $outroSite);
 
+        // Black Friday automática (2026-11-24): o cupom já entra sozinho no pedido da KazaKora.
+        if ($cupom && ! $outroSite && BlackFriday::cupom()?->code === $cupom->code) {
+            return [
+                'tipo' => 'cupom',
+                'selo' => self::SELO,
+                'titulo' => $cupom->descricaoDesconto().' extra',
+                'texto' => 'Cupom '.$cupom->code.' já aplicado no seu pedido. Válido até '.BlackFriday::ateTexto().'.',
+                'ate' => BlackFriday::ate()?->format('Y-m-d'),
+            ];
+        }
+
         if ($cupom) {
             $ate = $cupom->expires_at;
 
@@ -79,18 +91,23 @@ class OfertaBlackFriday
                 'tipo' => 'cupom',
                 'selo' => self::SELO,
                 'titulo' => $cupom->descricaoDesconto().' extra',
-                'texto' => 'No checkout, toque em Aplicar na faixa da Black Friday e o desconto entra na hora.'
-                    .($ate ? ' Vale até '.$ate->format('d/m').'.' : ''),
+                'texto' => 'Cupom '.$cupom->code.' já aplicado no seu pedido.'
+                    .($ate ? ' Válido até '.$ate->format('d/m').'.' : ''),
                 'ate' => $ate?->format('Y-m-d'),
             ];
         }
 
         if ($livros > 0) {
+            // Natal (01/12/2026, Lira: "não to gostando dessa oferta melhora isso"): fala com quem compra
+            // presente e soma o desconto do Pix, quando o produto tem, numa faixa de vantagens.
+            $pix = self::descontoPix($produto);
+
             return [
                 'tipo' => 'livros',
                 'selo' => self::SELO,
-                'titulo' => $livros === 1 ? '1 livro digital de brinde' : $livros.' livros digitais de brinde',
-                'texto' => 'Comprou, ganhou: '.($livros === 1 ? 'o livro chega' : 'os livros chegam').' no seu e-mail depois do pagamento.',
+                'titulo' => $livros === 1 ? 'Presente em dobro: + 1 livro digital grátis' : 'Presente em dobro: + '.$livros.' livros digitais grátis',
+                'texto' => 'Você dá o presente e ainda ganha '.($livros === 1 ? '1 livro digital, que chega' : $livros.' livros digitais, que chegam').' no seu e-mail logo depois do pagamento.',
+                'faixas' => $pix !== null ? [['rotulo' => 'No Pix', 'valor' => $pix.' OFF na hora']] : [],
                 'ate' => null,
             ];
         }
@@ -117,6 +134,10 @@ class OfertaBlackFriday
         $cupom = $codigo !== '' ? Coupon::buscar($codigo) : null;
 
         if (! $cupom || ($outroSite && $cupom->so_kazakora) || $cupom->user_id || $cupom->min_order_value) {
+            return null;
+        }
+        // Passou a data da Black Friday automática (loja.blackfriday_ate): o card some junto.
+        if (BlackFriday::encerrada()) {
             return null;
         }
         // Subtotal alto de propósito: o pedido mínimo já foi barrado acima; aqui valem ativo, prazo e limite de usos.

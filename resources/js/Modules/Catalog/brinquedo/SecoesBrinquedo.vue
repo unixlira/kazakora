@@ -20,6 +20,9 @@ import { semEmoji, tituloComMarcador } from './kits';
 import { somVideo } from './somVideo';
 
 const props = defineProps({
+    // Livros PDF de bônus (pedido do Lira 25/11/2026): imagem grande dos livros dentro da descrição.
+    livrosDigitais: { type: Array, default: () => [] },
+    livrosQuadro: { type: String, default: null },
     product: { type: Object, required: true },
     anuncio: { type: Object, default: null },
     pagina: { type: Object, default: null },
@@ -36,8 +39,10 @@ const CORES = ['amarelo', 'azul', 'verde', 'vermelho'];
 const pg = computed(() => props.pagina ?? {});
 const lista = (valor) => (Array.isArray(valor) ? valor : []);
 const iconeValido = (nome, reserva) => (nome && ICONES[nome] ? nome : reserva);
+// "imagem": índice da foto do produto ou caminho no storage (foto que só ilustra a página, fora da galeria).
 const foto = (indice) => {
     if (indice === null || indice === undefined) return null;
+    if (typeof indice === 'string') return /^(https?:)?\//.test(indice) ? indice : `/storage/${indice}`;
     const imagem = props.product.images?.[indice];
     return imagem ? (imagem.media_url ?? imagem.url) : null;
 };
@@ -65,7 +70,8 @@ const fotoExtra = computed(() => {
     return indice > 0 ? foto(indice) : null;
 });
 // Ícones de "longe das telas" na história: só quando o brinquedo é para largar a tela (não num videogame).
-const semTelas = computed(() => pg.value.sem_telas !== false);
+// Sem conteúdo próprio, pelo nome: videogame, console e controle não ganham os ícones.
+const semTelas = computed(() => (props.pagina ? pg.value.sem_telas !== false : !/v[ií]deo\s*-?game|console|controle(?!\s+remoto)|joystick/i.test(props.product.name ?? '')));
 
 // Vídeo da história: o vídeo do produto (admin › Produto › Vídeo). Toca mudo, em loop, só quando
 // aparece na tela (como na referência); sem vídeo, fica a foto no mesmo quadro 9:16 (celular em pé).
@@ -194,19 +200,19 @@ const letreiro = computed(() => {
 const duvidas = computed(() => {
     const proprias = lista(pg.value.duvidas);
     const doProduto = proprias.length ? proprias : lista(props.anuncio?.duvidas);
-    return [...doProduto.map((d) => [semEmoji(d[0]), semEmoji(d[1])]), ...props.faqLoja];
+    const proprias2 = doProduto.map((d) => [semEmoji(d[0]), semEmoji(d[1])]);
+    // Pergunta da loja que o produto já responde (prazo, troca, pagamento) não repete (29/11/2026: o FAQ dos
+    // Blocos tinha "Qual o prazo de entrega?" e "Qual é o prazo de entrega?" com respostas diferentes).
+    const ASSUNTOS = [/prazo|chega antes/i, /trocar ou devolver|devolu[cç]|devolver/i, /formas? de pagamento|parcel/i];
+    const jaRespondido = (pergunta) => ASSUNTOS.some((r) => r.test(pergunta) && proprias2.some(([p]) => r.test(p)));
+    return [...proprias2, ...props.faqLoja.filter(([p]) => !jaRespondido(p))];
 });
 const abertaFaq = ref(0);
 // Chamadas por cima das fotos (como as etiquetas da referência), em HTML sobre as nossas fotos.
 const chamadasPorque = computed(() => (lista(pg.value.porque?.chamadas).length ? pg.value.porque.chamadas : lista(props.anuncio?.destaques))
     .map(semEmoji).filter(Boolean).slice(0, 2));
-// Etiquetas da foto das habilidades: do conteúdo da página; sem ele, as do Livro Falante (o que os kits têm).
-const chamadasKit = computed(() => {
-    if (lista(pg.value.ensina?.chamadas).length) return pg.value.ensina.chamadas.map(semEmoji).filter(Boolean).slice(0, 4);
-    if (props.pagina) return [];
-    const todos = props.opcoes.map((o) => String(o.variation || '')).join(' ');
-    return ['Português e Inglês', /lousa/i.test(todos) ? 'Desenha com luz' : null, /quebra/i.test(todos) ? 'Peças com ímã' : null, '300+ palavras'].filter(Boolean).slice(0, 4);
-});
+// Etiquetas da foto das habilidades: só do conteúdo da página (o anúncio não tem; sem elas, a foto fica limpa).
+const chamadasKit = computed(() => lista(pg.value.ensina?.chamadas).map(semEmoji).filter(Boolean).slice(0, 4));
 const citacao = computed(() => semEmoji(pg.value.familia?.citacao ?? props.anuncio?.chamada ?? ''));
 
 // Kits: seção com os cartões; com uma variação só (ou nenhuma), um cartão com a oferta única.
@@ -223,23 +229,15 @@ const PASSOS_LOJA = [
     { icone: 'sparkles', titulo: 'Olhos brilhando', texto: 'Chegou! A caixa abre e a brincadeira começa.' },
     { icone: 'blocks', titulo: 'Hora de brincar', texto: 'Diversão de verdade, todo dia, longe das telas.' },
 ];
-// Passos do Livro Falante (o modelo), enquanto ele não tiver conteúdo próprio.
-const PASSOS_LIVRO = [
-    { icone: 'gift', titulo: 'Escolha o kit', texto: 'Só o livro ou com mais um brinquedo: você decide.' },
-    PASSOS_LOJA[1],
-    { icone: 'sparkles', titulo: 'Olhos brilhando', texto: 'Chegou! Primeiro toque, primeira palavra.' },
-    { icone: 'blocks', titulo: 'Aprender brincando', texto: 'Português e inglês todo dia, longe das telas.' },
-];
 const passos = computed(() => {
     const proprios = lista(pg.value.passos);
-    const base = proprios.length === 4 ? proprios : (props.pagina ? PASSOS_LOJA : PASSOS_LIVRO);
+    const base = proprios.length === 4 ? proprios : PASSOS_LOJA;
     return base.map((p, j) => ({ titulo: semEmoji(p.titulo), texto: semEmoji(p.texto), icone: iconeValido(p.icone, PASSOS_LOJA[j].icone), cor: CORES_PASSO[j % 4] }));
 });
 const GARANTIA_LOJA = ['Brincando mais', 'Mais longe das telas', 'Usando a imaginação', 'Chamando você para brincar'];
-const GARANTIA_LIVRO = ['Falando palavras novas', 'Mais longe das telas', 'Brincando e aprendendo', 'Arriscando o inglês'];
 const garantia = computed(() => {
     const proprios = lista(pg.value.garantia).map(semEmoji).filter(Boolean);
-    const base = proprios.length === 4 ? proprios : (props.pagina ? GARANTIA_LOJA : GARANTIA_LIVRO);
+    const base = proprios.length === 4 ? proprios : GARANTIA_LOJA;
     return base.map((texto, j) => ({ texto, cor: CORES_PASSO[j % 4] }));
 });
 const final = computed(() => ({
@@ -424,7 +422,7 @@ const corCubo = (cor) => ({ vermelho: 'laranja' }[cor] ?? cor);
                     <p v-if="kitsTexto" class="pb-lead">{{ kitsTexto }}</p>
                     <p v-else-if="opcoes.length > 1" class="pb-lead">Quanto mais brinquedos no kit, <b>menor o preço de cada um</b>.</p>
                 </div>
-                <KitsBrinquedo :opcoes="opcoes" :escolhida-id="escolhidaId" formato="cartoes" @escolher="(kit) => emit('escolher', kit, true)" />
+                <KitsBrinquedo :opcoes="opcoes" :escolhida-id="escolhidaId" formato="cartoes" :nota="semEmoji(pg.kits?.nota ?? '')" @escolher="(kit) => emit('escolher', kit, true)" />
             </div>
         </section>
 
@@ -485,7 +483,7 @@ const corCubo = (cor) => ({ vermelho: 'laranja' }[cor] ?? cor);
                         </button>
                         <div v-show="abertaFaq === j" class="pb-faq-body">{{ d[1] }}</div>
                     </div>
-                    <details v-if="descriptionSections.length || dimensoes" class="pb-faq-item pb-detalhes">
+                    <details v-if="descriptionSections.length || dimensoes || livrosDigitais.length" class="pb-faq-item pb-detalhes">
                         <summary class="pb-faq-toggle"><span>Descrição completa e ficha técnica</span><i class="pb-faq-seta" aria-hidden="true"><Icone nome="chevron-down" :tamanho="16" :traco="3" /></i></summary>
                         <div class="pb-faq-body">
                             <div v-for="(section, j) in descriptionSections" :key="j">
@@ -496,6 +494,12 @@ const corCubo = (cor) => ({ vermelho: 'laranja' }[cor] ?? cor);
                                 </template>
                             </div>
                             <p v-if="dimensoes"><strong>Dimensões da embalagem:</strong> {{ dimensoes }}</p>
+                            <div v-if="livrosDigitais.length" class="pb-bonus-pdf">
+                                <h3>Bônus: {{ livrosDigitais.length === 1 ? '1 livro digital' : `${livrosDigitais.length} livros digitais` }} em PDF</h3>
+                                <img v-if="livrosQuadro" :src="livrosQuadro" :alt="`Livros digitais de bônus: ${livrosDigitais.map((l) => l.titulo).join(', ')}`" width="1500" height="900" loading="lazy">
+                                <ul><li v-for="livro in livrosDigitais" :key="livro.id">{{ livro.titulo }}</li></ul>
+                                <p>Liberados depois da confirmação do pagamento.</p>
+                            </div>
                         </div>
                     </details>
                 </div>

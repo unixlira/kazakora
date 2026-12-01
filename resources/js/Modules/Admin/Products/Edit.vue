@@ -2,6 +2,7 @@
 import AdminLayout from '@/Shared/Layouts/AdminLayout.vue';
 import ProductForm from '@/Modules/Admin/Products/ProductForm.vue';
 import FiscalForm from '@/Modules/Admin/Products/FiscalForm.vue';
+import BrindeFisicoForm from '@/Modules/Admin/Products/BrindeFisicoForm.vue';
 import LogisticsForm from '@/Modules/Admin/Products/LogisticsForm.vue';
 import QuantityDiscountsManager from '@/Modules/Admin/Products/QuantityDiscountsManager.vue';
 import ImagesManager from '@/Modules/Admin/Products/ImagesManager.vue';
@@ -64,6 +65,7 @@ const props = defineProps({
 const form = useForm({
     name: props.product.name,
     nome_interno: props.product.nome_interno ?? '',
+    cta_compra: props.product.cta_compra ?? '',
     sku: props.product.sku,
     category_id: props.product.category_id,
     brand: props.product.brand ?? '',
@@ -78,6 +80,10 @@ const form = useForm({
     description: props.product.description ?? '',
     price: props.product.price,
     cost_price: props.product.cost_price ?? '',
+    fornecedor: props.product.fornecedor ?? '',
+    fornecedor_link: props.product.fornecedor_link ?? '',
+    prazo_fornecedor_min: props.product.prazo_fornecedor_min ?? '',
+    prazo_fornecedor_max: props.product.prazo_fornecedor_max ?? '',
     discount_percentage: props.product.discount_percentage,
     discount_amount: props.product.discount_amount,
     checkout_discount_percentage: props.product.checkout_discount_percentage,
@@ -259,7 +265,10 @@ const formatarData = (valor) => (valor ? new Date(valor).toLocaleString('pt-BR')
                 <VariationsManager v-else-if="activeTab === 'variacoes'" :product="product" :variations="variations" :images="images"
                     :linkable-orphans="linkableOrphans" />
 
-                <FiscalForm v-else-if="activeTab === 'fiscal'" :product="product" :fiscal-data="fiscalData" />
+                <div v-else-if="activeTab === 'fiscal'" class="space-y-6">
+                    <FiscalForm :product="product" :fiscal-data="fiscalData" />
+                    <BrindeFisicoForm :product="product" />
+                </div>
 
                 <LogisticsForm v-else-if="activeTab === 'logistica'" :product="product" :fiscal-data="fiscalData" />
 

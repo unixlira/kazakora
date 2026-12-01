@@ -9,7 +9,8 @@ novo que mostre lucro **tem que usar essa classe**, nunca refazer a conta.
 lucro líquido = receita
               − custo dos produtos
               − taxas dos canais
-              − frete pago pela loja
+              − frete pago pela loja (Correios, Melhor Envio, Flex)
+              − insumos (embalagem por pedido + tela Insumos)   ← desde 12/11/2026
               − anúncios (consumo)
               − imposto (Simples Nacional)      ← em todas as telas desde 18/10/2026
 ```
@@ -136,9 +137,64 @@ Shopee (API, jul–out; os não pagos ficam de fora de propósito), TikTok e Ama
 - **Extrato do TikTok:** regra 3 de `removerLinhasSuperadas` tira a linha "Pagos" repetida com ID provisório e definitivo; a regra 2 olha `updated_at`, para não apagar GMV Max real do mesmo arquivo.
 - **Cobranças sem pedido na linha de taxas** (`ContributionMargin::cobrancasSemPedido`): Full e Minha página do ML e DIFAL da Shopee (`financeiro:lancamentos`, tabela `financeiro_lancamentos`), reembolso e cobrança de pedido cancelado do TikTok, frete recebido no Mercado Pago, etiqueta de pedido fora da receita.
 - **Ao levar à produção, dados a acertar uma vez:** `tiktok:limpar-extrato`, reimportar o último demonstrativo do TikTok, `ads:sync-spend --dias=60`, `financeiro:lancamentos --desde=2026-05-01`, `orders:recalcular-taxas --desde=2026-07-01 --canal=shopee`.
-- **Fora daqui:** custo sem histórico, insumos de R$ 2 por pedido, imposto real da guia DAS.
+- **Fora daqui:** custo sem histórico, imposto real da guia DAS (insumos entraram em 12/11/2026, abaixo).
 
-## Correções de 2026-11-02 (TikTok)
+## Lacunas fechadas em 12/11/2026 (pedido do Lira)
 
-- **Trava de duplicidade:** cada importação compara o extrato do banco com a aba Pagamentos (`conferirPagamentos`). Soma acima do valor pago abre alerta em Sistema › Alertas e sai no aviso da importação; some quando bate. A remoção continua em `removerLinhasSuperadas`.
-- **Taxa estimada:** base = o que o cliente pagou (total − frete), não o subtotal, mais o ajuste calibrado nos pedidos liquidados dos últimos 60 dias. Conferido com os dados de produção em 02/11: set/2026 −1,9% e out/2026 +2,5% contra a taxa real (antes −8,6% e +6,0%). Os mesmos pedidos entram na calibragem, então não é teste independente.
+- **Insumos** (linha nova `insumos`, entra na margem): `insumos_embalagem` = `LOJA_INSUMOS_POR_PEDIDO` (R$ 2,00) × pedidos de venda efetiva que a loja embala (Full do ML fica de fora: `channel_shipments.shipping_method = fulfillment`); `insumos_lancados` = tela **Financeiro › Insumos** (`insumos_lancamentos`, só admin), pela data do lançamento. Em `porCanal()` os lançamentos são rateados pelos pedidos embalados do período (sem pedido, tudo no `loja`), então `periodo()` continua igual à soma dos canais. Em `porItem()` ficam em `canal.insumos_lancados`, como o ADS.
+- **Frete do Melhor Envio:** `correios()` soma também `melhor_envio_envios.preco` das etiquetas `paga`/`gerada` não canceladas, no mês da venda; o TURBO é abatido também de pedido com etiqueta ME; etiqueta ME de pedido fora da venda vai para `cobrancasSemPedido`.
+- **Devolução concluída sai da venda** (`semDevolucao()` e `Order::vendaEfetiva()`): caso `devolucao` com produto de volta (situação conferida/entregue ou `return_status = delivered`, salvo veredito "não recebemos") ou NF-e de devolução de venda autorizada referenciando a chave da nota do pedido. Simplificação: vale para o pedido inteiro; a taxa do canal sai junto (Shopee/ML devolvem a comissão no reembolso total); o frete pago pela loja continua custo (via `cobrancasSemPedido`).
+- **Meta da FerraKora:** `ads:sync-spend` grava a conta `FERRAKORA_META_ADS_AD_ACCOUNT_ID` (config `services.meta_ads.ferrakora_ad_account_id`) com canal `ferrakora`, que é o canal dos pedidos da FerraKora no `porCanal()`.
+- **Custo do produto pela compra real (tela Financeiro › Compras, só admin):** reaproveita `purchase_orders`/`purchase_order_items` com `origem = compra`. Custo efetivo por unidade = valor pago + frete e outros custos da compra rateados pelo valor de cada item (`CustoDaCompra::ratear`). `products.cost_price` só muda pelo botão "Atualizar custo do produto" (item pai leva o custo às variações); o item guarda custo anterior, quando e quem aplicou. Entrada no estoque é opcional (desligada por padrão, usa o `StockManager` do "Receber" dos pedidos de compra). XML da NF-e de compra pré-preenche fornecedor (CNPJ/nome) e itens (GTIN, SKU = cProd, nome).
+
+## Lucro por pedido dos sites (25/11/2026)
+
+Card "Últimos pedidos dos sites" no Resultado do painel de E-commerces
+(`LucroPorPedido`, só com `financeiro.view`). Mesmas peças da `ContributionMargin`,
+olhando um pedido: receita (`receitaSql`) − produto (`custoSql`) − frete
+(Correios + Melhor Envio pago − TURBO) − taxa (`order_channel_fees`; sem linha,
+estimada: Pix 0,99%, cartão 4,98%, boleto R$ 3,49 — `config/ofertas.php`) −
+imposto (alíquota × nota, ou receita) − insumos (R$ por pedido + parte dos
+lançamentos da tela Insumos) − anúncio do dia da loja (`channel_ad_spends`,
+Meta da KazaKora como `loja`) ÷ pedidos pagos da loja no dia.
+
+Soma dos pedidos × painel: igual, exceto (1) taxa estimada, que o painel só conta
+quando a linha existe; (2) anúncio de dia sem pedido pago, que não cai em pedido;
+(3) `cobrancasSemPedido` (etiqueta de pedido cancelado); (4) centavos de
+arredondamento do imposto.
+
+## Oferta Relâmpago com 22% de lucro líquido (27/11/2026)
+
+Botão "Preço com 22% de lucro" em Marketing › Ofertas Relâmpago. Conta em
+`App\Modules\Catalog\Support\LucroDaRelampago`, com as peças da `ContributionMargin`:
+
+```
+venda  = preço do anúncio na oferta + frete embutido (ofertas.frete_estimado, R$ 25)
+lucro  = venda × (1 − imposto − taxa do pagamento no pior caso entre cartão e Pix)
+         − custo − frete pago (R$ 25) − insumos (insumosPorPedido)
+margem = lucro ÷ venda  ≥ 22%
+```
+
+Desconto arredondado para baixo no centésimo de % (o preço nunca fica abaixo do da conta).
+Sem custo cadastrado ou sem espaço para desconto, o botão avisa e não aplica.
+
+## "Compre 1, o 2º sai por R$ X" (27/11/2026)
+
+Cupom do dia `LEVE2` + DDMM (ex. `LEVE22811`), criado por `php artisan loja:cupom-leve2`
+(meia-noite de São Paulo e de hora em hora, sem reativar o que foi desligado à mão),
+só na KazaKora. Conta em `App\Modules\Checkout\Support\LeveDois`, config `config/leve_dois.php`.
+
+```
+X = (custo + frete incremental + R$ 20) ÷ fatia do pior caso
+fatia = min(1 − cartão 4,98%, (1 − Pix do produto) × (1 − taxa Pix 0,99%)) − imposto (aliquotaSimples)
+frete incremental = ofertas.frete_estimado (R$ 25) × kg tarifável começado (mín. 1 kg)
+X arredondado para cima em ,90 ou ,99; fora se X >= preço de cadastro (sem frete) ou sem custo
+```
+
+- Insumos e anúncio não entram (mesma caixa, mesmo clique).
+- No checkout cada par (2ª, 4ª…) sai por X; não acumula com Oferta do Dia/Relâmpago nem com
+  desconto de kit. A caixa única desses itens sai do cupom (o X já paga o frete da 2ª), então o
+  par custa exatamente "1 unidade + X". O Pix desses pedidos vale sobre o que sobra depois do cupom.
+- Registro: `orders.coupon_code` e, por item, `order_items.leve2_unidades`, `leve2_preco_normal`,
+  `leve2_preco`, `leve2_desconto` (soma = desconto do cupom no pedido).
+- JSON público para os posts: `GET /api/promocao-do-dia`.

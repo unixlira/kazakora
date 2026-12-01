@@ -27,8 +27,11 @@ export const sidebarSections = [
         heading: 'Painel',
         direto: true,
         items: [
-            { label: 'Fluxo de Caixa', href: '/admin/fluxo-de-caixa', icon: 'fas fa-money-bill-transfer', cor: 'verde', permission: 'financeiro.view' },
-            { label: 'Indicadores', href: '/admin/indicadores', icon: 'fas fa-square-poll-vertical', cor: 'indigo', permission: 'relatorios.view' },
+            // Marketplaces x E-commerces (Lira, 17/11/2026): "separa tudo, de um
+            // lado só marketplaces, do outro meus e-commerces, nunca somar".
+            // Cada item abre o painel do grupo (Resultado, Vendas, Indicadores...).
+            { label: 'Marketplaces', href: '/admin/painel/marketplaces', icon: 'fas fa-store', cor: 'verde', permission: ['financeiro.view', 'relatorios.view'] },
+            { label: 'E-commerces', href: '/admin/painel/ecommerces', icon: 'fas fa-cart-shopping', cor: 'indigo', permission: ['financeiro.view', 'relatorios.view'] },
         ],
     },
     {
@@ -48,14 +51,6 @@ export const sidebarSections = [
         ],
     },
     {
-        // Afiliados (pedido do Lira 2026-10-26): produtos escolhidos para
-        // virar anúncio de afiliado, uma tela por canal. Começa pela Shopee.
-        heading: 'Afiliados',
-        items: [
-            { label: 'Shopee', href: '/admin/afiliados/shopee', icon: 'fas fa-handshake', marca: 'shopee', permission: 'cadastros.view' },
-        ],
-    },
-    {
         // Oportunidades (pedido do Lira 2026-10-12): Google e TikTok (antes
         // submenu do Radar) e os mais vendidos de TERCEIROS em cada
         // marketplace (correção do Lira 2026-10-12: não são as vendas da
@@ -67,6 +62,10 @@ export const sidebarSections = [
             { label: 'TikTok', href: '/admin/radar/tiktok', icon: 'fab fa-tiktok', marca: 'tiktok', permission: 'relatorios.view' },
             { label: 'Mercado Livre', href: '/admin/oportunidades/mercado-livre', icon: 'fas fa-chart-simple', marca: 'mercado-livre', permission: 'relatorios.view' },
             { label: 'Shopee', href: '/admin/oportunidades/shopee', icon: 'fas fa-arrow-trend-up', marca: 'shopee', permission: 'relatorios.view' },
+            // KazaKora (Lira, 2026-11-18): produtos físicos que estão escalando
+            // na Biblioteca de Anúncios, com termômetro e fábrica de criativos.
+            // Ícone = o favicon sem fundo, no laranja do tema.
+            { label: 'KazaKora', href: '/admin/oportunidades/kazakora', logo: '/images/marca/icone-menu-kazakora.png', permission: 'relatorios.view' },
         ],
     },
     {
@@ -77,8 +76,6 @@ export const sidebarSections = [
         items: [
             { label: 'Curva ABC Mercado Livre', href: '/admin/estatisticas/curva-abc/mercado-livre', icon: 'fas fa-chart-column', marca: 'mercado-livre', permission: 'financeiro.view' },
             { label: 'Curva ABC Shopee', href: '/admin/estatisticas/curva-abc/shopee', icon: 'fas fa-chart-bar', marca: 'shopee', permission: 'financeiro.view' },
-            // Análise Profunda de Conta (pedido do Lira 2026-10-26).
-            { label: 'Análise Profunda Shopee', href: '/admin/estatisticas/analise-profunda/shopee', icon: 'fas fa-microscope', marca: 'shopee', permission: 'financeiro.view' },
         ],
     },
     {
@@ -132,10 +129,18 @@ export const sidebarSections = [
         heading: 'Financeiro',
         items: [
             { label: 'Resultado e margem', href: '/admin/dashboard-financeiro', icon: 'fas fa-chart-line', cor: 'verde', permission: 'financeiro.view' },
+            // Plataformas e E-commerces (16/11/2026) saiu do menu em 17/11/2026:
+            // virou a seção "Mês a mês" de Painel › Marketplaces / E-commerces.
             { label: 'Notas fiscais', href: '/admin/notas-fiscais', icon: 'fas fa-file-invoice', cor: 'azul', permission: 'pedidos.view', badgeKey: 'fiscalDuplicidades' },
             { label: 'Fechamento fiscal', href: '/admin/notas-fiscais/fechamento', icon: 'fas fa-calendar-check', cor: 'ciano', permission: 'pedidos.view' },
             { label: 'Custo do Flex', href: '/admin/integracoes/mercado-livre/flex', icon: 'fas fa-file-invoice-dollar', marca: 'mercado-livre', permission: 'configuracoes.integracoes' },
             { label: 'Extratos do TikTok', href: '/admin/arquivos-tiktok', icon: 'fab fa-tiktok', marca: 'tiktok', permission: 'financeiro.view' },
+            // Insumos (pedido do Lira em 12/11/2026): material de escritório e
+            // galpão que entra no lucro. Só admin (rota com middleware admin).
+            { label: 'Insumos', href: '/admin/insumos', icon: 'fas fa-box-open', cor: 'ambar', permission: 'configuracoes.auditoria' },
+            // Compras (pedido do Lira em 12/11/2026): o custo do produto sai do
+            // que a loja pagou. Só admin (rota com middleware admin).
+            { label: 'Compras', href: '/admin/compras', icon: 'fas fa-basket-shopping', cor: 'verde', permission: 'configuracoes.auditoria' },
             { label: 'Centros de custo', href: '/admin/centros-de-custo', icon: 'fas fa-sitemap', cor: 'violeta', permission: 'cadastros.view' },
             { label: 'Relatórios', href: '/admin/relatorios', icon: 'fas fa-chart-pie', cor: 'indigo', permission: 'relatorios.view' },
         ],
@@ -169,6 +174,10 @@ export const sidebarSections = [
             // da Meta, abrindo o gerenciamento de campanhas. O resumo de gasto
             // (/admin/publicidade/meta-ads) fica no botão "Gasto e resultados".
             { label: 'Meta', href: '/admin/publicidade/meta-ads/campanhas', icon: 'fab fa-meta', marca: 'meta', permission: 'financeiro.view' },
+            // Leitura das campanhas (2026-11-25): conjunto a conjunto, semáforo e "O que fazer".
+            { label: 'Leitura das campanhas', href: '/admin/publicidade/meta-ads/leitura', icon: 'fas fa-traffic-light', cor: 'verde', permission: 'financeiro.view' },
+            // Régua de CPA (2026-11-25): do custo ao CPA alvo e ao plano de teste, método do professor.
+            { label: 'Régua de CPA', href: '/admin/publicidade/regua-cpa', icon: 'fas fa-ruler-horizontal', cor: 'azul', permission: 'financeiro.view' },
             // Criativos, Infoprodutos e Comportamento (2026-11-19): anúncio a anúncio, funil e mapa de cliques.
             { label: 'Criativos', href: '/admin/publicidade/criativos', icon: 'fas fa-photo-film', cor: 'violeta', permission: 'financeiro.view' },
             { label: 'Infoprodutos', href: '/admin/publicidade/infoprodutos', icon: 'fas fa-filter-circle-dollar', cor: 'verde', permission: 'financeiro.view' },
@@ -187,9 +196,6 @@ export const sidebarSections = [
         heading: 'Atendimento',
         items: [
             { label: 'WhatsApp', href: '/admin/whatsapp/conversas', icon: 'fas fa-comments', marca: 'whatsapp', permission: 'pedidos.view', badgeKey: 'whatsappNaoLidas', alertaNoTitulo: true },
-            // Direct e Messenger (2026-10-27): uma tela por rede, para saber de onde veio.
-            { label: 'Instagram', href: '/admin/instagram/conversas', icon: 'fab fa-instagram', marca: 'instagram', permission: 'pedidos.view', badgeKey: 'instagramNaoLidas', alertaNoTitulo: true },
-            { label: 'Facebook', href: '/admin/facebook/conversas', icon: 'fab fa-facebook-messenger', marca: 'meta', permission: 'pedidos.view', badgeKey: 'facebookNaoLidas', alertaNoTitulo: true },
             { label: 'E-mails do site', href: '/admin/mensagens-site', icon: 'fas fa-envelope', cor: 'azul', permission: 'pedidos.view', badgeKey: 'emailsSiteNaoLidos', alertaNoTitulo: true },
             // Perguntas MK Place (2026-10-20): perguntas dos anúncios; a Manuela
             // atende e o contador mostra as que esperam uma pessoa. alertaFixo:
@@ -199,10 +205,14 @@ export const sidebarSections = [
             // Cancelamentos (2026-11-17): cliente pediu para cancelar compra já postada.
             { label: 'Cancelamentos', href: '/admin/cancelamentos', icon: 'fas fa-ban', cor: 'vermelho', permission: 'pedidos.view', badgeKey: 'cancelamentosPendentes', alertaNoTitulo: true },
             { label: 'Clientes', href: '/admin/clientes', icon: 'fas fa-users', cor: 'ciano', permission: 'pedidos.view' },
-            { label: 'Carrinhos abandonados', href: '/admin/carrinhos-abandonados', icon: 'fas fa-cart-arrow-down', cor: 'laranja', permission: 'pedidos.view' },
-            // Sequência de carrinho abandonado (2026-11-21): WhatsApp e e-mail, sem desconto.
-            { label: 'Sequência de carrinho', href: '/admin/carrinhos-abandonados/sequencia', icon: 'fas fa-paper-plane', cor: 'laranja', permission: 'pedidos.view' },
+            // Clientes dos sites (2026-11-16): contas criadas na KazaKora e na FerraKora, só leitura.
+            { label: 'Clientes dos sites', href: '/admin/clientes-dos-sites', icon: 'fas fa-id-card', cor: 'azul', permission: 'pedidos.view' },
+            // Newsletter (2026-11-24): inscritos do bloco antes do rodapé e o resumo do blog por e-mail.
+            { label: 'Newsletter', href: '/admin/newsletter', icon: 'fas fa-envelope-open-text', cor: 'azul', permission: 'pedidos.view' },
+            // Leads de materiais (2026-11-26): quem baixou o Guia de Viagem grátis da FerraKora.
+            { label: 'Leads de materiais', href: '/admin/leads-materiais', icon: 'fas fa-file-arrow-down', cor: 'azul', permission: 'pedidos.view' },
             // Leads (2026-11-06): o que o cliente digita no checkout, campo a campo, em tempo real.
+            // Desde 25/11/2026 é a tela única: também os carrinhos abandonados e a sequência de remarketing.
             { label: 'Leads', href: '/admin/leads', icon: 'fas fa-user-clock', cor: 'laranja', permission: 'pedidos.view' },
         ],
     },
@@ -228,13 +238,11 @@ export const sidebarSections = [
             { label: 'Alertas', href: '/admin/alertas', icon: 'fas fa-triangle-exclamation', cor: 'vermelho', permission: 'configuracoes.auditoria' },
             { label: 'Logs', href: '/admin/logs', icon: 'fas fa-terminal', cor: 'cinza-azul', permission: 'configuracoes.auditoria' },
             { label: 'Auditoria', href: '/admin/auditoria', icon: 'fas fa-clipboard-list', cor: 'indigo', permission: 'configuracoes.auditoria' },
-            // Cliques do painel (2026-10-25): o que a equipe usa e o que ninguém usa.
-            { label: 'Cliques do painel', href: '/admin/relatorios/cliques', icon: 'fas fa-arrow-pointer', cor: 'ciano', permission: 'configuracoes.auditoria' },
             // Visitas por site (2026-10-12), só admin igual a Logs. Nomes e ordem
             // definidos pelo Lira em 12/10: BeautyKora, Ferrakora, Kazakora.
-            // Pedidos do site FerraKora (2026-10-15): a lista de pedidos filtrada pelo site.
-            { label: 'Pedidos Ferrakora', href: '/admin/pedidos?marketplace=ferrakora', icon: 'fas fa-box', marca: 'ferrakora', permission: 'pedidos.view' },
-            { label: 'Produtos Ferrakora', href: '/admin/produtos-ferrakora', icon: 'fas fa-screwdriver-wrench', marca: 'ferrakora', permission: 'configuracoes.auditoria' },
+            // Pedidos e Produtos Ferrakora saíram do menu Sistema (Lira 28/11/2026: dá
+            // para ver em outras telas). As rotas continuam: /admin/pedidos?marketplace=ferrakora
+            // e /admin/produtos-ferrakora.
             { label: 'Visitas BeautyKora', href: '/admin/visitas-beautykora', icon: 'fas fa-shoe-prints', marca: 'beautykora', permission: 'configuracoes.auditoria' },
             { label: 'Visitas Ferrakora', href: '/admin/visitas-ferrakora', icon: 'fas fa-shoe-prints', marca: 'ferrakora', permission: 'configuracoes.auditoria' },
             { label: 'Visitas Kazakora', href: '/admin/visitas-site', icon: 'fas fa-shoe-prints', marca: 'kazakora', permission: 'configuracoes.auditoria' },

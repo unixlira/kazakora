@@ -19,9 +19,6 @@ const props = defineProps({
     site: { type: Object, default: () => ({ chave: 'kazakora', nome: 'Kazakora', base: '/admin/visitas-site' }) },
 });
 
-// Selos de segurança do rodapé (cliques no olho).
-const SELOS = [['google', 'Site Browsing Verificado'], ['reclame_aqui', 'Reclame Aqui'], ['norton', 'Norton Safe Web']];
-
 // Cor do selo de origem (classes inteiras para o Tailwind achar).
 const CORES_ORIGEM = {
     instagram: 'bg-pink-100 text-pink-700 dark:bg-pink-900/40 dark:text-pink-300',
@@ -424,6 +421,8 @@ const confirmarApagar = () => {
                             <li v-for="(e, i) in detalhe.dados.entradas" :key="i" class="text-sm">
                                 <div class="flex flex-wrap items-center gap-2">
                                     <span class="rounded-full px-2.5 py-0.5 text-xs font-medium" :class="corOrigem(e.chave)">{{ e.rotulo }}</span>
+                                    <span v-if="e.organico" class="rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:border-emerald-700 dark:bg-emerald-950/40 dark:text-emerald-300"
+                                        title="Veio de post, newsletter, WhatsApp ou busca, sem anúncio">Orgânico</span>
                                     <span class="text-xs tabular-nums text-slate-500 dark:text-slate-400">{{ e.quando }}</span>
                                     <span class="text-xs text-slate-500 dark:text-slate-400">entrou em <span class="font-mono">{{ e.path }}</span></span>
                                 </div>
@@ -449,20 +448,6 @@ const confirmarApagar = () => {
                             Só navegação interna nesse período (a entrada no site foi antes do período escolhido).
                         </p>
                     </section>
-                    <section v-if="detalhe.dados && !detalhe.carregando" class="mx-4 mt-2 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)]/40 p-4" aria-labelledby="visitante-selos">
-                        <h3 id="visitante-selos" class="mb-2 text-sm font-semibold">
-                            <i class="fas fa-shield-halved mr-1" aria-hidden="true"></i> Selos de Segurança
-                        </h3>
-                        <p class="mb-2 text-xs text-slate-500 dark:text-slate-400">
-                            IP: <span class="font-mono" data-testid="detalhe-ip">{{ detalhe.dados.ip ?? 'anonimizado' }}</span>
-                        </p>
-                        <dl class="grid gap-2 text-sm sm:grid-cols-3">
-                            <div v-for="[chave, nome] in SELOS" :key="chave" class="rounded-md border border-[var(--surface-border)] bg-[var(--surface)] px-3 py-2">
-                                <dt class="text-xs text-slate-500 dark:text-slate-400">{{ nome }}</dt>
-                                <dd class="text-lg font-semibold tabular-nums" :data-testid="`selo-${chave}`">{{ numero(detalhe.dados.selos?.[chave] ?? 0) }} {{ (detalhe.dados.selos?.[chave] ?? 0) === 1 ? 'clique' : 'cliques' }}</dd>
-                            </div>
-                        </dl>
-                    </section>
                     <CardLocalizacao v-if="detalhe.dados && !detalhe.carregando" :localizacao="detalhe.dados.localizacao" :total="detalhe.dados.total" />
                     <section v-if="detalhe.dados" class="mx-2 mb-3 mt-2 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)] px-4 py-3"
                         aria-labelledby="cookies-titulo">
@@ -486,27 +471,12 @@ const confirmarApagar = () => {
                         </ul>
                         <p v-else class="mt-2 text-sm text-slate-500 dark:text-slate-400">
                             Nenhum cookie registrado para este visitante no período. A lista de cookies só é gravada
-                            a partir de 12/10/2026 e somente de quem aceitou os cookies (no aviso de cookies ou no checkout). As páginas
+                            a partir de 12/10/2026 e somente de quem aceitou os cookies (no checkout). As páginas
                             abertas aparecem em Rotas visitadas mesmo sem o aceite.
                         </p>
                         <p class="mt-2 text-xs text-slate-400">
                             Só aparecem cookies de identificação e marketing. Sessão, login e token de segurança nunca são gravados.
                         </p>
-                    </section>
-                    <section v-if="detalhe.dados?.jornada" class="mx-4 mb-3 rounded-xl border border-[var(--surface-border)] p-4" aria-label="Jornada do carrinho">
-                        <h3 class="text-sm font-semibold">Jornada do carrinho · navegador</h3>
-                        <p class="text-xs text-slate-500">Até 300 eventos recentes no período. Intenção não confirma compra. Valores não informados não significam zero.</p>
-                        <p v-for="s in detalhe.dados.jornada.sessoes" :key="s.sessao" class="mt-2 text-xs">
-                            Sessão {{ s.sessao.slice(0, 8) }} · {{ s.adicoes }} adições · {{ s.remocoes }} remoções observadas
-                        </p>
-                        <ol class="mt-3 max-h-80 space-y-2 overflow-auto text-xs">
-                            <li v-for="e in detalhe.dados.jornada.timeline" :key="e.id" class="rounded border border-[var(--surface-border)] p-2">
-                                <strong>{{ e.evento }}</strong> · {{ e.jornada.estado }} · {{ e.quando }} · {{ e.jornada.motivo }}
-                                <div>Total: {{ e.jornada.antes?.total == null ? 'não informado' : moeda(e.jornada.antes.total / 100) }} → {{ e.jornada.depois?.total == null ? 'não informado' : moeda(e.jornada.depois.total / 100) }}</div>
-                                <div v-for="item in (e.jornada.depois?.items ?? [])" :key="item.product_id">ID {{ item.product_id }} · {{ item.quantity }}× · {{ moeda(item.unit_price / 100) }}</div>
-                                <details><summary>Snapshot antes/depois (centavos)</summary><pre class="overflow-auto whitespace-pre-wrap">{{ JSON.stringify({ antes: e.jornada.antes, depois: e.jornada.depois }, null, 2) }}</pre></details>
-                            </li>
-                        </ol>
                     </section>
                     <section v-if="detalhe.dados && !detalhe.carregando" class="mx-4 mb-3 mt-2 rounded-xl border border-[var(--surface-border)] bg-[var(--surface-muted)]/40 p-4"
                         aria-labelledby="visitante-rotas">
@@ -631,7 +601,7 @@ const confirmarApagar = () => {
                                         </div>
                                         <div>
                                             <dt class="text-slate-500 dark:text-slate-400">De onde veio</dt>
-                                            <dd>{{ v.origem?.rotulo ?? '—' }}<template v-if="v.origem?.utm_campaign"> · {{ v.origem.utm_campaign }}</template></dd>
+                                            <dd>{{ v.origem?.rotulo ?? '—' }}<template v-if="v.origem?.organico"> · <span class="font-semibold text-emerald-700 dark:text-emerald-300">Orgânico</span></template><template v-if="v.origem?.utm_campaign"> · {{ v.origem.utm_campaign }}</template></dd>
                                         </div>
                                         <div>
                                             <dt class="text-slate-500 dark:text-slate-400">Aparelho</dt>

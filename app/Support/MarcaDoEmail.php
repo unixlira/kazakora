@@ -23,6 +23,11 @@ use App\Modules\Checkout\Models\Order;
  * FerraKora): cor da faixa sob o logo, dos botões e dos links. Na FerraKora, o
  * índigo do site (#271E91, tailwind.config.js do ferrakora); na KazaKora, o
  * laranja de sempre.
+ *
+ * Beauty Kora (pedido do Lira 30/11/2026: "tá chegando tudo do BeautyKora com
+ * logo e paleta da KazaKora"): nome, logo, rosa, site, WhatsApp e CNPJ da
+ * Beauty Kora. O site ainda não tem área de pedidos, então o link do pedido
+ * é o rastreio público (não pede login).
  */
 class MarcaDoEmail
 {
@@ -31,6 +36,10 @@ class MarcaDoEmail
     {
         if ($order?->site_origem === Order::SITE_FERRAKORA) {
             return self::ferrakora();
+        }
+
+        if ($order?->site_origem === Order::SITE_BEAUTYKORA) {
+            return self::beautykora($order);
         }
 
         return self::kazakora($order);
@@ -54,6 +63,27 @@ class MarcaDoEmail
             'pedido' => $site.'/meus-pedidos',
             'rodape' => 'FerraKora | Grupo AlphaKora',
             'whatsapp_link' => 'https://wa.me/5511927206026',
+        ];
+    }
+
+    /** @return array{nome: string, logo: string, fundo_topo: string, cor: string, site: string, meus_pedidos: string, pedido: string, rodape: string, whatsapp_link: string, cnpj: string} */
+    public static function beautykora(?Order $order = null): array
+    {
+        $site = rtrim((string) config('services.beautykora.url', 'https://beautykora.com'), '/');
+        $rastreio = $order?->id ? route('rastreio.ver', $order->trackingRef()) : $site;
+
+        return [
+            'nome' => 'Beauty Kora',
+            // Logo do topo do site (ícone + BEAUTY KORA em rosa), em PNG para o programa de e-mail.
+            'logo' => url('/images/marca/beautykora-email.png'),
+            'fundo_topo' => '#ffffff',
+            'cor' => '#c2416b',
+            'site' => $site,
+            'meus_pedidos' => $rastreio,
+            'pedido' => $rastreio,
+            'rodape' => 'Beauty Kora',
+            'whatsapp_link' => 'https://wa.me/5511920424955',
+            'cnpj' => '65.604.590/0001-07',
         ];
     }
 

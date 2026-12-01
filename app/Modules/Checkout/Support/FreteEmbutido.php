@@ -3,6 +3,7 @@
 namespace App\Modules\Checkout\Support;
 
 use App\Modules\Catalog\Models\Product;
+use App\Modules\Checkout\Models\Coupon;
 use App\Modules\Checkout\Models\FreteCategoriaPacote;
 use App\Modules\Checkout\Services\CorreiosTabelaPorEstado;
 use App\Modules\Fiscal\Models\Company;
@@ -62,6 +63,12 @@ class FreteEmbutido
 
     private ?string $cepForcado = null;
 
+    /** paraProdutoNoDestino(): frete do CEP atual, sem o preço fixo da navegação. */
+    private bool $ignorarFixo = false;
+
+    /** Estado em que o cliente navegou no FerraKora/Beauty Kora, mandado pelo site (usarUfDaNavegacao). */
+    private ?string $ufNavegacaoInformada = null;
+
     /** @var array<string, ?array> tabela por CEP, nesta requisição */
     private array $tabelas = [];
 
@@ -77,6 +84,9 @@ class FreteEmbutido
 
     /** @var list<array>|null regras de frete que valem para o destino atual */
     private ?array $regras = null;
+
+    /** @var array<int, array{sku: ?string, cost_price: mixed}> sku e custo por produto, lidos do banco (dadoDoProduto) */
+    private array $dadosDoBanco = [];
 
     public function __construct(private readonly Request $request)
     {
@@ -95,6 +105,17 @@ class FreteEmbutido
     public function ligado(): bool
     {
         return $this->ligado;
+    }
+
+    /**
+     * Checkout do FerraKora e do Beauty Kora (preço único, 26/11/2026): o site
+     * devolve o estado em que o cliente viu os preços (uf_navegacao do resumo),
+     * porque o pedido chega pelo endereço do site, sem a região do IP.
+     */
+    public function usarUfDaNavegacao(?string $uf): void
+    {
+        $uf = strtoupper(trim((string) $uf));
+        $this->ufNavegacaoInformada = isset(CorreiosTabelaPorEstado::CAPITAIS[$uf]) ? $uf : null;
     }
 
     /** CEP do endereço de entrega do checkout: vale acima de cookie e IP. */
@@ -142,6 +163,10 @@ class FreteEmbutido
      */
     public function ufDaNavegacao(): ?string
     {
+        if ($this->ufNavegacaoInformada) {
+            return $this->ufNavegacaoInformada;
+        }
+
         $destino = $this->destino();
 
         return $destino['uf'] ?? CepUf::porCep($destino['cep'] ?? null);
@@ -178,42 +203,7 @@ class FreteEmbutido
     /** Valor somado ao preço do produto (0 com o serviço desligado). */
     public function acrescimo(Product $product): float
     {
-        if (! $this->ligado) {
-            return 0.0;
-        }
-
-        return $this->precoFixo()
-            ? $this->noDestinoFixo(fn () => $this->paraProduto($product)['embutido'])
-            : $this->paraProduto($product)['embutido'];
-    }
-
-    /** KazaKora com preço fixo (frete_embutido.cep_fixo): o preço não muda com o CEP/IP do cliente. */
-    public function precoFixo(): bool
-    {
-        return $this->site() === SiteAtual::KAZAKORA && strlen(self::digitos(config('frete_embutido.cep_fixo'))) === 8;
-    }
-
-    /**
-     * Roda $callback com o destino trocado pelo CEP de referência e volta ao
-     * do cliente. Origem "fixo": sem trava e sem regra de cidade do visitante.
-     *
-     * @template T
-     *
-     * @param  \Closure(): T  $callback
-     * @return T
-     */
-    private function noDestinoFixo(\Closure $callback): mixed
-    {
-        [$destino, $regras] = [$this->destino, $this->regras];
-        $cep = self::digitos(config('frete_embutido.cep_fixo'));
-        $this->destino = ['cep' => $cep, 'uf' => CepUf::porCep($cep), 'origem' => 'fixo'];
-        $this->regras = null;
-
-        try {
-            return $callback();
-        } finally {
-            [$this->destino, $this->regras] = [$destino, $regras];
-        }
+        return $this->ligado ? $this->paraProduto($product)['embutido'] : 0.0;
     }
 
     /**
@@ -225,7 +215,319 @@ class FreteEmbutido
     {
         $frete = $this->freteDoProduto($product);
 
-        return $this->semFreteEmbutido($product) ? [...$frete, 'correios' => $frete['correios'] ?? $frete['embutido'], 'embutido' => 0.0] : $frete;
+        if ($this->semFreteEmbutido($product)) {
+            return [...$frete, 'correios' => $frete['correios'] ?? $frete['embutido'], 'embutido' => 0.0];
+        }
+
+        $fixo = $this->fixoNaNavegacao($product, $frete);
+        if (empty($fixo['fixo'])) {
+            $final = $this->comPiso($product, $this->comTeto($product, $frete));
+            $this->lembrarVisto($product, $final['embutido']);
+
+            return $final;
+        }
+
+        // Preço que o cliente viu (pedido do Lira 2026-11-24): com o CEP de outra
+        // região o frete no preço fica o da 1ª tela, já com teto e piso, nunca
+        // recalculado pelo frete do CEP novo. O que faltar vira a linha "Frete"
+        // do checkout (diferenca em entregaDoCarrinho()).
+        $visto = $this->request->hasSession() ? $this->request->session()->get('frete_embutido.visto.'.$product->id) : null;
+        if ($visto !== null) {
+            return [...$fixo, 'embutido' => (float) $visto];
+        }
+
+        // Sessão de antes do "visto": teto e piso pela conta da região da 1ª tela.
+        $conta = $this->comPiso($product, $this->comTeto($product, [...$fixo, 'correios' => $fixo['embutido']]));
+
+        return [...$conta, 'correios' => $fixo['correios'], 'fixo' => true];
+    }
+
+    /**
+     * Frete de 1 unidade como se o cliente tivesse navegado do destino atual
+     * (mesmas regras, teto e piso), sem o preço fixo da navegação: é o frete
+     * que o CEP de entrega pede (base da diferença cobrada no checkout).
+     */
+    public function paraProdutoNoDestino(Product $product): array
+    {
+        $antes = $this->ignorarFixo;
+        $this->ignorarFixo = true;
+        try {
+            return $this->paraProduto($product);
+        } finally {
+            $this->ignorarFixo = $antes;
+        }
+    }
+
+    /**
+     * Frete do carrinho no CEP de entrega (pedido do Lira 2026-11-24), conta
+     * única da cotação do checkout e do fechamento do pedido:
+     * - embutido_fixo: frete que o cliente já paga no preço dos itens (o da
+     *   região em que navegou, menos o desconto da caixa única);
+     * - pac_real: frete que o CEP de entrega pede pelo mesmo carrinho;
+     * - diferenca: o que passa do embutido (0 = frete grátis, sem aviso).
+     *
+     * @return array{embutido_fixo: float, pac_real: float, diferenca: float}
+     */
+    public function diferencaDoCarrinho(Collection $itens): array
+    {
+        if (! $this->ligado || $itens->isEmpty()) {
+            return ['embutido_fixo' => 0.0, 'pac_real' => 0.0, 'diferenca' => 0.0];
+        }
+
+        $entrega = $this->entregaDoCarrinho($itens);
+
+        return [
+            'embutido_fixo' => (float) ($entrega['embutido'] ?? 0),
+            'pac_real' => (float) ($entrega['pac_real'] ?? $entrega['embutido'] ?? 0),
+            'diferenca' => (float) ($entrega['diferenca'] ?? 0),
+        ];
+    }
+
+    /**
+     * Entrega Expressa por SEDEX (o antigo TURBO) com o preço fixo da
+     * navegação: cobra o SEDEX menos o frete que já está no preço. O TURBO de
+     * entregaDoCarrinho() é o SEDEX menos o frete do destino; somando a
+     * diferença (destino − embutido, negativa quando o embutido passa) fica
+     * SEDEX − embutido. Sem preço fixo, o mesmo TURBO de sempre.
+     *
+     * @param  array{embutido?: float, pac_real?: float, turbo: ?array}  $entrega  entregaDoCarrinho()
+     */
+    public static function expressaPeloEmbutido(array $entrega, ?array $turbo = null): ?array
+    {
+        $turbo ??= $entrega['turbo'] ?? null;
+        if (! $turbo) {
+            return null;
+        }
+
+        $ajuste = (float) ($entrega['pac_real'] ?? $entrega['embutido'] ?? 0) - (float) ($entrega['embutido'] ?? 0);
+
+        return [...$turbo, 'preco' => round(max(0.0, (float) $turbo['preco'] + $ajuste), 2)];
+    }
+
+    /**
+     * Teto do frete somado ao preço (pedido do Lira em 2026-11-10: "fretes
+     * altos em lugares mais longe"; no mesmo dia, "aplica em todos os
+     * produtos", bike e árvore incluídas). Com o Melhor Envio a parafusadeira
+     * somava R$ 19 em SP e R$ 49 no Norte. Acima do teto a loja paga a
+     * diferença (o custo real fica em "correios"), MAS só até onde sobra a
+     * margem mínima: ACHADO REAL 2026-11-10, com o teto puro 18 produtos
+     * baratos davam prejuízo no Norte (bomba de ar de R$ 44,56 no AM perdia
+     * R$ 18,52). Produto sem custo cadastrado não ganha teto.
+     */
+    private function comTeto(Product $product, array $frete): array
+    {
+        $teto = (float) config('frete_embutido.teto_embutido', 0);
+        if ($teto <= 0 || $frete['embutido'] <= $teto) {
+            return $frete;
+        }
+
+        if (in_array($this->categoria($product), (array) config('frete_embutido.teto_fora', []), true)) {
+            return $frete;
+        }
+
+        $absorver = min($frete['embutido'] - $teto, $this->folgaParaAbsorver($product, $frete));
+        if ($absorver < 0.01) {
+            return $frete;
+        }
+
+        return [...$frete, 'correios' => $frete['correios'] ?? $frete['embutido'], 'embutido' => round($frete['embutido'] - $absorver, 2), 'teto' => true];
+    }
+
+    /**
+     * Piso de margem (pedido do Lira em 2026-11-10, "aumenta a margem nessas
+     * regiões, pois temos que vender"): onde o frete real deixa a venda no
+     * prejuízo (cerca de 30 produtos baratos em estados longe, ex. bomba de ar
+     * de R$ 60,49 no AM perdia R$ 4,55), o frete somado sobe até sobrar a
+     * margem mínima. Só onde daria prejuízo: produto com lucro, mesmo abaixo
+     * de 10%, não muda. Produto sem custo cadastrado fica como está.
+     */
+    private function comPiso(Product $product, array $frete): array
+    {
+        if (! config('frete_embutido.piso_margem', true)) {
+            return $frete;
+        }
+
+        $conta = $this->contaDaMargem($product, $frete);
+        if ($conta === null || $conta['preco'] >= $conta['minimo_sem_lucro']) {
+            return $frete;
+        }
+
+        $novo = ceil(($conta['minimo'] - $conta['base']) * 100) / 100;
+
+        return [...$frete, 'correios' => $frete['correios'] ?? $frete['embutido'], 'embutido' => max($frete['embutido'], $novo), 'piso' => true];
+    }
+
+    /** @var array<int, ?float> custo do produto pai, por id */
+    private array $custosDosPais = [];
+
+    /**
+     * Quanto do frete a loja pode pagar mantendo a margem mínima
+     * (frete_embutido.teto_margem_minima, % do preço).
+     */
+    private function folgaParaAbsorver(Product $product, array $frete): float
+    {
+        $conta = $this->contaDaMargem($product, $frete);
+
+        return $conta === null ? 0.0 : max(0.0, round($conta['preco'] - $conta['minimo'], 2));
+    }
+
+    /**
+     * Preço sem frete (base), preço com o frete somado, e os preços que deixam
+     * margem zero e a margem mínima. Margem = preço × (1 − imposto − taxa do
+     * pagamento) − custo − frete real − insumos. null: produto sem custo.
+     *
+     * @return array{base: float, preco: float, minimo: float, minimo_sem_lucro: float}|null
+     */
+    private function contaDaMargem(Product $product, array $frete): ?array
+    {
+        $custo = (float) ($this->dadoDoProduto($product, 'cost_price') ?: 0);
+        if ($custo <= 0 && $product->parent_product_id) {
+            $pai = $product->parent_product_id;
+            $this->custosDosPais[$pai] ??= Product::query()->whereKey($pai)->value('cost_price');
+            $custo = (float) ($this->custosDosPais[$pai] ?? 0);
+        }
+        if ($custo <= 0) {
+            return null;
+        }
+
+        $promocional = $product->precoPromocional();
+        $base = $promocional !== null ? min($product->precoSemOferta(), $promocional) : $product->precoSemOferta();
+        $gastos = $custo + (float) ($frete['correios'] ?? $frete['embutido']) + (float) config('frete_embutido.teto_insumos', 2);
+        $taxas = ((float) config('loja.simples.aliquota', 4.5) + (float) config('frete_embutido.teto_taxa_pagamento', 5)) / 100;
+
+        // Cupom só deste produto valendo agora (BLACKFRIDAY30 do massageador, 2026-11-12):
+        // a conta é feita no preço que o cliente paga com o cupom, e a margem mínima
+        // passa a ser a do cupom (0 = só não dar prejuízo).
+        $cupom = $promocional === null ? $this->cupomDoProduto($product) : 0.0;
+        $fator = 1 - $cupom / 100;
+        $margem = $cupom > 0
+            ? (float) config('frete_embutido.piso_margem_com_cupom', 0)
+            : (float) config('frete_embutido.teto_margem_minima', 10);
+        $fatia = 1 - $taxas - $margem / 100;
+        if ($fatia <= 0 || $taxas >= 1 || $fator <= 0) {
+            return null;
+        }
+
+        return ['base' => $base, 'preco' => $base + $frete['embutido'], 'minimo' => $gastos / ($fator * $fatia), 'minimo_sem_lucro' => $gastos / ($fator * (1 - $taxas))];
+    }
+
+    /** @var array<int, float>|null maior % de cupom ativo por id de produto (cupons só de produtos escolhidos) */
+    private ?array $cuponsDosProdutos = null;
+
+    public const CACHE_CUPONS = 'frete-embutido:cupons-produto';
+
+    /**
+     * Maior desconto (%) de cupom ativo agora, de produtos escolhidos, que vale
+     * para este produto no site atual. Cupom do carrinho todo não entra: ele
+     * não é anunciado por produto.
+     */
+    private function cupomDoProduto(Product $product): float
+    {
+        if ($this->cuponsDosProdutos === null) {
+            // Só os dados do cupom no cache (vale para todos os sites); o filtro do site é aqui.
+            $cupons = rescue(fn () => Cache::remember(self::CACHE_CUPONS, now()->addMinutes(5), fn () => Coupon::query()
+                ->where('is_active', true)
+                ->where('discount_type', Coupon::TYPE_PERCENTAGE)
+                ->whereNotNull('produtos')
+                ->where(fn ($q) => $q->whereNull('starts_at')->orWhere('starts_at', '<=', now()))
+                ->where(fn ($q) => $q->whereNull('expires_at')->orWhere('expires_at', '>=', now()))
+                ->get()
+                ->map(fn (Coupon $c) => ['produtos' => array_map('intval', (array) $c->produtos), 'pct' => (float) $c->discount_value, 'so_kazakora' => (bool) $c->so_kazakora])
+                ->all()), [], false);
+
+            $this->cuponsDosProdutos = [];
+            foreach ((array) $cupons as $c) {
+                if ($c['so_kazakora'] && $this->site() !== SiteAtual::KAZAKORA) {
+                    continue;
+                }
+                foreach ($c['produtos'] as $id) {
+                    $this->cuponsDosProdutos[$id] = max($this->cuponsDosProdutos[$id] ?? 0.0, $c['pct']);
+                }
+            }
+        }
+
+        return (float) ($this->cuponsDosProdutos[(int) $product->id] ?? ($product->parent_product_id ? ($this->cuponsDosProdutos[(int) $product->parent_product_id] ?? 0) : 0));
+    }
+
+    /**
+     * Preço fixo na navegação (pedido do Lira em 2026-10-25): o frete somado
+     * ao produto na primeira tela em que o visitante o viu (pela região dele:
+     * CEP digitado ou estado pelo IP) fica guardado na sessão e vale na
+     * vitrine, no produto, no carrinho, no checkout e no pagamento, mesmo que
+     * o CEP mude depois. O custo real da caixa (correios) continua o do
+     * destino atual: a loja paga a diferença.
+     */
+    private function fixoNaNavegacao(Product $product, array $frete): array
+    {
+        if (! $this->guardaPrecoFixo()) {
+            return $this->fixoDosOutrosSites($product, $frete);
+        }
+
+        $chave = 'frete_embutido.fixo.'.$product->id;
+        $fixo = $this->request->session()->get($chave);
+        if ($fixo === null) {
+            $this->request->session()->put($chave, $frete['embutido']);
+
+            return $frete;
+        }
+
+        if (abs((float) $fixo - $frete['embutido']) < 0.005) {
+            return $frete;
+        }
+
+        return [...$frete, 'correios' => $frete['correios'] ?? $frete['embutido'], 'embutido' => (float) $fixo, 'fixo' => true];
+    }
+
+    /**
+     * Preço único no FerraKora e no Beauty Kora (incidente 26/11/2026): o card
+     * mostra o frete da região de quem navega (IP) e o checkout trocava pelo
+     * do CEP de entrega, então o mesmo produto subia de R$ 236,52 para
+     * R$ 244,15 (CE) ou R$ 247,00 (AM) só no checkout. Como na KazaKora, o
+     * item fica com o frete da região da navegação e o que o CEP pedir a
+     * mais vira a linha "Frete" (diferenca de entregaDoCarrinho()). Sem a
+     * região da navegação (nem IP nem uf_navegacao), fica o do CEP.
+     */
+    private function fixoDosOutrosSites(Product $product, array $frete): array
+    {
+        if (! $this->ligado || $this->ignorarFixo || ! $this->cepForcado || ! config('frete_embutido.fixo_na_navegacao', true)
+            || $this->site() === SiteAtual::KAZAKORA) {
+            return $frete;
+        }
+
+        $uf = $this->ufNavegacaoInformada ?? $this->ufPeloIp();
+        if (! $uf) {
+            return $frete;
+        }
+
+        [$cep, $destino, $regras] = [$this->cepForcado, $this->destino, $this->regras];
+        $this->cepForcado = null;
+        $this->destino = ['cep' => CorreiosTabelaPorEstado::CAPITAIS[$uf][3], 'uf' => $uf, 'origem' => 'ip'];
+        $this->regras = null;
+        try {
+            $navegacao = $this->freteDoProduto($product);
+        } finally {
+            [$this->cepForcado, $this->destino, $this->regras] = [$cep, $destino, $regras];
+        }
+
+        if (abs($navegacao['embutido'] - $frete['embutido']) < 0.005) {
+            return $frete;
+        }
+
+        return [...$frete, 'correios' => $frete['correios'] ?? $frete['embutido'], 'embutido' => (float) $navegacao['embutido'], 'fixo' => true];
+    }
+
+    private function guardaPrecoFixo(): bool
+    {
+        return $this->ligado && ! $this->ignorarFixo && config('frete_embutido.fixo_na_navegacao', true)
+            && $this->site() === SiteAtual::KAZAKORA && $this->request->hasSession();
+    }
+
+    /** Frete no preço que o cliente está vendo na região dele (com teto e piso). */
+    private function lembrarVisto(Product $product, float $embutido): void
+    {
+        if ($this->guardaPrecoFixo()) {
+            $this->request->session()->put('frete_embutido.visto.'.$product->id, round($embutido, 2));
+        }
     }
 
     /**
@@ -234,6 +536,14 @@ class FreteEmbutido
      */
     public function semFreteEmbutido(Product $product): bool
     {
+        // Kits da escada do Compressor (pedido do Lira 26/11/2026): preço fixo pelo SKU,
+        // na KazaKora e nos outros sites (FerraKora), para o "de/por" do cartão ser o mesmo em todo CEP.
+        $skus = array_map('strval', (array) config('frete_embutido.skus_preco_fixo', []));
+        $sku = $this->dadoDoProduto($product, 'sku');
+        if ($skus !== [] && filled($sku) && in_array((string) $sku, $skus, true)) {
+            return true;
+        }
+
         $ids = array_map('intval', (array) config('frete_embutido.produtos_sem_frete', []));
         if ($ids === [] || $this->site() !== SiteAtual::KAZAKORA) {
             return false;
@@ -241,6 +551,36 @@ class FreteEmbutido
 
         return in_array((int) $product->id, $ids, true)
             || ($product->parent_product_id && in_array((int) $product->parent_product_id, $ids, true));
+    }
+
+    /**
+     * Preço único em todas as telas (incidente 26/11/2026): o card da vitrine,
+     * a busca e as variações carregam o produto só com algumas colunas
+     * (Product::scopeForCard, sem sku e sem cost_price). Sem o sku o kit de
+     * preço fixo ganhava frete somado só no card (R$ 317,42 na listagem e
+     * R$ 297,90 na página) e sem o custo o teto/piso não entrava (R$ 744,01 x
+     * R$ 743,89). Campo que não veio na consulta é lido do banco: o preço não
+     * depende de quais colunas a tela pediu.
+     */
+    private function dadoDoProduto(Product $product, string $campo): mixed
+    {
+        if (array_key_exists($campo, $product->getAttributes()) || ! $product->id) {
+            return $product->getAttribute($campo);
+        }
+
+        // Uma consulta para o catálogo todo na 1ª falta (a vitrine tem dezenas de cards);
+        // produto criado depois disso na mesma requisição é lido sozinho.
+        $id = (int) $product->id;
+        if ($this->dadosDoBanco === []) {
+            $this->dadosDoBanco = DB::table('products')->get(['id', 'sku', 'cost_price'])
+                ->mapWithKeys(fn ($l) => [(int) $l->id => ['sku' => $l->sku, 'cost_price' => $l->cost_price]])->all();
+        }
+        if (! array_key_exists($id, $this->dadosDoBanco)) {
+            $linha = DB::table('products')->where('id', $id)->first(['sku', 'cost_price']);
+            $this->dadosDoBanco[$id] = ['sku' => $linha?->sku, 'cost_price' => $linha?->cost_price];
+        }
+
+        return $this->dadosDoBanco[$id][$campo] ?? null;
     }
 
     private function freteDoProduto(Product $product): array
@@ -426,25 +766,19 @@ class FreteEmbutido
      *   e o peso tarifável somado (base das outras transportadoras).
      *
      * @param  Collection<int, array{product: Product, quantity: int}>  $itens
-     * @return array{prazo: ?int, turbo: ?array{preco: float, prazo: ?int, dias_a_menos: ?int}, estimado: bool, desconto_plataforma: float, servico?: string, custo?: float, peso_g?: int}
+     * - embutido: frete que o cliente já paga no preço dos itens (base do
+     *   excedente da Entrega Expressa por motoboy, pedido 2026-11-24).
+     * - pac_real e diferenca: frete que o CEP de entrega pede pelos mesmos
+     *   itens e o quanto ele passa do embutido (preço fixo da navegação,
+     *   pedido do Lira 2026-11-24; ver diferencaDoCarrinho()).
+     *
+     * @return array{prazo: ?int, turbo: ?array{preco: float, prazo: ?int, dias_a_menos: ?int}, estimado: bool, desconto_plataforma: float, servico?: string, custo?: float, peso_g?: int, embutido?: float, pac_real: float, diferenca: float}
      */
     public function entregaDoCarrinho(Collection $itens): array
     {
-        $entrega = $this->entregaNoDestino($itens);
-
-        // Preço fixo: o desconto da caixa única também sai do CEP de
-        // referência, senão o total mudaria com o CEP digitado no checkout.
-        if ($this->ligado && $this->precoFixo()) {
-            $entrega['desconto_plataforma'] = $this->noDestinoFixo(fn () => $this->entregaNoDestino($itens)['desconto_plataforma']);
-        }
-
-        return $entrega;
-    }
-
-    /** Entrega do carrinho (entregaDoCarrinho) para o destino atual, sem a regra do preço fixo. */
-    private function entregaNoDestino(Collection $itens): array
-    {
         $embutido = 0.0;
+        // Frete que o CEP de entrega pede pelos mesmos itens (sem o preço fixo da navegação).
+        $noDestino = 0.0;
         $extraItemAItem = 0.0;
         $peso = 0;
         $lado = 0.0;
@@ -457,9 +791,11 @@ class FreteEmbutido
         foreach ($itens as $item) {
             $qtd = (int) $item['quantity'];
             $f = $this->paraProduto($item['product']);
+            $destino = empty($f['fixo']) ? $f : $this->paraProdutoNoDestino($item['product']);
             $fretes[] = [$f, $qtd];
             $estimado = $estimado || $f['estimado'];
             $embutido += $f['embutido'] * $qtd;
+            $noDestino += $destino['embutido'] * $qtd;
             $extraItemAItem += max(0, $f['sedex'] - ($f['correios'] ?? $f['embutido'])) * $qtd;
             $peso += $this->pesoTarifavel($item['product']) * $qtd;
             $lado = max($lado, $this->maiorLado($item['product']));
@@ -467,18 +803,20 @@ class FreteEmbutido
             if (! empty($f['travado'])) {
                 $prazosTravados[] = $f['prazo'];
             }
-            // Frete calculado pelo CEP do visitante: fica travado para ele.
+            // Frete calculado pelo CEP do visitante: fica travado para ele. É o
+            // frete do CEP (sem o preço fixo da navegação): travar o fixo zeraria
+            // a diferença cobrada na próxima cotação.
             if ($cepDigitado) {
-                app(TravaDeFrete::class)->registrar($this->site(), $cepDigitado, (int) $item['product']->id, $f);
+                app(TravaDeFrete::class)->registrar($this->site(), $cepDigitado, (int) $item['product']->id, $destino);
             }
         }
 
         if ($itens->isEmpty()) {
-            return ['prazo' => null, 'turbo' => null, 'estimado' => false, 'desconto_plataforma' => 0.0, 'servico' => 'pac', 'custo' => 0.0, 'peso_g' => 0];
+            return ['prazo' => null, 'turbo' => null, 'estimado' => false, 'desconto_plataforma' => 0.0, 'servico' => 'pac', 'custo' => 0.0, 'peso_g' => 0, 'embutido' => 0.0, 'pac_real' => 0.0, 'diferenca' => 0.0];
         }
 
         if (collect($fretes)->every(fn ($par) => isset($par[0]['tabela']))) {
-            return $this->entregaPelaTabela($fretes, $peso);
+            return self::comDiferenca($this->entregaPelaTabela($fretes, $peso), $noDestino);
         }
 
         // A caixa inteira (peso somado) na tabela do destino.
@@ -487,7 +825,7 @@ class FreteEmbutido
         if (! $caixa) {
             // Sem cotação (ou acima de 30 kg): fica o frete item a item, sem
             // desconto. O TURBO continua aparecendo, pelo valor de segurança.
-            return [
+            return self::comDiferenca([
                 'prazo' => null,
                 'turbo' => self::turboAteOTeto($extraItemAItem > 0 ? ['preco' => round($extraItemAItem, 2), 'prazo' => null, 'dias_a_menos' => null] : null),
                 'estimado' => true,
@@ -495,7 +833,8 @@ class FreteEmbutido
                 'servico' => 'pac',
                 'custo' => round($embutido, 2),
                 'peso_g' => $peso,
-            ];
+                'embutido' => round($embutido, 2),
+            ], $noDestino);
         }
 
         $sedexMaisBarato = $caixa['sedex'] <= $caixa['pac'];
@@ -521,7 +860,7 @@ class FreteEmbutido
             ];
         }
 
-        return [
+        return self::comDiferenca([
             'prazo' => $prazo,
             'turbo' => self::turboAteOTeto($turbo),
             'estimado' => false,
@@ -531,7 +870,21 @@ class FreteEmbutido
             'custo' => round($real, 2),
             'peso_g' => $peso,
             'regra' => $regra['nome'] ?? null,
-        ];
+            // Frete que o cliente já paga no preço dos itens (menos o desconto da caixa única).
+            'embutido' => round($unidades > 1 ? min($embutido, $doCliente) : $embutido, 2),
+        ], $unidades > 1 ? min($noDestino, $doCliente) : $noDestino);
+    }
+
+    /**
+     * pac_real e diferenca da entrega (pedido do Lira 2026-11-24): o frete que
+     * o CEP pede (mesma conta do embutido: item a item × quantidade, caixa
+     * única quando cabe) e o quanto ele passa do frete já no preço.
+     */
+    private static function comDiferenca(array $entrega, float $noDestino): array
+    {
+        $pacReal = round($noDestino, 2);
+
+        return [...$entrega, 'pac_real' => $pacReal, 'diferenca' => round(max(0.0, $pacReal - (float) $entrega['embutido']), 2)];
     }
 
     /**
@@ -546,6 +899,7 @@ class FreteEmbutido
     private function entregaPelaTabela(array $fretes, int $peso): array
     {
         $custo = 0.0;
+        $noPreco = 0.0;
         $extra = 0.0;
         $prazo = null;
         $prazoBase = null;
@@ -555,6 +909,7 @@ class FreteEmbutido
         foreach ($fretes as [$f, $qtd]) {
             $base = $f['correios'] ?? $f['embutido'];
             $custo += $base * $qtd;
+            $noPreco += (float) $f['embutido'] * $qtd;
             $extra += max(0, $f['sedex'] - $base) * $qtd;
             $prazo = max($prazo, $f['prazo']);
             $prazoBase = max($prazoBase, $f['servico'] === 'sedex' ? $f['prazo_sedex'] : $f['prazo_pac']);
@@ -574,6 +929,7 @@ class FreteEmbutido
             'servico' => $todosSedex ? 'sedex' : 'pac',
             'custo' => round($custo, 2),
             'peso_g' => $peso,
+            'embutido' => round($noPreco, 2),
             'regra' => collect($fretes)->map(fn ($par) => $par[0]['regra'] ?? null)->filter()->first(),
         ];
     }
@@ -760,7 +1116,7 @@ class FreteEmbutido
         foreach ($faixas as $peso) {
             $opcoes = $cotacoes[(string) $peso] ?? null;
             $barata = $opcoes ? CotacaoMelhorEnvio::maisBarata($opcoes) : null;
-            $rapida = $opcoes ? CotacaoMelhorEnvio::maisRapida($opcoes) : null;
+            $rapida = $opcoes ? CotacaoMelhorEnvio::turbo($opcoes) : null;
             $tabela[$peso] = [
                 'pac' => $barata['preco'] ?? null,
                 'sedex' => $rapida['preco'] ?? null,

@@ -16,57 +16,7 @@ visita a loja.
 
 ## Como está montado
 
-### Faixa de cookies no topo (desde 25/11/2026, substitui o pop-up abaixo)
-- **Pedido do Lira em 25/11/2026:** o pop-up no meio da tela virou uma faixa fina no topo do site
-  (`AvisoCookies.vue`), sem travar a página.
-- **Aceitar** (botão laranja em destaque, com um X num círculo ao lado do texto) → `POST /cookies/aceitar`:
-  aceita todos. O botão diz "Aceitar", então o clique é consentimento claro (guia da ANPD).
-- **Só os necessários** → `POST /cookies/recusar`: mesma recusa de antes.
-- O resto (prova gravada, cookie `kazakora_cookies` de 12 meses, "Rever minha escolha") continua igual.
-
-### Aceite dos cookies (desde 18/11/2026: pop-up "Aceito" / "Somente o básico")
-- **Pedido do Lira em 18/11/2026:** aviso de cookies em pop-up no MEIO da tela
-  (`resources/js/Shared/Components/AvisoCookies.vue`, na `AppLayout`), com fundo
-  escurecido e dois botões do mesmo tamanho. **Decisão do dono: os dois botões
-  são honestos.** Coletar tudo mesmo com "Somente o básico" está fora de
-  questão (enganoso; LGPD e CDC).
-- **"Aceito"** → `POST /cookies/aceitar` → `Cookies::registrarAceite`: prova em
-  `consentimentos_cookies` com `escolha = aceito`, cookie `kazakora_cookies` =
-  `VERSAO`. Libera o Pixel da Meta do navegador (`pixelMeta.js` voltou a exigir
-  `cookies.aceito`; o `app.js` dispara a página atual na hora do aceite), a API
-  de Conversões (`Cookies::aceitou`), o `_fbc` do clique e os cookies de
-  terceiros no log de visitas.
-- **"Somente o básico"** → `POST /cookies/recusar` → `Cookies::registrarRecusa`:
-  prova com `escolha = basico` (visitante, usuário, versão do aviso, IP,
-  navegador, data/hora em `aceito_em`), cookie `kazakora_cookies` =
-  `basico:<VERSAO>`. `aceitou()` fica falso: **Pixel e API de Conversões não
-  rodam**, nenhum cookie de terceiro é criado nem gravado no log. Sobra o
-  necessário e a visita anônima que a loja já registrava sem aceite (tabela
-  "O que é registrado das visitas", coluna "Sem OK", inclusive o `fbclid`).
-- O pop-up aparece uma vez: some quando `cookies.escolhido` (prop do Inertia,
-  `Cookies::escolheu`) é verdadeiro. **Esc** não é aceite nem recusa: só
-  esconde o pop-up até o fim da sessão do navegador (`sessionStorage`), sem
-  gravar nada (Pixel continua desligado). Foco vai para o primeiro botão,
-  Tab fica preso nos dois botões e no link, rolagem da página travada.
-- Não aparece no admin (`cookies` é null lá), nem na `/politica-de-cookies`
-  (a pessoa está lendo; a página tem o botão "Rever minha escolha de cookies",
-  que reabre o pop-up para trocar a escolha). O checkout não tem pop-up.
-- **Aceites antigos continuam valendo** (`VERSOES_ANTERIORES`, inclusive
-  2026-11-02). `VERSAO` passou para **2026-11-18** porque a coleta mudou
-  (o Pixel voltou a esperar o aceite e existe a recusa).
-- O aceite no **Finalizar pedido** continua como estava (`CheckoutController`
-  chama `registrarAceite`): quem escolheu "Somente o básico" e depois finaliza
-  uma compra passa a ter aceite, porque a frase do botão diz isso.
-- Termos de Uso, Política de Privacidade e Política de Cookies reescritas para
-  dizer isso (saiu o "ao navegar você concorda").
-- **FerraKora:** o mesmo pop-up no site dela (repo `ferrakora`). A escolha fica
-  no `localStorage` de lá e a prova vem para cá por `POST /api/ferrakora/cookies`
-  (`OutroSiteCookiesController`, `escolha=aceito|basico`, `visitante=<uuid>`
-  opcional; só dos domínios em `services.ferrakora.origens`), gravada com
-  `origem = ferrakora`. Pixel da FerraKora (e os `_fbp`/`_fbc` no aviso de
-  visita) só depois do "Aceito".
-
-#### Histórico: 26/10/2026, sem faixa, aceite nos Termos de Uso e no Finalizar pedido
+### Aceite dos cookies (desde 26/10/2026: sem faixa, aceite nos Termos de Uso e no Finalizar pedido)
 - **Pedido do Lira em 26/10/2026** ("não quero mais esse botão de cookies [...]
   vai tá dentro do termos de uso [...] assim que você clicar em comprar, você
   aceita"): a faixa (`AvisoCookies.vue`) saiu da loja e do checkout. Motivo: no
@@ -80,9 +30,9 @@ visita a loja.
   navegar no site, o visitante concorda com cookies e coleta de dados; o aceite
   é registrado no Finalizar pedido. Políticas de Privacidade e de Cookies dizem
   o mesmo. `VERSAO` não mudou (a frase do checkout é a mesma de 24/10).
-- Risco conhecido na época, escolha do Lira: aceite implícito pela navegação e
-  Pixel antes de qualquer clique contrariavam o Guia de Cookies da ANPD.
-  Resolvido em 18/11/2026 pelo pop-up acima.
+- Risco conhecido, escolha do Lira: aceite implícito pela navegação e Pixel antes
+  de qualquer clique contrariam o Guia de Cookies da ANPD (cookie de publicidade
+  só com consentimento por ação clara). Não reverter sem pedido do Lira.
 
 #### Histórico: 25/10/2026, faixa "ao navegar você concorda", aceite em 3 s
 - **Pedido do Lira em 25/10/2026:** a faixa voltou (`AvisoCookies.vue`, na
@@ -130,12 +80,12 @@ visita a loja.
 |---|---|---|---|---|
 | `kazakora-session` | Necessário | login, carrinho, checkout | `SESSION_LIFETIME` (120 min sem uso) | art. 7º V e IX |
 | `XSRF-TOKEN` | Necessário | proteção contra CSRF | igual à sessão | art. 7º IX, art. 46 |
-| `kazakora_cookies` | Necessário | lembra a escolha do pop-up: versão do aviso (aceito) ou `basico:<versão>` (somente o básico, desde 18/11/2026) | 12 meses | art. 8º § 2º |
+| `kazakora_cookies` | Necessário | lembra o OK | 12 meses | art. 8º § 2º |
 | `kazakora_cep` | Necessário | CEP que o cliente digitou, para o preço já sair com o frete dele (frete embutido, 2026-10-12) | 12 meses | art. 7º V |
 | `kazakora_cupom_1a` | Necessário | DESDE 2026-10-25 NÃO É MAIS GRAVADO (o pop-up aparece toda vez que o checkout abre sem cupom). Antes lembrava que o pop-up do cupom de 1ª compra do checkout já apareceu, para não mostrar de novo (2026-10-23). Gravado pelo navegador (JS), sem dado pessoal: só o valor `1` | 12 meses | art. 7º V |
 | `kazakora_visitor` | Navegação | liga as páginas abertas pelo mesmo navegador (histórico de navegação e número de páginas no olho de Visitas ao site). Desde 25/10/2026 criado no **primeiro acesso** (`Cookies::garantirVisitante`, no `TrackSiteVisit`), antes do aceite; o mesmo código fica na sessão (`kazakora_visitante`) para quem recusa cookie | 12 meses | art. 7º IX (legítimo interesse) |
-| `_fbp`, `_fbc` | Publicidade (Meta) | Pixel da Meta (pixel_kazakora, 2186107885537817): PageView, ViewContent, AddToCart, InitiateCheckout, Purchase. Desde 18/11/2026 só depois do "Aceito" (de 26/10 a 18/11 carregou sem aceite; `resources/js/Shared/pixelMeta.js`); ID do admin (/admin/pixel-meta) ou `META_ADS_PIXEL_ID`. Também lidos pelo servidor para a API de Conversões (abaixo) | até 90 dias | art. 7º I (consentimento) |
-| `_gcl_aw`, `_gcl_au` | Publicidade (Google) | tag do Google Ads (`GOOGLE_ADS_CONVERSION_ID`): conversão "Compra" com valor e número do pedido. Só depois do aceite (`resources/js/Shared/tagGoogle.js`). `_gcl_aw` também criado pelo servidor no aceite, com o gclid guardado na sessão (desde 19/11/2026) | até 90 dias | art. 7º I (consentimento) |
+| `_fbp`, `_fbc` | Publicidade (Meta) | Pixel da Meta (pixel_kazakora, 2186107885537817): PageView, ViewContent, AddToCart, InitiateCheckout, Purchase. Desde 26/10/2026 carrega desde o primeiro acesso, sem esperar o OK (`resources/js/Shared/pixelMeta.js`); ID do admin (/admin/pixel-meta) ou `META_ADS_PIXEL_ID`. Também lidos pelo servidor para a API de Conversões (abaixo) | até 90 dias | art. 7º I (consentimento) |
+| `_gcl_aw`, `_gcl_au` | Publicidade (Google) | tag do Google Ads (`GOOGLE_ADS_CONVERSION_ID`): conversão "Compra" com valor e número do pedido. Só depois do aceite registrado (`resources/js/Shared/tagGoogle.js`). `_gcl_aw` também criado pelo servidor no aceite, com o gclid guardado na sessão (desde 19/11/2026) | até 90 dias | art. 7º I (consentimento) |
 
 Todos são do próprio site, criptografados pelo Laravel, `HttpOnly` e
 `SameSite=Lax`. A sessão só trafega em https quando o `APP_URL` é https
@@ -145,11 +95,13 @@ Todos são do próprio site, criptografados pelo Laravel, `HttpOnly` e
 Conversão "Compra" do Google Ads no pedido pago do kazakora.com, com valor e
 número do pedido. Código: `App\Support\GoogleAds` (servidor) e
 `resources/js/Shared/tagGoogle.js` (front, chamado pelo `app.js` e pelo
-`CheckoutV2.vue`).
+`CheckoutV2.vue`). Com o pop-up de cookies (homolog, 18/11) a tag carrega já
+no "Aceito" da primeira página.
 
-- **Consentimento: o mesmo do Pixel da Meta.** O `gtag.js` só é baixado com
-  `cookies.aceito` (pop-up "Aceito", aceite antigo ou o do Finalizar pedido).
-  "Somente o básico" ou sem aceite: nada do Google carrega. A compra só sai
+- **Consentimento: o aceite registrado (`Cookies::aceitou`), o mesmo da API de
+  Conversões.** Nesta versão (produção, sem pop-up) o aceite vem do Finalizar
+  pedido ou de OK antigo: diferente do Pixel da Meta, o `gtag.js` NÃO carrega
+  sem ele. Sem aceite: nada do Google carrega. A compra só sai
   do servidor para o front (`google_compra` no status do pagamento,
   `googleCompra` na confirmação) se `Cookies::aceitou` for verdadeiro naquela
   requisição, o pedido estiver pago e for da loja (`ConversoesMeta::pedidoDaLoja`).
@@ -174,19 +126,21 @@ número do pedido. Código: `App\Support\GoogleAds` (servidor) e
 - **.env:** `GOOGLE_ADS_CONVERSION_ID` (AW-...), `GOOGLE_ADS_PURCHASE_LABEL`
   (rótulo da ação "Compra"), `GOOGLE_ADS_ENHANCED_CONVERSIONS`. Sem ID ou sem
   rótulo válidos, a tag não carrega.
-- `VERSAO` passou para **2026-11-19** (texto do pop-up e das políticas citam
-  o Google). Os aceites anteriores continuam valendo (`VERSOES_ANTERIORES`),
+- `VERSAO` passou para **2026-11-19** (políticas e Termos citam o Google). Os aceites anteriores continuam valendo (`VERSOES_ANTERIORES`),
   como nas trocas de 02/11 e 18/11.
 - Cookies do Google: `_gcl_aw` e `_gcl_au` (já estavam na lista
   `COOKIES_REGISTRAVEIS` do log de visitas).
 
 ### API de Conversões da Meta (pedido 2026-10-18)
-O servidor manda à Meta os mesmos **AddToCart** e **Purchase** do Pixel, com o
-mesmo `event_id` (a Meta desduplica). Código: `App\Services\Meta\ConversoesMeta`,
-jobs `EnviarEventoMetaJob` (AddToCart) e `EnviarPurchaseMetaJob` (pagamento aprovado).
+O servidor manda à Meta os mesmos **AddToCart**, **InitiateCheckout** (desde
+24/11/2026) e **Purchase** do Pixel, com o mesmo `event_id` (a Meta desduplica).
+Código: `App\Services\Meta\ConversoesMeta`, jobs `EnviarEventoMetaJob`
+(AddToCart e InitiateCheckout) e `EnviarPurchaseMetaJob` (pagamento aprovado).
+InitiateCheckout: a tela do checkout entrega ao Pixel o `event_id`
+(`metaInitiateCheckout`, guardado na sessão enquanto o carrinho for o mesmo) e o
+servidor manda uma vez por carrinho, só com OK.
 
-- **Consentimento:** é o mesmo OK do Pixel (`Cookies::aceitou`, versão atual ou anterior).
-  Quem escolheu "Somente o básico" não manda nada (desde 18/11/2026).
+- **Consentimento:** é o mesmo OK do Pixel (`Cookies::aceitou`, versão atual).
   Sem OK, nada sai do servidor. AddToCart: OK na hora do clique. Purchase: OK
   no momento do pagamento (o checkout grava `orders.meta_rastreio`; sem OK fica
   nulo e o Purchase do servidor não sai). Escolha documentada: o aviso é "só
@@ -207,6 +161,9 @@ jobs `EnviarEventoMetaJob` (AddToCart) e `EnviarPurchaseMetaJob` (pagamento apro
   `META_CAPI_ACCESS_TOKEN` (vazio = usa `META_ADS_ACCESS_TOKEN`),
   `META_CAPI_TEST_EVENT_CODE` (manda só para "Eventos de teste" do Gerenciador).
   Desligado ou sem token: não manda nada, só registra `meta_capi.pulado` no log.
+- **Log próprio:** `storage/logs/meta-capi-AAAA-MM-DD.log` (30 dias, sempre em
+  info): `meta_capi.enviado` com `recebidos` (events_received) e `fbtrace_id`,
+  `meta_capi.erro` e `meta_capi.desistiu` (3 tentativas esgotadas).
 
 ### O que é registrado das visitas (`site_visits`, middleware `TrackSiteVisit`)
 
@@ -262,9 +219,8 @@ veio e se o pixel rodou (as visitas dos anúncios apareciam todas "Interno"):
   o parâmetro de clique (fbclid, gclid...). Valor do clique só do fbclid,
   mesma regra da loja. Páginas seguintes (`e=0`) são Interno.
 - `_fbp` e `_fbc` do Pixel da Meta, em `site_visits.cookies`. A FerraKora
-  roda o Pixel desde 28/10/2026; desde 18/11/2026 só depois do "Aceito" do
-  pop-up de cookies dela (sem aceite, o aviso de visita vai sem `fbp`/`fbc`).
-  A Política dela cita os dois cookies. Guardar o valor aqui é medir os
+  não tem aviso de cookies e roda o Pixel desde 28/10/2026 (decisão do Lira);
+  a Política dela cita os dois cookies. Guardar o valor aqui é medir os
   anúncios, a mesma finalidade. Prazo: o mesmo das visitas.
 
 ### Localização no pedido (pedido 2026-10-12)
@@ -322,11 +278,27 @@ rolagem máxima, e o pedido criado (servidor).
   o código tirado do IP, igual ao das visitas da FerraKora; o IP em si não é
   gravado aqui. Sem cookie novo e sem terceiros. Leitura:
   `php artisan checkout:funil --site=ferrakora`. Mesmo prazo de 6 meses.
+- **Botão do cupom (2026-11-23):** `cupom_clicou` (clicou em "Aplicar
+  cupom" ou apertou Enter no campo), `cupom_aplicado` e `cupom_erro`, com
+  `campo = cupom` e nada mais. O código do cupom digitado **não** é gravado
+  (chave a mais recusa o lote). Aparecem na janela "Ver fluxo" do admin.
+- **Confira seu WhatsApp (2026-11-23):** quando o celular tem DDD 55 e o
+  CEP é de fora da área do DDD 55 (`AlertaWhatsappDdd55`), a tela pede para
+  conferir o número e grava `whatsapp_alerta_ddd55`, depois
+  `whatsapp_confirmou` ou `whatsapp_corrigiu`, com `campo = celular` e nada
+  mais. O número **não** é gravado nesses eventos.
+- **Motivo do erro no cartão (2026-11-24):** o evento `erro` com
+  `campo = cartao` pode trazer em `valor` um código da lista fechada
+  `CheckoutEvento::MOTIVOS_CARTAO` (numero, validade, cvv, nome, documento,
+  bin, parcelas, nao_carregou, sem_token, outro), gravado na coluna
+  `motivo`. Diz só QUAL parte do cartão deu erro; número, validade, CVV,
+  nome e CPF digitados **não** são lidos nem gravados (texto fora da lista
+  recusa o lote). Aparece na janela "Ver fluxo" do admin.
 - **Adicionar ao carrinho (2026-11-20):** o servidor grava
   `produto_carrinho` com o id do produto quando alguém põe um item no
-  carrinho da loja (`CartController::store`), igual ao `produto_comprar` do
-  COMPRAR AGORA. Mesmo dado mínimo (visitante, aparelho, id do produto), sem
-  cookie novo. Serve ao funil da tela Comportamento.
+  carrinho da loja ou clica em COMPRAR AGORA (`CartController`). Mesmo dado
+  mínimo (visitante, aparelho, id do produto), sem cookie novo. Serve ao
+  funil da tela Comportamento.
 - **Equipe fora da tela Comportamento (2026-11-20):** a coleta dos
   infoprodutos confere o IP de quem manda o evento contra a lista da equipe
   (`COMPORTAMENTO_IPS_EQUIPE` e os IPs em que a equipe navegou logada) e marca
@@ -362,6 +334,93 @@ o pedido sai da mesma sessão, do mesmo e-mail ou do mesmo CPF.
   (`LOJA_LEAD_CHECKOUT_DIAS_GUARDA`, padrão 90 dias). Falta citar na Política
   de Privacidade pública.
 
+### Clientes dos sites (`/admin/clientes-dos-sites`, pedido 2026-11-16)
+Tela do admin com as contas criadas na KazaKora (`users`, só `role =
+customer`) e na FerraKora (`ferrakora_clientes`): cadastro, endereços,
+pedidos, último acesso e os leads/carrinhos ligados pelo e-mail, CPF ou
+telefone. **Não coleta nada novo**: só lê o que já existe.
+- Desde 26/11/2026: filtro das duas lojas juntas e linha do tempo (só admin),
+  ver "Histórico do cliente" acima.
+- Permissão `pedidos.view` (a mesma de Clientes e Leads). Só leitura: nada é
+  enviado, editado ou apagado. Hash de senha, `remember_token` e token de
+  sessão da FerraKora nunca vão para a tela.
+- Último acesso: KazaKora = última página vista logado (`site_visits`, some
+  junto com o usuário aos 6 meses); FerraKora = último uso de uma sessão ainda
+  guardada (`ferrakora_sessoes`).
+- O WhatsApp é só um link `wa.me` que abre a conversa; quem escreve é a
+  pessoa da equipe. Base legal do contato: execução do contrato (art. 7º V)
+  para pedido; oferta só para quem aceita promoções (`recebe_promocoes`).
+- **Exportar CSV** leva o que está filtrado (nome, e-mail, telefone, CPF,
+  cidade, pedidos). Cada exportação fica na Auditoria (`audit_logs`, ação
+  `export`, entidade `ClientesDosSites`: quem, quando, site, filtro e IP).
+  O arquivo baixado é dado pessoal: não mandar para fora da equipe.
+
+### Histórico do cliente (`cliente_eventos`, pedido 2026-11-26)
+Pedido do Lira: "quero saber quem fez cadastro no KazaKora e FerraKora, entrou,
+quais telas acessou, quais horários, tipo de pagamento, se tem imagem de perfil,
+por onde veio, se refez senha; quero rastreio de histórico total dos clientes".
+Tela: Admin > Clientes dos sites (filtro KazaKora e FerraKora / KazaKora /
+FerraKora, colunas de acompanhamento) e a linha do tempo
+`/admin/clientes-dos-sites/{site}/{id}/historico`.
+
+- **O que passa a ser gravado (desde 26/11/2026, nada do passado é
+  inventado)** em `cliente_eventos` (`App\Modules\Clientes\Support\HistoricoDoCliente`),
+  só de contas de cliente (equipe e admin fora): cadastro (com a origem: a 1ª
+  página de fora do site do mesmo `kazakora_visitor` nos últimos 30 dias; na
+  FerraKora, utm_*, site de onde veio sem o `?...` e o NOME do parâmetro de
+  clique que o site manda junto do cadastro), login (como: senha, código,
+  lembrar-me, cadastro), saída, link de nova senha enviado, senha redefinida
+  pelo link, senha trocada no perfil, foto trocada/removida, endereço
+  criado/alterado/apagado (só cidade/UF), perfil alterado (só o NOME dos campos).
+  Cada evento leva IP e tipo de aparelho. Nunca senha, token, valor do clique
+  nem o que foi digitado.
+- **Navegação ligada à conta:**
+  - KazaKora: as visitas com `user_id` já existiam (desde 12/10/2026). Novo:
+    no login, no cadastro e no aceite de cookies com a conta logada, as visitas
+    anteriores do MESMO `kazakora_visitor` (UUID, nunca o código de sessão
+    `s-...`), sem dono e com menos de 6 meses, ganham o `user_id`, **só se o
+    aceite de cookies estiver registrado naquela hora** (`Cookies::aceitou`).
+    Fica um evento `visitas_ligadas` com a quantidade. Risco aceito:
+    computador compartilhado liga a navegação de quem usou antes no mesmo
+    navegador.
+  - FerraKora: o visitante de lá é o IP (pode ser de várias pessoas), então
+    **nada do passado é ligado**. A partir de agora, o site manda o token da
+    conta no corpo do aviso de visita (`t`, nunca na URL) só com a conta aberta
+    E o "Aceitar todos" (`ac=1`); a visita ganha `site_visits.ferrakora_cliente_id`.
+  - Na tela, a página só aparece se a visita tem aceite (`consentiu`, ou
+    FerraKora com dono); sem aceite, só "Acessou o site logado" e o horário.
+  - Tempo na página: diferença até a próxima página do mesmo navegador, se
+    for de até 30 min.
+- **Mapa de cliques (kzm.js, `infoproduto_eventos`) continua anônimo** e não
+  entra no histórico. Medição do checkout (`checkout_eventos`) entra só do
+  próprio usuário ou dos `kazakora_visitor` cujas visitas já estão ligadas à conta.
+- **O resto da linha do tempo só lê o que já existia:** pedidos, pagamentos
+  (forma e status), e-mails do pedido (`order_email_logs`), WhatsApp pelo
+  telefone da conta (`whatsapp_messages`), carrinho do checkout
+  (`lead_checkout`, `leads` da FerraKora), sequência do carrinho abandonado
+  (`adm_abandoned_carts.historico`), cupons (`cupom_usos`, `orders.coupon_code`),
+  endereços, aceites de cookies, senha temporária (notificação
+  `SenhaTemporariaEnviada`), último link de nova senha em aberto e sessões da
+  FerraKora ainda guardadas. A tela mostra "registrado desde" de cada tipo.
+- **Acesso:** a linha do tempo e as colunas de acompanhamento (último acesso,
+  dias com acesso, foto, origem, pagamento, senha) são **só do admin**
+  (`middleware admin`); a lista básica continua com `pedidos.view`. Cada
+  abertura da linha do tempo fica na Auditoria (`audit_logs`, ação `view`,
+  entidade `HistoricoDoCliente`).
+- **Base legal:** execução do contrato (conta, pedidos, suporte) e legítimo
+  interesse (segurança da conta, prevenção a fraude, entender o uso), art. 7º V
+  e IX; páginas ligadas à pessoa só com o consentimento de cookies (art. 7º I).
+- **Guarda:** login, saída e `visitas_ligadas` apagados aos 6 meses; IP e
+  aparelho dos outros eventos apagados aos 6 meses; o evento fica enquanto a
+  conta existir (some junto com ela, `cascadeOnDelete`). `site_visits.ferrakora_cliente_id`
+  é apagado junto com o `user_id` aos 6 meses.
+- **Políticas:** seção "Histórico da sua conta" na Política de Privacidade da
+  KazaKora (`/politica-de-privacidade#historico-da-conta`) e na da FerraKora
+  (`/politica-de-privacidade#historico-da-conta`), atualizadas em 26/11/2026.
+  `Cookies::VERSAO` não mudou: nenhum cookie novo e nenhum terceiro novo; o
+  que mudou é ligar à conta a navegação que já era registrada, e isso depende
+  do aceite que já existe.
+
 ### Prazos de guarda (`php artisan privacidade:limpar`, todo dia 03:50)
 - Medição do checkout (`checkout_eventos`) com mais de 6 meses: apagada.
 - Carrinho abandonado (`lead_checkout`) sem interação há mais de 3 meses:
@@ -372,15 +431,20 @@ o pedido sai da mesma sessão, do mesmo e-mail ou do mesmo CPF.
 - Localização do visitante por sessão (`visitante_geolocalizacoes`) sem
   atualização há mais de 6 meses: apagada.
 - Prova de OK com mais de 5 anos: apagada.
+- Histórico do cliente (`cliente_eventos`): login, saída e ligação de visitas
+  com mais de 6 meses apagados; IP e aparelho dos outros eventos apagados.
+  Visitas: `ferrakora_cliente_id` sai junto com o `user_id`.
 
 ## Regras para quem for mexer (Claude Code e Naia)
 
 1. **Pixel do Meta, Google Analytics, Google Ads, TikTok Pixel, Hotjar e afins
-   são cookies de terceiros não necessários.** Só podem carregar **depois** do
-   "Aceito" (`page.props.cookies.aceito === true`); quem escolheu "Somente o
-   básico" nunca os recebe. Têm que entrar na tabela da `/politica-de-cookies`
-   e a `VERSAO` tem que mudar. (De 26/10 a 18/11/2026 o Pixel da Meta carregava
-   sem OK; acabou com o pop-up de 18/11/2026.)
+   são cookies de terceiros não necessários.** Exceção decidida pelo Lira em
+   26/10/2026: o Pixel da Meta do navegador carrega sem OK (seção Aceite). Os
+   demais só podem carregar **depois** do OK
+   (`page.props.cookies.aceito === true`), têm que entrar na tabela da
+   `/politica-de-cookies` e a `VERSAO` tem que mudar. Com publicidade de
+   terceiros, a ANPD recomenda dar ao cliente a opção de **recusar** — avaliar
+   com o Lira trocar o "só OK" por "OK / Só os necessários" nesse momento.
 2. Dado novo de visitante = conferir base legal, prazo de guarda e atualizar
    este arquivo e a Política de Privacidade.
 3. Nunca guardar dado de cartão; pagamento fica com o intermediador.
@@ -395,10 +459,15 @@ o pedido sai da mesma sessão, do mesmo e-mail ou do mesmo CPF.
 
 Pedido do Lira em 19/11/2026: funil dos infoprodutos (digitalmktseller.com e
 elcodigodivinoamen.com) e mapa de cliques das páginas de produto da KazaKora
-(`/produtos/*`) e da FerraKora (`/produto/*`).
+(`/produtos/*`) e da FerraKora (`/produto/*`). Desde 26/11/2026, TODA página das
+duas lojas (início, departamentos, busca, carrinho, blog, institucionais), menos
+o checkout, que tem medição própria; a chave da página é a mesma das visitas
+(`MedicaoDaLoja`, `PaginasDoSite::chave`).
 
-- **Script:** `/js/kzm.js` (o mesmo nos 4 sites, < 3 KB, defer, carregado na loja
-  só depois que a página fica ociosa: `resources/js/Shared/medicao.js`). Envio em
+- **Script:** `/js/kzm.js` (o mesmo nos 4 sites, < 3 KB, defer). Na KazaKora vem
+  no HTML (`app.blade.php`) e a troca de página do Inertia avisa o script
+  (`resources/js/Shared/medicao.js`); na FerraKora vem no `index.html`. A
+  abertura da página vai na hora (sem esperar o navegador ficar ocioso). Envio em
   lote por `sendBeacon` para `POST /api-infoprodutos/evento`
   (`ColetaController`), aceito só dos domínios de `config/infoprodutos.php`
   (`INFOPRODUTOS_ORIGENS`), com CORS próprio (fora de `/api/*`).
@@ -415,6 +484,10 @@ elcodigodivinoamen.com) e mapa de cliques das páginas de produto da KazaKora
   `p` fica fora do mapa e do Reproduzir (2026-11-20: o robô de revisão do Meta
   "clica" em todos os links de cada anúncio novo). Lista fechada: qualquer
   campo fora dela = 422.
+- **Fora da conta (lojas, 26/11/2026):** o mesmo critério das visitas
+  (`VisitaIgnorada::doIp`): rede de robô (Meta/Google) e IP de fora do Brasil
+  marcam a sessão (`robo`), IP da equipe/casa do dono marca como teste. O IP só
+  é conferido em memória, nunca gravado.
 - **O que NÃO vai:** cookie (nenhum é lido ou criado), localStorage, fingerprint,
   IP (não há coluna de IP; o país sai do `CF-IPCountry`, só quando a chamada vem
   de IP da Cloudflare), nome, e-mail, telefone, texto digitado.
@@ -438,3 +511,66 @@ elcodigodivinoamen.com) e mapa de cliques das páginas de produto da KazaKora
 - **Testes de ponta a ponta:** visita com `utm_source=teste-medicao` fica marcada
   (`teste = 1`) e fora do painel; apagar com
   `DELETE FROM infoproduto_eventos WHERE teste = 1`.
+
+## Newsletter (24/11/2026, pedido do Lira na aula de e-commerce)
+
+- **Onde:** bloco antes do rodapé de todas as páginas da loja e do blog
+  (`BlocoNewsletter.vue`, dentro do `RodapeLoja.vue`). Admin > Atendimento >
+  Newsletter (`/admin/newsletter`): contagem, lista, CSV (registrado na
+  Auditoria), prévia e "Enviar teste para mim".
+- **Base legal:** consentimento (art. 7º I). Caixinha obrigatória e **duplo
+  opt-in**: a pessoa só entra na lista (status `ativo`) depois de clicar no
+  link do e-mail de confirmação. Prova guardada em `newsletter_inscritos`:
+  versão e texto do aceite (`config/newsletter.php`), IP, navegador e
+  data/hora. Mudou o texto do aceite? Troque `consentimento_versao`.
+- **Só o necessário:** e-mail e nome opcional. Inscrição nunca confirmada é
+  apagada em 30 dias (`model:prune` das 03:58).
+- **Sair:** todo e-mail tem o link de 1 clique (`/newsletter/sair/{token}`) e
+  os cabeçalhos `List-Unsubscribe` / `List-Unsubscribe-Post` (RFC 8058, botão
+  "Cancelar inscrição" do Gmail). Sair não apaga o registro: fica como
+  `descadastrado` para provar a revogação e não mandar mais nada.
+- **Contra robô:** campo escondido (`website`), limite de 5 inscrições por IP a
+  cada 10 min e reenvio da confirmação no máximo a cada 10 min. A resposta é a
+  mesma para e-mail novo ou já inscrito (não revela quem está na lista).
+- **Resumo do blog por e-mail:** `php artisan newsletter:blog [--dry-run]
+  [--data=AAAA-MM-DD] [--frequencia=diario|semanal]`. Um e-mail por período
+  com as matérias do blog KazaKora (nunca um por matéria), em lotes pela fila
+  (`NEWSLETTER_LOTE_TAMANHO`, `NEWSLETTER_SEGUNDOS_ENTRE_LOTES`); o mesmo
+  resumo nunca sai duas vezes (`newsletter_envios`).
+- **Agendamento DESLIGADO.** Para ligar: `NEWSLETTER_BLOG_AGENDADO=true` no
+  `.env` do servidor (opcional `NEWSLETTER_BLOG_FREQUENCIA=diario|semanal`,
+  `NEWSLETTER_BLOG_HORA=10:00`; semanal sai na sexta), `php artisan
+  config:cache` e conferir com `php artisan schedule:list | grep newsletter`.
+
+
+## Leads de materiais gratuitos (26/11/2026, Guia de Viagem da FerraKora)
+
+Pedido do Lira: o Guia de Viagem de Bolso sai de graça em
+`ferrakora.com/guia-de-viagem?origem=<instagram|facebook|reels|story...>` para
+quem deixa nome, e-mail e celular. Código: `app/Modules/Materiais`,
+`config/materiais.php`; na FerraKora, `src/pages/GuiaViagemPage.jsx`.
+
+- **O que grava** (`leads_materiais`): nome, e-mail, celular (55 + DDD +
+  número), cidade/UF e DDD sugerido aproximados pelo IP (Cloudflare ou base
+  DB-IP do servidor; sem GPS, sem pedir permissão), origem (`?origem=`),
+  `utm_*`, referrer, IP, navegador, quantas vezes baixou.
+- **Base legal:** consentimento (art. 7º I). Caixinha obrigatória com o texto
+  de `materiais.consentimento_texto` (receber o guia + dicas e ofertas por
+  e-mail e WhatsApp). Prova: versão, texto, IP, navegador e data/hora. Mudou o
+  texto? Troque `consentimento_versao`. O formulário mostra o aviso e o link da
+  Política de Privacidade.
+- **Sair:** link "Não quero mais receber" no e-mail (`/api/ferrakora/materiais/sair/{id}`
+  assinado) marca `aceita_contato = false` e `descadastrado_em`. Pedido pelo
+  WhatsApp/e-mail: marcar à mão na mesma tabela.
+- **Contra robô:** campo escondido (`website`), Origin só dos domínios da
+  FerraKora, limite de 5 cadastros por minuto e 20 por hora por IP; e-mail com
+  o link no máximo 1 a cada 10 min para o mesmo endereço.
+- **Download:** link assinado (`materiais.dias_link`, 30 dias) que entrega o
+  PDF do Livro Digital (Entregáveis) cujo título contém "Guia de Viagem de
+  Bolso" (ou o id em `MATERIAL_GUIA_VIAGEM_LIVRO_ID`).
+- **Pixel:** evento `Lead` da Meta só com "Aceito" no pop-up de cookies da
+  FerraKora (`lib/pixelMeta.js` descarta sem aceite). Sem dado pessoal no evento.
+- **Prazo:** 12 meses sem nova interação (`materiais.meses_guarda`), apagado
+  pelo `model:prune` das 03:58.
+- **Admin:** Atendimento > Leads de materiais (`/admin/leads-materiais`,
+  permissão `pedidos.view`), CSV registrado na Auditoria.

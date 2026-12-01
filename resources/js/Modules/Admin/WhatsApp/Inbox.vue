@@ -18,8 +18,6 @@ const props = defineProps({
     conversations: { type: Array, required: true },
     serverTime: { type: String, required: true },
     status: { type: Object, required: true },
-    // Emojis do seletor "+" da barra de reações, por aba (o servidor só aceita estes).
-    reactionGroups: { type: Array, default: () => [] },
 });
 
 const page = usePage();
@@ -51,36 +49,6 @@ const drawerOpen = ref(false);
 const menuOpen = ref(false);
 const emojiOpen = ref(false);
 const toggling = ref(new Set());
-// Reação com emoji (pedido do Lira 04/11): reações rápidas do WhatsApp e
-// o balão com o seletor aberto (id da mensagem).
-const REACTIONS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
-const reacting = ref(null);
-
-// Menu da mensagem igual ao WhatsApp Web (pedido do Lira 04/11): a carinha
-// ao lado do balão abre a barra de reações, a setinha ▾ dentro do balão abre
-// a barra + o menu, e o "+" da barra abre o seletor com todos os emojis.
-// Uma camada só, posicionada na tela (fixed), pra não ser cortada pela
-// rolagem das mensagens. kind: 'bar' | 'menu' | 'emoji'.
-const floating = ref(null);
-const emojiScroll = ref(null);
-const emojiTab = ref(null);
-// Responder: mensagem citada acima do campo de texto (vai como "context" na Meta).
-const replyTo = ref(null);
-const toast = ref(null);
-let toastTimer = null;
-
-const MSG_MENU = [
-    { key: 'responder', label: 'Responder', icon: 'fas fa-reply' },
-    { key: 'copiar', label: 'Copiar', icon: 'far fa-copy' },
-    { key: 'reagir', label: 'Reagir', icon: 'far fa-face-smile' },
-    { key: 'encaminhar', label: 'Encaminhar', icon: 'fas fa-share' },
-    { key: 'transmissao', label: 'Nova transmissão comercial', icon: 'far fa-comment-dots' },
-    { key: 'fixar', label: 'Fixar', icon: 'fas fa-thumbtack' },
-    { key: 'favoritar', label: 'Favoritar', icon: 'far fa-star' },
-    { key: 'notas', label: 'Adicionar texto às notas', icon: 'fas fa-plus' },
-    { key: 'denunciar', label: 'Denunciar', icon: 'far fa-thumbs-down', separator: true },
-    { key: 'apagar', label: 'Apagar', icon: 'far fa-trash-can' },
-];
 
 // Nova conversa (botão +, pedido do Lira 2026-10-23): busca por telefone ou
 // pelo número do pedido e já mostra o cliente e a loja dele.
@@ -156,212 +124,6 @@ const visibleConversations = computed(() => {
 
 const totalUnread = computed(() => conversations.value.filter((c) => c.unread > 0).length);
 
-// Reações (pedido do Lira 04/11): a mensagem "reaction" não vira balão;
-// o emoji gruda no balão reagido. Vale a última de cada lado (cliente e
-// nós); emoji vazio = tirou. Reação nossa recusada pela Meta não aparece.
-const reactionsByTarget = computed(() => {
-    const map = {};
-    for (const message of messages.value) {
-        const targetId = message.reaction?.targetId;
-        if (message.type !== 'reaction' || !targetId) continue;
-        if (message.direction === 'outbound' && message.status === 'failed') continue;
-        map[targetId] = { ...map[targetId], [message.direction]: message.reaction.emoji || null };
-    }
-    return map;
-});
-
-// Lista das reações do balão (cliente e nós); emoji igual aparece uma vez.
-function reactionsOf(message) {
-    const r = reactionsByTarget.value[message.id];
-    if (!r) return [];
-    return [r.inbound, r.outbound].filter(Boolean);
-}
-
-function uniqueReactions(message) {
-    return [...new Set(reactionsOf(message))];
-}
-
-function reactionTitle(message) {
-    const r = reactionsByTarget.value[message.id] || {};
-    return [r.inbound && `Cliente: ${r.inbound}`, r.outbound && `Você: ${r.outbound}`].filter(Boolean).join(' · ');
-}
-
-function canReact(message) {
-    return can('pedidos.edit') && message.direction === 'inbound' && message.type !== 'reaction';
-}
-
-// Tamanho aproximado de cada camada, para abrir pra cima quando não cabe embaixo.
-const FLOATING_SIZE = { bar: [312, 52], menu: [312, 500], emoji: [340, 380] };
-
-function openFloating(kind, message, event, { above = false } = {}) {
-    const anchor = event?.currentTarget?.getBoundingClientRect?.() ?? floating.value?.anchor;
-    if (!anchor) return;
-    if (floating.value && floating.value.kind === kind && floating.value.message.id === message.id && event) {
-        closeFloating();
-        return;
-    }
-    floating.value = { kind, message, anchor, alignRight: message.direction === 'outbound', above };
-    if (kind === 'emoji') {
-        emojiTab.value = reactionGroups.value[0]?.key ?? null;
-        nextTick(() => { if (emojiScroll.value) emojiScroll.value.scrollTop = 0; });
-    }
-}
-
-function closeFloating() {
-    floating.value = null;
-}
-
-const reactionGroups = computed(() => (props.reactionGroups.length
-    ? props.reactionGroups
-    : [{ key: 'todos', label: 'Emojis', icon: '😀', emojis: REACTIONS }]));
-
-const floatingStyle = computed(() => {
-    const f = floating.value;
-    if (!f) return {};
-    const [width, height] = FLOATING_SIZE[f.kind];
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
-    const gap = 6;
-    const fitsBelow = f.anchor.bottom + gap + height <= vh - 8;
-    const fitsAbove = f.anchor.top - gap - height >= 8;
-    let top;
-    if (f.above && fitsAbove) top = f.anchor.top - gap - height;
-    else if (fitsBelow) top = f.anchor.bottom + gap;
-    else if (fitsAbove) top = f.anchor.top - gap - height;
-    else top = Math.max(8, vh - height - 8);
-    let left = f.alignRight ? f.anchor.right - width : f.anchor.left;
-    left = Math.min(Math.max(8, left), vw - width - 8);
-    return { top: `${Math.round(top)}px`, left: `${Math.round(left)}px`, width: `${width}px` };
-});
-
-function scrollEmojiTab(key) {
-    emojiTab.value = key;
-    const el = emojiScroll.value?.querySelector(`[data-group="${key}"]`);
-    if (el && emojiScroll.value) emojiScroll.value.scrollTop = el.offsetTop - emojiScroll.value.offsetTop;
-}
-
-function onEmojiScroll() {
-    const box = emojiScroll.value;
-    if (!box) return;
-    let current = emojiTab.value;
-    for (const el of box.querySelectorAll('[data-group]')) {
-        if (el.offsetTop - box.offsetTop <= box.scrollTop + 8) current = el.dataset.group;
-    }
-    emojiTab.value = current;
-}
-
-function showToast(text) {
-    clearTimeout(toastTimer);
-    toast.value = text;
-    toastTimer = setTimeout(() => { toast.value = null; }, 1800);
-}
-
-// Só dá pra citar mensagem que a Meta conhece (tem wamid): a do cliente ou a nossa já enviada.
-function canQuote(message) {
-    return message.direction === 'inbound' || ['sent', 'delivered', 'read'].includes(message.status);
-}
-
-function quoteAuthor(message) {
-    if (!message?.direction) return '';
-    if (message.direction === 'inbound') return displayName(active.value);
-    if (message.sentBy === 'manuela') return attendant;
-    return 'Você';
-}
-
-function quoteText(message) {
-    if (!message) return 'Mensagem';
-    if (message.body) return message.body;
-    return {
-        image: '📷 Foto',
-        sticker: '🏷️ Figurinha',
-        audio: '🎤 Áudio',
-        video: '🎥 Vídeo',
-        document: `📄 ${message.fileName || 'Documento'}`,
-    }[message.type] ?? 'Mensagem';
-}
-
-function jumpToMessage(id) {
-    if (!id) return;
-    document.getElementById(`wa-msg-${id}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-}
-
-async function copyMessage(message) {
-    const text = message.body ?? '';
-    if (!text) {
-        showToast('Essa mensagem não tem texto para copiar');
-        return;
-    }
-    try {
-        await navigator.clipboard.writeText(text);
-    } catch {
-        // Sem a API (HTTP ou permissão negada): cópia pelo jeito antigo.
-        const area = document.createElement('textarea');
-        area.value = text;
-        area.style.position = 'fixed';
-        area.style.opacity = '0';
-        document.body.appendChild(area);
-        area.select();
-        document.execCommand('copy');
-        area.remove();
-    }
-    showToast('Copiado');
-}
-
-function onMenuItem(item, message) {
-    if (item.key === 'reagir') {
-        if (canReact(message)) openFloating('bar', message);
-        return;
-    }
-    closeFloating();
-    if (item.key === 'responder') {
-        if (!canQuote(message)) return;
-        replyTo.value = message;
-        nextTick(() => composer.value?.focus());
-    } else if (item.key === 'copiar') {
-        copyMessage(message);
-    } else {
-        // Encaminhar, transmissão, fixar, favoritar, notas, denunciar e
-        // apagar: só aparecem por enquanto (o Lira decide quais ligar).
-        showToast('Ainda não disponível aqui');
-    }
-}
-
-function menuItemDisabled(item, message) {
-    if (item.key === 'reagir') return !canReact(message);
-    if (item.key === 'responder') return !canQuote(message);
-    return false;
-}
-
-function menuItemTitle(item, message) {
-    if (item.key === 'reagir' && !canReact(message)) return 'Reação só em mensagem do cliente';
-    if (item.key === 'responder' && !canQuote(message)) return 'A mensagem ainda não chegou na Meta';
-    return undefined;
-}
-
-// Escolher o mesmo emoji de novo tira a reação (igual ao WhatsApp).
-async function react(message, emoji) {
-    if (!active.value || reacting.value) return;
-    closeFloating();
-    const current = reactionsByTarget.value[message.id]?.outbound || null;
-    const chosen = current === emoji ? '' : emoji;
-
-    reacting.value = message.id;
-    actionError.value = null;
-    try {
-        const data = await request(`/admin/whatsapp/conversas/${active.value.id}/reagir`, {
-            method: 'POST',
-            body: { message_id: message.id, emoji: chosen },
-        });
-        mergeMessages([data.message]);
-        upsertConversation(data.conversation);
-        if (data.message.status === 'failed') actionError.value = 'A Meta recusou a reação. Fora da janela de 24h o WhatsApp não aceita reação.';
-    } catch (error) {
-        actionError.value = error.message || 'Não foi possível reagir.';
-    } finally {
-        reacting.value = null;
-    }
-}
-
 // Mensagens agrupadas por dia (chip de data) e em sequência do mesmo
 // remetente: só a primeira da sequência tem o "rabinho", igual ao WhatsApp.
 const timeline = computed(() => {
@@ -370,7 +132,6 @@ const timeline = computed(() => {
     let previous = null;
 
     for (const message of messages.value) {
-        if (message.type === 'reaction') continue;
         const day = message.at ? new Date(message.at).toDateString() : null;
         if (day && day !== lastDay) {
             items.push({ kind: 'day', key: `d-${message.id}`, label: dayLabel(message.at) });
@@ -516,17 +277,20 @@ onMounted(() => {
     if (fromUrl && conversations.value.some((c) => c.id === fromUrl)) openConversation(fromUrl);
     document.addEventListener('visibilitychange', onVisibility);
     document.addEventListener('keydown', onGlobalKey);
-    window.addEventListener('resize', closeFloating);
+    document.addEventListener('pointerdown', unlockAudio);
+    document.addEventListener('keydown', unlockAudio);
     schedulePoll(POLL_VISIBLE_MS);
 });
 
 onBeforeUnmount(() => {
     clearTimeout(pollTimer);
-    clearTimeout(toastTimer);
     stopRecording(false);
-    window.removeEventListener('resize', closeFloating);
     document.removeEventListener('visibilitychange', onVisibility);
     document.removeEventListener('keydown', onGlobalKey);
+    document.removeEventListener('pointerdown', unlockAudio);
+    document.removeEventListener('keydown', unlockAudio);
+    audioContext?.close().catch(() => {});
+    audioContext = null;
     document.title = originalTitle;
 });
 
@@ -534,14 +298,14 @@ function onVisibility() {
     if (document.visibilityState === 'visible') {
         clearTimeout(pollTimer);
         poll();
+        // Voltou para a aba com a conversa aberta: o que chegou enquanto estava atrás foi visto.
+        if (active.value?.unread) markRead(active.value.id);
     }
 }
 
 function onGlobalKey(event) {
     if (event.key !== 'Escape') return;
-    if (floating.value) closeFloating();
-    else if (replyTo.value) replyTo.value = null;
-    else if (emojiOpen.value) emojiOpen.value = false;
+    if (emojiOpen.value) emojiOpen.value = false;
     else if (novaAberta.value) fecharNova();
     else if (menuOpen.value) menuOpen.value = false;
     else if (drawerOpen.value) drawerOpen.value = false;
@@ -575,9 +339,11 @@ async function poll() {
         if (data.messages.length && activeId.value) {
             const nearBottom = isNearBottom();
             const added = mergeMessages(data.messages);
+            // Só mensagem do cliente toca (a nossa, da Manuela ou do time, não).
             if (added.some((m) => m.direction === 'inbound')) {
-                if (document.visibilityState !== 'visible') newInbound = true;
-                markRead(activeId.value);
+                newInbound = true;
+                // Aba atrás: fica como não lida (conta no título) até a pessoa voltar.
+                if (document.visibilityState === 'visible') markRead(activeId.value);
             }
             if (added.length) {
                 if (nearBottom) scrollToBottom();
@@ -635,8 +401,6 @@ async function openConversation(id) {
     showNewBelow.value = false;
     menuOpen.value = false;
     emojiOpen.value = false;
-    closeFloating();
-    replyTo.value = null;
     loadingMessages.value = true;
 
     const url = new URL(window.location.href);
@@ -716,15 +480,10 @@ async function send() {
     actionError.value = null;
     emojiOpen.value = false;
     const id = active.value.id;
-    const quoted = replyTo.value;
 
     try {
-        const data = await request(`/admin/whatsapp/conversas/${id}/mensagens`, {
-            method: 'POST',
-            body: quoted ? { body, reply_to: quoted.id } : { body },
-        });
+        const data = await request(`/admin/whatsapp/conversas/${id}/mensagens`, { method: 'POST', body: { body } });
         draft.value = '';
-        if (replyTo.value === quoted) replyTo.value = null;
         resizeComposer();
         mergeMessages([data.message]);
         upsertConversation(data.conversation);
@@ -1043,7 +802,6 @@ async function scrollToBottom() {
 }
 
 function onMessagesScroll() {
-    if (floating.value) closeFloating();
     if (isNearBottom()) showNewBelow.value = false;
 }
 
@@ -1096,26 +854,65 @@ function toggleSound() {
     } catch {
         // navegador sem storage
     }
+    // O clique já destrava o áudio: ao ligar, toca o som para a pessoa ouvir como é.
+    if (soundOn.value) beep();
 }
 
+// Som de mensagem nova (pedido do Lira 23/11/2026): um "plim" duplo curto e
+// suave, parecido com o do WhatsApp, gerado aqui pela Web Audio API (nada do
+// arquivo de som do WhatsApp, que tem direito autoral).
 let audioContext = null;
+function audio() {
+    try {
+        audioContext ??= new (window.AudioContext || window.webkitAudioContext)();
+    } catch {
+        audioContext = null;
+    }
+    return audioContext;
+}
+
+// O navegador só deixa tocar depois de um clique ou tecla na página: o
+// primeiro gesto destrava o áudio, e daí em diante toca até com a aba atrás.
+function unlockAudio() {
+    const context = audio();
+    if (context?.state === 'suspended') context.resume().catch(() => {});
+    if (!context || context.state === 'running') {
+        document.removeEventListener('pointerdown', unlockAudio);
+        document.removeEventListener('keydown', unlockAudio);
+    }
+}
+
+function plim(context, start, frequency) {
+    // Nota com um harmônico leve, ataque rápido e queda suave (soa como sino curto).
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.0001, start);
+    gain.gain.exponentialRampToValueAtTime(0.18, start + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, start + 0.22);
+    gain.connect(context.destination);
+
+    [[frequency, 1], [frequency * 2, 0.25]].forEach(([hz, volume]) => {
+        const oscillator = context.createOscillator();
+        const level = context.createGain();
+        oscillator.type = 'sine';
+        oscillator.frequency.setValueAtTime(hz, start);
+        level.gain.value = volume;
+        oscillator.connect(level).connect(gain);
+        oscillator.start(start);
+        oscillator.stop(start + 0.24);
+    });
+}
+
 function beep() {
     if (!soundOn.value) return;
     try {
-        audioContext ??= new (window.AudioContext || window.webkitAudioContext)();
-        const oscillator = audioContext.createOscillator();
-        const gain = audioContext.createGain();
-        oscillator.type = 'sine';
-        oscillator.frequency.setValueAtTime(880, audioContext.currentTime);
-        oscillator.frequency.setValueAtTime(1320, audioContext.currentTime + 0.09);
-        gain.gain.setValueAtTime(0.0001, audioContext.currentTime);
-        gain.gain.exponentialRampToValueAtTime(0.15, audioContext.currentTime + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, audioContext.currentTime + 0.25);
-        oscillator.connect(gain).connect(audioContext.destination);
-        oscillator.start();
-        oscillator.stop(audioContext.currentTime + 0.26);
+        const context = audio();
+        if (!context) return;
+        if (context.state === 'suspended') context.resume().catch(() => {});
+        const now = context.currentTime + 0.01;
+        plim(context, now, 1046.5); // dó
+        plim(context, now + 0.13, 1318.5); // mi, logo depois
     } catch {
-        // navegador bloqueou áudio antes de interação
+        // navegador bloqueou o áudio: sem som, a tela segue normal
     }
 }
 
@@ -1182,6 +979,7 @@ function hourMinute(iso) {
 function tickTitle(message) {
     return {
         read: 'Lida',
+        played: 'Ouvida',
         delivered: 'Entregue',
         sent: 'Enviada',
         failed: message.error || 'Falhou',
@@ -1381,7 +1179,13 @@ function linkify(text) {
                         </span>
                         <span class="mt-0.5 flex items-center justify-between gap-2">
                             <span class="wa-row-preview flex min-w-0 items-center gap-1">
-                                <svg v-if="conversation.previewDirection === 'outbound'" viewBox="0 0 18 11" width="16" height="11" class="shrink-0" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M1 5.8l3.3 3.4L11.2 1.6" /><path d="M7.4 8.6l.7.6L15.2 1.6" /></svg>
+                                <!-- Tique da última mensagem nossa, igual ao WhatsApp: ✓ enviada, ✓✓ cinza entregue, ✓✓ azul lida -->
+                                <span v-if="conversation.previewDirection === 'outbound'" class="inline-flex shrink-0" :title="tickTitle({ status: conversation.previewStatus })">
+                                    <svg v-if="['read', 'played', 'delivered'].includes(conversation.previewStatus)" viewBox="0 0 18 11" width="16" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" :class="conversation.previewStatus === 'delivered' ? 'wa-tick' : 'text-[#53bdeb]'"><path d="M1 5.8l3.3 3.4L11.2 1.6" /><path d="M7.4 8.6l.7.6L15.2 1.6" /></svg>
+                                    <svg v-else-if="conversation.previewStatus === 'sent'" viewBox="0 0 13 11" width="12" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="wa-tick"><path d="M1 5.8l3.3 3.4L11.2 1.6" /></svg>
+                                    <svg v-else-if="conversation.previewStatus === 'failed'" viewBox="0 0 16 16" width="14" height="14" class="text-red-500"><circle cx="8" cy="8" r="7" fill="currentColor" /><path d="M8 4.2v4.6M8 11.2v.4" stroke="#fff" stroke-width="1.7" stroke-linecap="round" /></svg>
+                                    <svg v-else viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" :class="conversation.previewStatus === 'draft_no_token' ? 'text-amber-500' : 'wa-tick'"><circle cx="8" cy="8" r="6.3" /><path d="M8 4.6V8l2.3 1.5" /></svg>
+                                </span>
                                 <span class="truncate">{{ conversation.preview }}</span>
                             </span>
                             <span class="flex shrink-0 items-center gap-2">
@@ -1504,54 +1308,21 @@ function linkify(text) {
                             </div>
                             <div
                                 v-else
-                                :id="`wa-msg-${item.message.id}`"
-                                class="group flex items-center gap-1.5"
-                                :class="[item.message.direction === 'outbound' ? 'justify-end' : 'justify-start', item.first ? 'mt-3' : 'mt-[2px]', reactionsOf(item.message).length ? 'mb-[18px]' : '']"
+                                class="flex"
+                                :class="[item.message.direction === 'outbound' ? 'justify-end' : 'justify-start', item.first ? 'mt-3' : 'mt-[2px]']"
                             >
+                                <!-- Balão + botões do modelo logo abaixo, da mesma largura (igual ao WhatsApp) -->
+                                <div class="flex min-w-0 max-w-[85%] flex-col sm:max-w-[65%]" :class="item.message.template_render ? 'w-[346px]' : ''">
                                 <div
-                                    class="wa-bubble relative max-w-[85%] sm:max-w-[65%]"
+                                    class="wa-bubble relative"
                                     :class="[
                                         item.message.direction === 'outbound' ? 'wa-bubble-out' : 'wa-bubble-in',
                                         item.first && (item.message.direction === 'outbound' ? 'rounded-tr-none' : 'rounded-tl-none'),
+                                        item.message.reactions?.length ? 'mb-4' : '',
                                     ]"
                                 >
-                                    <span
-                                        v-if="reactionsOf(item.message).length"
-                                        class="wa-reaction absolute -bottom-[18px] z-[1] inline-flex items-center gap-0.5"
-                                        :class="item.message.direction === 'outbound' ? 'right-2' : 'left-2'"
-                                        :title="reactionTitle(item.message)"
-                                        :aria-label="`Reações: ${reactionTitle(item.message)}`"
-                                    >
-                                        <span v-for="emoji in uniqueReactions(item.message)" :key="emoji">{{ emoji }}</span><span v-if="reactionsOf(item.message).length > 1" class="wa-reaction-count">{{ reactionsOf(item.message).length }}</span>
-                                    </span>
                                     <svg v-if="item.first && item.message.direction === 'inbound'" viewBox="0 0 8 13" width="8" height="13" class="wa-tail -left-2"><path d="M8 0H1.4C.3 0-.3 1.3.5 2.1L8 11.6z" /></svg>
                                     <svg v-if="item.first && item.message.direction === 'outbound'" viewBox="0 0 8 13" width="8" height="13" class="wa-tail -right-2"><path d="M0 0h6.6c1.1 0 1.7 1.3.9 2.1L0 11.6z" /></svg>
-
-                                    <!-- Setinha ▾ do WhatsApp Web: abre reações + menu da mensagem (pedido do Lira 04/11) -->
-                                    <button
-                                        type="button"
-                                        class="wa-msg-arrow absolute right-[3px] top-[3px] z-[2] flex h-[22px] w-[30px] items-start justify-end rounded-tr-md pr-[3px] pt-[1px]"
-                                        :class="{ 'wa-msg-arrow-on': floating && floating.kind !== 'bar' && floating.message.id === item.message.id }"
-                                        title="Menu da mensagem"
-                                        aria-label="Menu da mensagem"
-                                        aria-haspopup="menu"
-                                        @click.stop="openFloating('menu', item.message, $event)"
-                                    >
-                                        <svg viewBox="0 0 18 18" width="18" height="18" fill="currentColor"><path d="M3.3 4.6L9 10.3l5.7-5.7 1.7 1.7L9 13.7 1.6 6.3z" /></svg>
-                                    </button>
-
-                                    <!-- Citação do Responder -->
-                                    <button
-                                        v-if="item.message.replyTo"
-                                        type="button"
-                                        class="wa-quote mb-1 block w-full text-left"
-                                        :class="item.message.replyTo.direction === 'inbound' ? 'wa-quote-in' : 'wa-quote-out'"
-                                        :title="item.message.replyTo.id ? 'Ir para a mensagem respondida' : undefined"
-                                        @click="jumpToMessage(item.message.replyTo.id)"
-                                    >
-                                        <span class="wa-quote-author block truncate">{{ quoteAuthor(item.message.replyTo) || 'Mensagem' }}</span>
-                                        <span class="wa-quote-text block">{{ quoteText(item.message.replyTo) }}</span>
-                                    </button>
 
                                     <p
                                         v-if="item.first && item.message.direction === 'outbound' && item.message.sentBy"
@@ -1560,6 +1331,19 @@ function linkify(text) {
                                     >
                                         <i v-if="item.message.sentBy === 'manuela'" class="fas fa-robot mr-1"></i>{{ item.message.sentBy === 'manuela' ? attendant : item.message.sentBy }}
                                     </p>
+
+                                    <!-- Modelo aprovado desenhado igual ao WhatsApp: imagem, corpo formatado e rodapé -->
+                                    <template v-if="item.message.template_render">
+                                        <a v-if="item.message.template_render.cabecalho_imagem" :href="item.message.template_render.cabecalho_imagem" target="_blank" rel="noopener noreferrer" class="-mx-1 -mt-0.5 mb-1 block">
+                                            <img :src="item.message.template_render.cabecalho_imagem" loading="lazy" alt="Imagem do modelo" class="max-h-[330px] w-full rounded-md object-cover">
+                                        </a>
+                                        <span v-else-if="['image', 'video', 'document'].includes(item.message.template_render.cabecalho_tipo)" class="wa-tpl-media -mx-1 -mt-0.5 mb-1 flex h-[120px] w-full items-center justify-center rounded-md">
+                                            <i :class="{ image: 'fas fa-image', video: 'fas fa-video', document: 'fas fa-file-lines' }[item.message.template_render.cabecalho_tipo]" class="text-3xl"></i>
+                                        </span>
+                                        <span v-if="item.message.template_render.cabecalho_texto" class="mb-1 block font-semibold">{{ item.message.template_render.cabecalho_texto }}</span>
+                                        <span class="wa-text whitespace-pre-wrap break-words" v-html="item.message.template_render.corpo_formatado"></span>
+                                        <span v-if="item.message.template_render.rodape" class="wa-tpl-footer mt-1 block">{{ item.message.template_render.rodape }}<span class="inline-block" :class="item.message.direction === 'outbound' ? 'w-[74px]' : 'w-[52px]'"></span></span>
+                                    </template>
 
                                     <template v-if="item.message.hasMedia">
                                         <a v-if="item.message.type === 'image' || item.message.type === 'sticker'" :href="mediaUrl(item.message)" target="_blank" rel="noopener" class="-mx-1 -mt-0.5 mb-1 block">
@@ -1577,117 +1361,48 @@ function linkify(text) {
                                     </p>
 
                                     <span v-if="item.message.type === 'audio' && item.message.transcription" class="wa-muted block text-[12px]"><i class="fas fa-closed-captioning mr-1"></i>Transcrição do áudio</span>
-                                    <span v-if="item.message.body && !(item.message.hasMedia && item.message.type === 'document')" class="wa-text whitespace-pre-wrap break-words" v-html="linkify(item.message.body)"></span>
+                                    <span v-if="item.message.body && !item.message.template_render && !(item.message.hasMedia && item.message.type === 'document')" class="wa-text whitespace-pre-wrap break-words" v-html="linkify(item.message.body)"></span>
                                     <!-- Espaço reservado pro horário não encostar no texto (técnica do WhatsApp) -->
-                                    <span class="inline-block" :class="item.message.direction === 'outbound' ? 'w-[74px]' : 'w-[52px]'"></span>
+                                    <span v-if="!item.message.template_render?.rodape" class="inline-block" :class="item.message.direction === 'outbound' ? 'w-[74px]' : 'w-[52px]'"></span>
 
                                     <span class="wa-meta absolute bottom-[3px] right-[7px] flex items-center gap-[3px]">
                                         {{ hourMinute(item.message.at) }}
                                         <span v-if="item.message.direction === 'outbound'" :title="tickTitle(item.message)" class="inline-flex">
-                                            <svg v-if="item.message.status === 'read' || item.message.status === 'delivered'" viewBox="0 0 18 11" width="16" height="11" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" :class="item.message.status === 'read' ? 'text-[#53bdeb]' : 'wa-tick'" stroke="currentColor"><path d="M1 5.8l3.3 3.4L11.2 1.6" /><path d="M7.4 8.6l.7.6L15.2 1.6" /></svg>
+                                            <svg v-if="['read', 'played', 'delivered'].includes(item.message.status)" viewBox="0 0 18 11" width="16" height="11" fill="none" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" :class="item.message.status === 'delivered' ? 'wa-tick' : 'text-[#53bdeb]'" stroke="currentColor"><path d="M1 5.8l3.3 3.4L11.2 1.6" /><path d="M7.4 8.6l.7.6L15.2 1.6" /></svg>
                                             <svg v-else-if="item.message.status === 'sent'" viewBox="0 0 13 11" width="12" height="11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" class="wa-tick"><path d="M1 5.8l3.3 3.4L11.2 1.6" /></svg>
                                             <svg v-else-if="item.message.status === 'failed'" viewBox="0 0 16 16" width="14" height="14" class="text-red-500"><circle cx="8" cy="8" r="7" fill="currentColor" /><path d="M8 4.2v4.6M8 11.2v.4" stroke="#fff" stroke-width="1.7" stroke-linecap="round" /></svg>
                                             <svg v-else viewBox="0 0 16 16" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" :class="item.message.status === 'draft_no_token' ? 'text-amber-500' : 'wa-tick'"><circle cx="8" cy="8" r="6.3" /><path d="M8 4.6V8l2.3 1.5" /></svg>
                                         </span>
                                     </span>
+
+                                    <!-- Reação do cliente, como no WhatsApp: selo no canto de baixo -->
+                                    <span
+                                        v-if="item.message.reactions?.length"
+                                        class="wa-reaction absolute -bottom-[18px]"
+                                        :class="item.message.direction === 'outbound' ? 'right-2' : 'left-2'"
+                                        :title="'Reação do cliente: ' + item.message.reactions.join(' ')"
+                                    >{{ item.message.reactions.join('') }}</span>
                                 </div>
-                                <!-- Reagir à mensagem do cliente (pedido do Lira 04/11) -->
-                                <button
-                                    v-if="canReact(item.message)"
-                                    type="button"
-                                    class="wa-react-btn flex h-7 w-7 shrink-0 items-center justify-center rounded-full"
-                                    :class="(floating && floating.kind !== 'menu' && floating.message.id === item.message.id) || reacting === item.message.id ? 'wa-react-btn-on' : ''"
-                                    :disabled="reacting === item.message.id"
-                                    :title="active.insideWindow ? 'Reagir' : 'Fora da janela de 24h: o WhatsApp não aceita reação'"
-                                    aria-label="Reagir à mensagem"
-                                    @click.stop="openFloating('bar', item.message, $event, { above: true })"
-                                >
-                                    <i :class="reacting === item.message.id ? 'fas fa-circle-notch fa-spin' : 'far fa-face-smile'"></i>
-                                </button>
+                                <div v-if="item.message.template_render?.botoes?.length" class="mt-[2px] flex flex-col gap-[2px]">
+                                    <component
+                                        :is="botao.url ? 'a' : 'span'"
+                                        v-for="(botao, indice) in item.message.template_render.botoes"
+                                        :key="indice"
+                                        :href="botao.url || undefined"
+                                        :target="botao.tipo === 'URL' ? '_blank' : undefined"
+                                        :rel="botao.tipo === 'URL' ? 'noopener noreferrer' : undefined"
+                                        class="wa-tpl-btn"
+                                        :class="item.message.direction === 'outbound' ? 'wa-bubble-out' : 'wa-bubble-in'"
+                                        :title="botao.url || botao.texto"
+                                    >
+                                        <i :class="{ URL: 'fas fa-arrow-up-right-from-square', PHONE_NUMBER: 'fas fa-phone' }[botao.tipo] ?? 'fas fa-reply'" class="text-[13px]"></i>
+                                        <span class="truncate">{{ botao.texto }}</span>
+                                    </component>
+                                </div>
+                                </div>
                             </div>
                         </template>
                     </div>
-
-                    <!-- Barra de reações, menu da mensagem e seletor "+" (igual ao WhatsApp Web) -->
-                    <template v-if="floating">
-                        <div class="fixed inset-0 z-40" @click="closeFloating" @contextmenu.prevent="closeFloating"></div>
-                        <div class="fixed z-50 flex flex-col gap-1.5" :class="floating.alignRight ? 'items-end' : 'items-start'" :style="floatingStyle">
-                            <div v-if="floating.kind !== 'emoji' && canReact(floating.message)" class="wa-react-picker flex items-center gap-0.5 rounded-full px-1.5 py-1" role="menu" aria-label="Reações">
-                                <button
-                                    v-for="emoji in REACTIONS"
-                                    :key="emoji"
-                                    type="button"
-                                    role="menuitem"
-                                    class="flex h-9 w-9 items-center justify-center rounded-full text-[22px] transition-transform hover:scale-125"
-                                    :class="reactionsByTarget[floating.message.id]?.outbound === emoji ? 'wa-react-chosen' : ''"
-                                    :title="reactionsByTarget[floating.message.id]?.outbound === emoji ? 'Tirar a reação' : `Reagir com ${emoji}`"
-                                    @click="react(floating.message, emoji)"
-                                >{{ emoji }}</button>
-                                <button
-                                    type="button"
-                                    role="menuitem"
-                                    class="wa-react-more ml-0.5 flex h-8 w-8 items-center justify-center rounded-full"
-                                    title="Mais reações"
-                                    aria-label="Mais reações"
-                                    @click="openFloating('emoji', floating.message)"
-                                >
-                                    <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M10 4v12M4 10h12" /></svg>
-                                </button>
-                            </div>
-
-                            <div v-if="floating.kind === 'menu'" class="wa-menu wa-msg-menu w-[244px] py-2" role="menu">
-                                <template v-for="menuItem in MSG_MENU" :key="menuItem.key">
-                                    <div v-if="menuItem.separator" class="wa-msg-menu-sep my-1.5"></div>
-                                    <button
-                                        type="button"
-                                        role="menuitem"
-                                        class="wa-menu-item wa-msg-menu-item flex items-center gap-4"
-                                        :disabled="menuItemDisabled(menuItem, floating.message)"
-                                        :title="menuItemTitle(menuItem, floating.message)"
-                                        @click="onMenuItem(menuItem, floating.message)"
-                                    >
-                                        <i class="w-5 text-center text-[17px]" :class="menuItem.icon"></i>
-                                        <span>{{ menuItem.label }}</span>
-                                    </button>
-                                </template>
-                            </div>
-
-                            <div v-if="floating.kind === 'emoji'" class="wa-emoji-picker flex h-[380px] w-full flex-col overflow-hidden rounded-xl" role="dialog" aria-label="Escolher reação">
-                                <div class="wa-emoji-tabs flex shrink-0 items-center gap-0.5 px-2 pt-2">
-                                    <button
-                                        v-for="group in reactionGroups"
-                                        :key="group.key"
-                                        type="button"
-                                        class="wa-emoji-tab flex h-9 flex-1 items-center justify-center text-[19px]"
-                                        :class="{ 'wa-emoji-tab-on': emojiTab === group.key }"
-                                        :title="group.label"
-                                        :aria-label="group.label"
-                                        @click="scrollEmojiTab(group.key)"
-                                    >{{ group.icon }}</button>
-                                </div>
-                                <div ref="emojiScroll" class="relative min-h-0 flex-1 overflow-y-auto px-2 pb-2" @scroll.passive="onEmojiScroll">
-                                    <section v-for="group in reactionGroups" :key="group.key" :data-group="group.key">
-                                        <p class="wa-emoji-group-title px-1 pb-1 pt-3">{{ group.label }}</p>
-                                        <div class="grid grid-cols-8 gap-0.5">
-                                            <button
-                                                v-for="emoji in group.emojis"
-                                                :key="group.key + emoji"
-                                                type="button"
-                                                class="flex h-9 items-center justify-center rounded-md text-[22px] hover:bg-black/5 dark:hover:bg-white/10"
-                                                :class="reactionsByTarget[floating.message.id]?.outbound === emoji ? 'wa-react-chosen' : ''"
-                                                :title="reactionsByTarget[floating.message.id]?.outbound === emoji ? 'Tirar a reação' : `Reagir com ${emoji}`"
-                                                @click="react(floating.message, emoji)"
-                                            >{{ emoji }}</button>
-                                        </div>
-                                    </section>
-                                </div>
-                            </div>
-                        </div>
-                    </template>
-
-                    <transition name="wa-toast">
-                        <div v-if="toast" class="wa-toast pointer-events-none absolute bottom-4 left-1/2 z-30 -translate-x-1/2 rounded-lg px-4 py-2 text-[14px]" role="status">{{ toast }}</div>
-                    </transition>
 
                     <button
                         v-if="showNewBelow"
@@ -1729,16 +1444,6 @@ function linkify(text) {
                             <p class="wa-muted text-[12px]">{{ formatSize(attachment.size) }} · o texto digitado vai como legenda</p>
                         </div>
                         <button type="button" class="wa-icon-btn inline-flex" title="Tirar o anexo" :disabled="sending" @click="attachment = null">
-                            <i class="fas fa-xmark text-lg"></i>
-                        </button>
-                    </div>
-                    <div v-if="replyTo && !recording" class="wa-reply-bar mb-1 mt-1 flex items-center gap-2 rounded-lg py-1.5 pl-1.5 pr-1">
-                        <button type="button" class="wa-quote min-w-0 flex-1 text-left" :class="replyTo.direction === 'inbound' ? 'wa-quote-in' : 'wa-quote-out'" title="Ir para a mensagem" @click="jumpToMessage(replyTo.id)">
-                            <span class="wa-quote-author block truncate">{{ quoteAuthor(replyTo) }}</span>
-                            <span class="wa-quote-text block">{{ quoteText(replyTo) }}</span>
-                            <span v-if="attachment" class="wa-muted block text-[12px]">A citação vai só com mensagem de texto.</span>
-                        </button>
-                        <button type="button" class="wa-icon-btn inline-flex" title="Cancelar a resposta" aria-label="Cancelar a resposta" @click="replyTo = null">
                             <i class="fas fa-xmark text-lg"></i>
                         </button>
                     </div>
@@ -1988,12 +1693,6 @@ function linkify(text) {
                     <p v-if="active.needsHuman" class="wa-banner wa-banner-warn mt-4">
                         <i class="fas fa-hand"></i><span>A {{ attendant }} pediu ajuda de uma pessoa nesta conversa.</span>
                     </p>
-                    <!-- Ficha que a Manuela preparou no cancelamento (pedido do Lira 14/11/2026): pedido, motivo e o que o
-                         cliente quer, para o atendente já chegar sabendo como lidar. O cliente não vê. -->
-                    <div v-if="active.ficha?.texto" class="wa-banner wa-banner-warn mt-3 block" data-ficha-atendente>
-                        <p class="mb-1.5 font-semibold"><i class="fas fa-clipboard-list mr-1.5"></i>Ficha para o atendente</p>
-                        <p v-for="(linha, i) in active.ficha.texto.split(/;\s*/).filter(Boolean)" :key="i" class="text-[13px] leading-snug">{{ linha }}</p>
-                    </div>
                     <p class="wa-muted mt-4 text-[13px]">
                         <i class="far fa-clock mr-1"></i>
                         {{ active.insideWindow ? 'Dentro da janela de 24h: dá pra responder com texto livre.' : 'Fora da janela de 24h: só modelo aprovado até o cliente escrever de novo.' }}
@@ -2124,6 +1823,7 @@ function linkify(text) {
     pointer-events: none;
 }
 .wa-story-lg::before { inset: -9px; padding: 5px; }
+.wa-reaction { display: inline-flex; align-items: center; height: 24px; padding: 0 6px; border-radius: 9999px; background: var(--wa-panel, #fff); box-shadow: 0 1px 2px rgba(11, 20, 26, 0.18); font-size: 15px; line-height: 1; }
 .wa-unread { display: inline-flex; min-width: 20px; height: 20px; align-items: center; justify-content: center; border-radius: 9999px; background: var(--wa-unread); padding: 0 6px; font-size: 12px; font-weight: 600; color: #fff; }
 .wa-muted { color: var(--wa-muted); }
 
@@ -2174,44 +1874,14 @@ function linkify(text) {
 .wa-meta { font-size: 11px; line-height: 15px; color: var(--wa-muted); white-space: nowrap; }
 .wa-tick { color: #8696a0; }
 .wa-doc { background: rgba(11, 20, 26, 0.05); }
-.wa-reaction { border-radius: 9999px; background: var(--wa-bubble-in); padding: 1px 6px; font-size: 14px; line-height: 20px; box-shadow: 0 1px 2px rgba(11, 20, 26, 0.18); border: 1px solid var(--wa-border); }
-.wa-reaction-count { margin-left: 2px; font-size: 12px; color: var(--wa-muted); }
-.wa-react-btn { color: var(--wa-icon); background: var(--wa-panel); opacity: 0; transition: opacity 0.15s; box-shadow: var(--wa-shadow); }
-.group:hover .wa-react-btn, .wa-react-btn:focus-visible, .wa-react-btn-on { opacity: 1; }
-@media (hover: none) { .wa-react-btn { opacity: 0.7; } }
-.wa-react-picker { background: var(--wa-panel); box-shadow: 0 2px 5px rgba(11, 20, 26, 0.26); }
-.wa-react-chosen { background: var(--wa-active); }
-/* Menu da mensagem e seletor "+" (pedido do Lira 04/11, igual aos prints do WhatsApp Web) */
-.wa-react-picker { border-radius: 9999px; }
-.wa-react-more { color: var(--wa-icon); background: var(--wa-hover); }
-.wa-react-more:hover { background: var(--wa-active); }
-.wa-msg-arrow { color: var(--wa-icon); opacity: 0; transition: opacity 0.12s; }
-.wa-bubble-in .wa-msg-arrow { background: radial-gradient(at top right, var(--wa-bubble-in) 60%, transparent 80%); }
-.wa-bubble-out .wa-msg-arrow { background: radial-gradient(at top right, var(--wa-bubble-out) 60%, transparent 80%); }
-.group:hover .wa-msg-arrow, .wa-msg-arrow:focus-visible, .wa-msg-arrow-on { opacity: 1; }
-@media (hover: none) { .wa-msg-arrow { opacity: 0.8; } }
-.wa-msg-menu { border-radius: 16px; padding-left: 6px; padding-right: 6px; }
-.wa-msg-menu-item { border-radius: 10px; padding: 8px 12px; font-size: 14.5px; }
-.wa-msg-menu-item i { color: var(--wa-icon); }
-.wa-msg-menu-item:disabled { opacity: 0.45; cursor: not-allowed; background: transparent; }
-.wa-msg-menu-sep { height: 1px; background: var(--wa-border); margin-left: 12px; margin-right: 12px; }
-.wa-emoji-picker { background: var(--wa-menu); box-shadow: 0 2px 5px rgba(11, 20, 26, 0.26), 0 2px 10px rgba(11, 20, 26, 0.16); }
-.wa-emoji-tabs { border-bottom: 1px solid var(--wa-border); }
-.wa-emoji-tab { border-bottom: 3px solid transparent; opacity: 0.6; }
-.wa-emoji-tab:hover { opacity: 1; }
-.wa-emoji-tab-on { border-bottom-color: #00a884; opacity: 1; }
-.wa-emoji-group-title { font-size: 13px; color: var(--wa-muted); }
-.wa-quote { border-radius: 7px; padding: 5px 10px 6px 10px; border-left: 4px solid #06cf9c; background: rgba(11, 20, 26, 0.05); }
-.wa-quote-out { border-left-color: #53bdeb; }
-.wa-quote-author { font-size: 12.8px; font-weight: 500; color: #06a37b; }
-.wa-quote-out .wa-quote-author { color: #3b9fd1; }
-.wa-quote-text { font-size: 13.2px; line-height: 19px; color: var(--wa-muted); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-wrap; word-break: break-word; }
-.wa-reply-bar { background: var(--wa-panel); }
-.wa-toast { background: #3b4a54; color: #fff; box-shadow: 0 2px 6px rgba(11, 20, 26, 0.3); }
-.wa-toast-enter-active, .wa-toast-leave-active { transition: opacity 0.15s; }
-.wa-toast-enter-from, .wa-toast-leave-to { opacity: 0; }
 .wa-text :deep(.wa-link) { color: #027eb5; text-decoration: none; }
 .wa-text :deep(.wa-link:hover) { text-decoration: underline; }
+.wa-text :deep(code) { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 13px; }
+/* Modelo aprovado: rodapé cinza e botões abaixo do balão, como no WhatsApp */
+.wa-tpl-footer { font-size: 13px; line-height: 17px; color: var(--wa-muted); }
+.wa-tpl-media { background: rgba(11, 20, 26, 0.06); color: var(--wa-muted); }
+.wa-tpl-btn { display: flex; min-height: 40px; align-items: center; justify-content: center; gap: 7px; border-radius: 7.5px; padding: 0 12px; font-size: 14px; line-height: 19px; color: #027eb5; box-shadow: var(--wa-shadow); text-decoration: none; }
+a.wa-tpl-btn:hover { filter: brightness(0.97); }
 
 .wa-scroll-down { background: var(--wa-panel); color: var(--wa-icon); box-shadow: 0 1px 1px rgba(11, 20, 26, 0.06), 0 2px 5px rgba(11, 20, 26, 0.2); }
 
@@ -2287,8 +1957,9 @@ function linkify(text) {
 .dark .wa-app .wa-sender-bot { color: #25d366; }
 .dark .wa-app .wa-sender-human { color: #a78bfa; }
 .dark .wa-app .wa-text .wa-link { color: #53bdeb; }
+.dark .wa-app .wa-tpl-btn { color: #53bdeb; }
+.dark .wa-app .wa-tpl-media { background: rgba(255, 255, 255, 0.06); }
 .dark .wa-app .wa-doc { background: rgba(255, 255, 255, 0.06); }
-.dark .wa-app .wa-quote { background: rgba(255, 255, 255, 0.06); }
 .dark .wa-app .wa-switch:not(.wa-switch-on) { background: #54656f; }
 .dark .wa-app .wa-banner-warn { background: rgba(245, 158, 11, 0.12); color: #fcd34d; }
 .dark .wa-app .wa-banner-info { background: rgba(83, 189, 235, 0.12); color: #9fdcf6; }

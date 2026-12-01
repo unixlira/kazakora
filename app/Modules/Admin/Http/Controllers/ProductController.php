@@ -50,7 +50,8 @@ class ProductController extends Controller
             // antes ia o produto inteiro (descrição, SEO, fiscal...), ~440 KB
             // de HTML medido em produção 2026-09-29, pra tela usar 9 campos.
             'products' => Product::query()
-                ->select(['id', 'name', 'sku', 'category_id', 'parent_product_id', 'price', 'cost_price', 'stock', 'is_active', 'created_at'])
+                // termos_busca (2026-11-26): a busca da tela também acha pelo nome antigo do produto.
+                ->select(['id', 'name', 'sku', 'termos_busca', 'category_id', 'parent_product_id', 'price', 'cost_price', 'stock', 'is_active', 'created_at'])
                 ->with(['category:id,name', 'parent:id,name'])
                 ->withCount('children')
                 ->latest()
@@ -191,7 +192,7 @@ class ProductController extends Controller
         }
 
         return Inertia::render('Admin/Products/Edit', [
-            'product' => $product,
+            'product' => $product->makeVisible(['fornecedor', 'fornecedor_link']),
             'adContent' => $product->adContent()->first(['id', 'fonte', 'gerado_em', 'destaques', 'blocos']),
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             'fiscalData' => $product->fiscalData,
@@ -400,6 +401,13 @@ class ProductController extends Controller
             'rotulo_modelo' => ['nullable', 'string', 'max:100'],
             'price' => ['required', 'numeric', 'min:0'],
             'cost_price' => ['nullable', 'numeric', 'min:0'],
+            // Onde o produto é comprado (28/11/2026): dado interno, fora da página pública.
+            'fornecedor' => ['nullable', 'string', 'max:255'],
+            'fornecedor_link' => ['nullable', 'string', 'max:1000'],
+            // Prazo do fornecedor em dias úteis (28/11/2026): preenchido, a loja promete
+            // "Chega entre DD/MM e DD/MM" por ele (PrazoDoFornecedor). Vazio = prazo normal.
+            'prazo_fornecedor_min' => ['nullable', 'integer', 'min:1', 'max:180'],
+            'prazo_fornecedor_max' => ['nullable', 'integer', 'min:1', 'max:180'],
             // "Desconto Site (%)" e "Desconto Checkout (%)" (Pix), pedido 2026-10-18.
             'discount_percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
             // "Desconto Site" em valor fixo (R$), no lugar do % (pedido 2026-10-18).
@@ -413,6 +421,8 @@ class ProductController extends Controller
             // SEO só do site (kazakora.com); marketplaces seguem usando name.
             'seo_title' => ['nullable', 'string', 'max:255'],
             'seo_description' => ['nullable', 'string', 'max:320'],
+            // Texto do botão de compra da página (2026-11-24); vazio = gerado pela IA.
+            'cta_compra' => ['nullable', 'string', 'max:28'],
             'tags' => ['nullable', 'string', 'max:1000'],
         ];
 
@@ -427,10 +437,17 @@ class ProductController extends Controller
             $lista = collect(explode(',', (string) $dados['tags']))->map(fn ($t) => trim($t))->filter()->unique()->values()->all();
             $dados['tags'] = $lista ?: null;
         }
-        foreach (['nome_interno', 'seo_title', 'seo_description'] as $campo) {
+        foreach (['nome_interno', 'seo_title', 'seo_description', 'cta_compra', 'fornecedor', 'fornecedor_link'] as $campo) {
             if (array_key_exists($campo, $dados)) {
                 $dados[$campo] = filled($dados[$campo]) ? trim($dados[$campo]) : null;
             }
+        }
+
+        // Prazo do fornecedor: um só preenchido vale para os dois; invertidos, troca.
+        if (array_key_exists('prazo_fornecedor_min', $dados) || array_key_exists('prazo_fornecedor_max', $dados)) {
+            $prazo = \App\Modules\Checkout\Support\PrazoDoFornecedor::normalizar($dados['prazo_fornecedor_min'] ?? null, $dados['prazo_fornecedor_max'] ?? null);
+            $dados['prazo_fornecedor_min'] = $prazo['min'] ?? null;
+            $dados['prazo_fornecedor_max'] = $prazo['max'] ?? null;
         }
 
         // Grupo de modelos normalizado ("Caixa Sanfonada" = "caixa-sanfonada"),
@@ -467,6 +484,11 @@ class ProductController extends Controller
 
             if ($product && $servico->precisaGerar($product)) {
                 $servico->gerar($product);
+            }
+
+            // Texto do botão de compra (2026-11-24): só quando ninguém escreveu um.
+            if ($product) {
+                $servico->preencherBotaoCompra($product);
             }
         })->afterResponse();
     }

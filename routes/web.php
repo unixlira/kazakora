@@ -18,6 +18,8 @@ use App\Modules\Admin\Http\Controllers\DashboardController;
 use App\Modules\Admin\Http\Controllers\DiagnosticoAcaoController;
 use App\Modules\Admin\Http\Controllers\ConversionPageController;
 use App\Modules\Admin\Http\Controllers\DigitalMarketingController;
+use App\Modules\Admin\Http\Controllers\PdfEscolhidoController;
+use App\Modules\Admin\Http\Controllers\OportunidadesKazakoraController;
 use App\Modules\Admin\Http\Controllers\PdfOpportunityController;
 use App\Modules\Admin\Http\Controllers\FinancialDashboardController;
 use App\Http\Controllers\Api\DashboardAgentController;
@@ -57,6 +59,7 @@ use App\Modules\Admin\Http\Controllers\WhatsAppSettingsController;
 use App\Modules\Admin\Http\Controllers\ProductController;
 use App\Modules\Admin\Http\Controllers\ProductFiscalController;
 use App\Modules\Admin\Http\Controllers\ProductImageController;
+use App\Modules\Admin\Http\Controllers\ProductBrindeFisicoController;
 use App\Modules\Admin\Http\Controllers\ProductLogisticsController;
 use App\Modules\Admin\Http\Controllers\ProductQuantityDiscountController;
 use App\Modules\Admin\Http\Controllers\ProductVideoController;
@@ -86,6 +89,7 @@ use App\Modules\Cart\Http\Controllers\CartController;
 use App\Modules\Catalog\Http\Controllers\CatalogController;
 use App\Modules\Catalog\Http\Controllers\FavoriteController;
 use App\Modules\Catalog\Http\Controllers\ReviewController;
+use App\Modules\Catalog\Http\Controllers\AvaliacaoDoPedidoController;
 use App\Modules\Checkout\Http\Controllers\CheckoutController;
 use App\Modules\Checkout\Http\Controllers\TrackingController;
 use App\Modules\Contato\Http\Controllers\ContatoController;
@@ -105,6 +109,8 @@ Route::get('/ofertas', [CatalogController::class, 'ofertas'])->name('catalogo.of
 Route::get('/busca/sugestoes', [CatalogController::class, 'sugestoes'])->middleware('throttle:120,1')->name('catalogo.busca.sugestoes');
 // Mapa do site para o Google Search Console (pedido 2026-10-12).
 Route::get('/sitemap.xml', \App\Modules\Catalog\Http\Controllers\SitemapController::class)->name('sitemap');
+// Feed de produtos do Google Merchant Center (pedido 2026-11-23).
+Route::get('/feeds/google.xml', \App\Modules\Catalog\Http\Controllers\GoogleMerchantFeedController::class)->name('feeds.google');
 Route::get('/produtos/{product:slug}', [CatalogController::class, 'show'])
     ->name('produtos.ver')
     // Slug que o produto já teve (renomeado no admin, 2026-10-20) ou link
@@ -115,11 +121,12 @@ Route::get('/produtos/{product:slug}', [CatalogController::class, 'show'])
             ?? \App\Modules\Catalog\Support\ProdutoDaLojaAntiga::encontrar($slug);
         abort_unless($produto, 404);
 
-        // Mantém UTM, fbclid e o que mais vier no link (Botrel, 2026-11-02): sem
-        // isso a visita do anúncio chegava sem origem depois de renomear o produto.
-        $query = $request->getQueryString();
-
-        return redirect()->to(route('produtos.ver', $produto->slug).($query ? '?'.$query : ''), 301);
+        // Mantém UTMs e fbclid dos anúncios (25/11/2026): sem eles a venda perde a origem. Produto
+        // fora da vitrine ou opção de outro anúncio vai direto para a página final (26/11/2026).
+        return redirect(\App\Modules\Catalog\Models\Product::enderecoDoRedirecionamento(
+            $produto->redirecionamentoNaKazaKora() ?? [$produto, null],
+            $request->getQueryString(),
+        ), 301);
     });
 Route::get('/produtos/{product:slug}/envio', [CatalogController::class, 'shipping'])->name('produtos.envio.detalhes');
 // "Carregar mais avaliações" da página do produto, de 12 em 12 (tarefa 3878, 06/11).
@@ -130,11 +137,18 @@ Route::get('/produtos/{product:slug}/avaliacoes', [CatalogController::class, 'av
 Route::inertia('/trocas-e-devolucoes', 'Legal/Trocas')->name('legal.trocas');
 // Política de Entrega com o Full e as regiões atendidas (pedido 2026-10-10).
 Route::get('/politica-de-entrega', fn () => \Inertia\Inertia::render('Legal/Entrega', [
-    'full' => [
+    // Entrega Rápida no mesmo dia (faixas da Grande SP) e Entrega Expressa paga
+    // (pedido do Lira 2026-11-24: sem Full/Flex/Turbo na vista do cliente).
+    'rapida' => [
         'horario_corte' => str_replace(':00', 'h', (string) config('entrega_expressa.horario_corte', '13:00')),
         'horario_entrega' => (string) config('entrega_expressa.horario_entrega', '21h'),
         'faixas' => config('entrega_expressa.faixas', []),
     ],
+    'motoboy' => (float) config('entrega_expressa.motoboy.valor_sp', 0) > 0 ? [
+        'preco' => (float) config('entrega_expressa.motoboy.valor_sp'),
+        'semana' => config('entrega_expressa.motoboy.semana'),
+        'sabado' => config('entrega_expressa.motoboy.sabado'),
+    ] : null,
 ]))->name('legal.entrega');
 Route::inertia('/politica-de-privacidade', 'Legal/Privacidade')->name('legal.privacidade');
 // Exclusão de dados (pedido 2026-10-10, URL exigida pela Meta para o WhatsApp).
@@ -146,8 +160,6 @@ Route::get('/politica-de-cookies', fn () => \Inertia\Inertia::render('Legal/Cook
     'versao' => \App\Support\Privacidade\Cookies::VERSAO,
 ]))->name('legal.cookies');
 Route::post('/cookies/aceitar', [\App\Modules\Analytics\Http\Controllers\CookiesController::class, 'aceitar'])->middleware('throttle:20,1')->name('cookies.aceitar');
-// "Somente o básico" do pop-up de cookies (2026-11-18): grava a recusa e lembra dela.
-Route::post('/cookies/recusar', [\App\Modules\Analytics\Http\Controllers\CookiesController::class, 'recusar'])->middleware('throttle:20,1')->name('cookies.recusar');
 Route::inertia('/termos-de-uso', 'Legal/Termos')->name('legal.termos');
 // Quem Somos (pedido 2026-11-02): link só no rodapé, sem item no menu.
 Route::inertia('/quem-somos', 'Legal/QuemSomos')->name('legal.quem-somos');
@@ -199,6 +211,17 @@ Route::post('/produtos/{product}/avaliacoes', [ReviewController::class, 'store']
     ->middleware(['auth', 'throttle:20,1'])
     ->name('avaliacoes.armazenar');
 
+// Link de avaliação do pedido, 5 dias depois da entrega (pedido do Lira 2026-11-23):
+// público e assinado (30 dias), sem login. Ver PedidoDeAvaliacao.
+Route::get('/avaliar-pedido/{pedido}', [AvaliacaoDoPedidoController::class, 'ver'])
+    ->whereNumber('pedido')
+    ->middleware('signed')
+    ->name('avaliacao-pedido.ver');
+Route::post('/avaliar-pedido/{pedido}', [AvaliacaoDoPedidoController::class, 'salvar'])
+    ->whereNumber('pedido')
+    ->middleware(['signed', 'throttle:20,1'])
+    ->name('avaliacao-pedido.salvar');
+
 // Modal "Avalie sua compra" depois do login: "Não avaliar agora" fecha só neste login (2026-10-29).
 Route::post('/avaliar/dispensar', [ReviewController::class, 'dispensar'])
     ->middleware('auth')
@@ -230,6 +253,12 @@ Route::get('/promocoes/sair/{user}', function (\App\Models\User $user) {
 Route::get('/fale-conosco', [ContatoController::class, 'index'])->name('contato');
 Route::post('/fale-conosco', [ContatoController::class, 'store'])->middleware('throttle:5,10')->name('contato.enviar');
 
+// Newsletter (pedido do Lira 24/11/2026): bloco antes do rodapé, duplo opt-in e saída com 1 clique.
+Route::post('/newsletter', [\App\Modules\Newsletter\Http\Controllers\NewsletterController::class, 'inscrever'])->middleware('throttle:5,10')->name('newsletter.inscrever');
+Route::get('/newsletter/confirmar/{token}', [\App\Modules\Newsletter\Http\Controllers\NewsletterController::class, 'confirmar'])->where('token', '[A-Za-z0-9]{20,64}')->middleware('throttle:30,1')->name('newsletter.confirmar');
+Route::get('/newsletter/sair/{token}', [\App\Modules\Newsletter\Http\Controllers\NewsletterController::class, 'sair'])->where('token', '[A-Za-z0-9]{20,64}')->middleware('throttle:30,1')->name('newsletter.sair');
+Route::post('/newsletter/sair/{token}', [\App\Modules\Newsletter\Http\Controllers\NewsletterController::class, 'sairUmClique'])->where('token', '[A-Za-z0-9]{20,64}')->middleware('throttle:30,1')->name('newsletter.sair.um-clique');
+
 // Rastreio só com login (pedido 2026-10-17): o dono do pedido ou um admin.
 // Visitante cai no login e volta para o mesmo link depois de entrar.
 Route::middleware('auth')->group(function () {
@@ -255,9 +284,6 @@ Route::get('/finalizacao/entrega-gratis', [CheckoutController::class, 'entregaGr
 // sem o que ela digitou. Fora do CSRF (sendBeacon); ver CheckoutEventosController.
 Route::post('/finalizacao/eventos', [\App\Modules\Analytics\Http\Controllers\CheckoutEventosController::class, 'store'])->middleware('throttle:60,1')->name('finalizacao.eventos');
 
-// Clique nos selos de segurança do rodapé (2026-10-25), soma na visita; ver SeloCliqueController.
-Route::post('/selos/clique', [\App\Modules\Analytics\Http\Controllers\SeloCliqueController::class, 'store'])->middleware('throttle:30,1')->name('selos.clique');
-
 // Checkout no subdomínio seguro (pedido 2026-10-23): https://seguro.<loja>/pagamento
 // é a mesma tela de /finalizacao (RedirecionarCheckoutSeguro, App\Support\CheckoutSeguro).
 Route::get('/pagamento', [CheckoutController::class, 'delivery'])->name('pagamento.seguro');
@@ -275,7 +301,9 @@ Route::prefix('finalizacao')->name('finalizacao.')->group(function () {
     Route::post('/pagamento/cupom', [CheckoutController::class, 'applyCoupon'])->name('pagamento.cupom');
     Route::post('/cupom', [CheckoutController::class, 'applyCouponJson'])->middleware('throttle:20,1')->name('cupom.aplicar');
     Route::delete('/cupom', [CheckoutController::class, 'removeCouponJson'])->name('cupom.remover');
-    Route::post('/pagamento', [CheckoutController::class, 'storePayment'])->middleware('throttle:10,1')->name('pagamento.iniciar');
+    // 30/min (27/11/2026): a tela repete sozinha até 6 vezes por clique quando a rede falha.
+    Route::post('/pagamento', [CheckoutController::class, 'storePayment'])->middleware('throttle:30,1')->name('pagamento.iniciar');
+    Route::post('/pagamento-falhou', [CheckoutController::class, 'pagamentoFalhou'])->middleware('throttle:10,1')->name('pagamento.falhou');
     Route::post('/{order}/pagamento/proxima-parte', [CheckoutController::class, 'storeSecondPayment'])->middleware('throttle:10,1')->name('pagamento.proxima-parte');
     Route::get('/{order}/status', [CheckoutController::class, 'status'])->name('status');
     // Sem middleware auth: o convidado não fica logado (2026-10-24); confirmation() confere o dono.
@@ -367,10 +395,11 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
             Route::post('teste', 'teste')->middleware('throttle:6,1')->name('teste');
         });
     Route::get('/', [DashboardController::class, 'index'])->name('painel');
-    // Contador de cliques do painel (Lira 2026-10-25): o AdminLayout manda o lote aqui.
-    Route::post('cliques', [\App\Modules\Admin\Http\Controllers\CliquesAdminController::class, 'store'])
-        ->middleware('throttle:60,1')
-        ->name('cliques.registrar');
+    // Painel por grupo (Lira, 17/11/2026): Marketplaces ou E-commerces, abre o
+    // Resultado (financeiro) ou os Indicadores, conforme a permissão.
+    Route::get('painel/{grupo}', [DashboardController::class, 'grupo'])
+        ->whereIn('grupo', array_keys(\App\Modules\Financeiro\Support\GruposDeCanais::SLUGS))
+        ->name('painel.grupo');
     // Botões de ação do diagnóstico do Cauê (pedido 2026-10-14): mexem na Shopee, só admin.
     Route::post('diagnostico/shopee/acao', [DiagnosticoAcaoController::class, 'shopee'])->middleware('admin')->name('diagnostico.shopee.acao');
     Route::get('diagnostico/shopee/{itemId}/modelos', [DiagnosticoAcaoController::class, 'modelos'])->middleware('admin')->name('diagnostico.shopee.modelos');
@@ -447,6 +476,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
     Route::get('ofertas-relampago', [OfertaRelampagoController::class, 'index'])->middleware('permission:cadastros.view')->name('ofertas-relampago.listar');
     Route::get('ofertas-relampago/produtos', [OfertaRelampagoController::class, 'produtos'])->middleware('permission:cadastros.view')->name('ofertas-relampago.produtos');
     Route::get('ofertas-relampago/previa', [OfertaRelampagoController::class, 'previa'])->middleware('permission:cadastros.view')->name('ofertas-relampago.previa');
+    // Botão "Preço com 22% de lucro" (pedido do Lira 27/11/2026).
+    Route::get('ofertas-relampago/lucro-22', [OfertaRelampagoController::class, 'lucro22'])->middleware('permission:cadastros.view')->name('ofertas-relampago.lucro22');
     Route::post('ofertas-relampago', [OfertaRelampagoController::class, 'store'])->middleware('permission:cadastros.create')->name('ofertas-relampago.armazenar');
     Route::put('ofertas-relampago/{oferta}', [OfertaRelampagoController::class, 'update'])->whereNumber('oferta')->middleware('permission:cadastros.edit')->name('ofertas-relampago.atualizar');
     Route::patch('ofertas-relampago/{oferta}/ativo', [OfertaRelampagoController::class, 'alternar'])->whereNumber('oferta')->middleware('permission:cadastros.edit')->name('ofertas-relampago.alternar');
@@ -517,16 +548,6 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
         ->name('concorrencia.listar')
         ->middleware('permission:cadastros.view');
 
-    // Afiliados › Shopee (2026-10-26): escolher os produtos que vão ser
-    // clonados como anúncio de afiliado (preço = custo × 1,5). Só guarda a
-    // escolha; nada vai para a Shopee daqui.
-    Route::get('afiliados/shopee', [\App\Modules\Admin\Http\Controllers\AfiliadosShopeeController::class, 'index'])
-        ->name('afiliados.shopee')
-        ->middleware('permission:cadastros.view');
-    Route::post('afiliados/shopee/escolher', [\App\Modules\Admin\Http\Controllers\AfiliadosShopeeController::class, 'escolher'])
-        ->name('afiliados.shopee.escolher')
-        ->middleware('permission:cadastros.edit');
-
     Route::get('precificacao', [PricingCalculatorController::class, 'index'])
         ->name('precificacao.calculadora')
         ->middleware('permission:cadastros.view');
@@ -572,6 +593,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
     Route::post('produtos/{product}/descricao-ia', [ProductController::class, 'descricaoPelasFotos'])->middleware('throttle:10,1')->name('produtos.descricao-ia');
     Route::get('produtos/{product}/descricao-ia/{pedido}', [ProductController::class, 'descricaoPelasFotosClaude'])->whereNumber('pedido')->name('produtos.descricao-ia.claude');
     Route::put('produtos/{product}/logistica', [ProductLogisticsController::class, 'update'])->name('produtos.logistica.atualizar');
+    Route::put('produtos/{product}/brinde-fisico', [ProductBrindeFisicoController::class, 'update'])->name('produtos.brinde-fisico.atualizar');
     Route::put('produtos/{product}/descontos-quantidade', [ProductQuantityDiscountController::class, 'update'])->name('produtos.descontos-quantidade.atualizar');
     Route::post('produtos/{product}/imagens', [ProductImageController::class, 'store'])->name('produtos.imagens.adicionar');
     Route::put('produtos/{product}/imagens/ordem', [ProductImageController::class, 'reorder'])->name('produtos.imagens.ordenar');
@@ -635,6 +657,16 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
         ->middleware('permission:pedidos.edit');
     Route::patch('pedidos/{order}/itens', [AdminOrderController::class, 'updateItems'])
         ->name('pedidos.itens.atualizar')
+        ->middleware('permission:pedidos.edit');
+    // Código do fornecedor estrangeiro (dropshipping) e rastreio internacional (28/11/2026).
+    Route::post('pedidos/{order}/rastreio-internacional', [\App\Modules\Admin\Http\Controllers\RastreioInternacionalController::class, 'store'])
+        ->name('pedidos.rastreio-internacional')
+        ->middleware(['permission:pedidos.edit', 'throttle:20,1']);
+    Route::post('pedidos/{order}/rastreio-internacional/consultar', [\App\Modules\Admin\Http\Controllers\RastreioInternacionalController::class, 'consultar'])
+        ->name('pedidos.rastreio-internacional.consultar')
+        ->middleware(['permission:pedidos.edit', 'throttle:10,1']);
+    Route::delete('pedidos/{order}/rastreio-internacional/{rastreio}', [\App\Modules\Admin\Http\Controllers\RastreioInternacionalController::class, 'destroy'])
+        ->name('pedidos.rastreio-internacional.remover')
         ->middleware('permission:pedidos.edit');
     Route::post('pedidos/{order}/verificar-etiqueta', [AdminOrderController::class, 'checkLabel'])
         ->name('pedidos.verificar-etiqueta')
@@ -722,13 +754,49 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
         ->middleware('permission:pedidos.view');
 
     Route::get('clientes', [CustomerController::class, 'index'])->name('clientes.listar');
-    // Carrinho abandonado (pedido 2026-10-24): só leitura, nada é enviado ao cliente daqui.
-    Route::get('carrinhos-abandonados', [\App\Modules\Admin\Http\Controllers\LeadCheckoutController::class, 'index'])->middleware('permission:pedidos.view')->name('carrinhos-abandonados.listar');
+    // Carrinho abandonado (pedido 2026-10-24); botões de WhatsApp desde 2026-11-23.
+    // Desde 25/11/2026 a tela é Leads (tela única); a lista antiga (LeadCheckoutController::index) fica no código.
+    Route::get('carrinhos-abandonados', [\App\Modules\Admin\Http\Controllers\LeadsUnicosController::class, 'deCarrinhos'])->middleware('permission:pedidos.view')->name('carrinhos-abandonados.listar');
+    // Recuperação de carrinho por WhatsApp pelo painel (pedido do Lira 2026-11-23).
+    Route::post('carrinhos-abandonados/whatsapp-todos', [\App\Modules\Admin\Http\Controllers\LeadCheckoutController::class, 'whatsappTodos'])->middleware(['permission:pedidos.edit', 'throttle:6,1'])->name('carrinhos-abandonados.whatsapp-todos');
+    Route::post('carrinhos-abandonados/{lead}/whatsapp', [\App\Modules\Admin\Http\Controllers\LeadCheckoutController::class, 'whatsapp'])->middleware(['permission:pedidos.edit', 'throttle:30,1'])->whereNumber('lead')->name('carrinhos-abandonados.whatsapp');
+    // Passo a passo do checkout de um carrinho (pedido do Lira 2026-11-23): JSON da janela "Ver fluxo".
+    Route::get('carrinhos-abandonados/{lead}/fluxo', [\App\Modules\Admin\Http\Controllers\LeadCheckoutController::class, 'fluxo'])->middleware('permission:pedidos.view')->whereNumber('lead')->name('carrinhos-abandonados.fluxo');
     // Sequência de carrinho abandonado (pedido 2026-11-21): só leitura, quem manda é o comando.
-    Route::get('carrinhos-abandonados/sequencia', [\App\Modules\Admin\Http\Controllers\CarrinhoSequenciaController::class, 'index'])->middleware('permission:pedidos.view')->name('carrinhos-abandonados.sequencia');
+    // Desde 25/11/2026 vai para Leads com o chip Em remarketing (CarrinhoSequenciaController fica no código).
+    Route::get('carrinhos-abandonados/sequencia', [\App\Modules\Admin\Http\Controllers\LeadsUnicosController::class, 'daSequencia'])->middleware('permission:pedidos.view')->name('carrinhos-abandonados.sequencia');
+    // Newsletter (pedido do Lira 24/11/2026): inscritos, CSV, prévia e teste do resumo do blog só para quem clicou.
+    Route::middleware('permission:pedidos.view')->prefix('newsletter')->name('newsletter.')->group(function () {
+        Route::get('/', [\App\Modules\Admin\Http\Controllers\NewsletterAdminController::class, 'index'])->name('listar');
+        Route::get('exportar', [\App\Modules\Admin\Http\Controllers\NewsletterAdminController::class, 'exportar'])->middleware('throttle:10,1')->name('exportar');
+        Route::get('previa', [\App\Modules\Admin\Http\Controllers\NewsletterAdminController::class, 'previa'])->name('previa');
+        Route::post('teste', [\App\Modules\Admin\Http\Controllers\NewsletterAdminController::class, 'teste'])->middleware('throttle:5,1')->name('teste');
+    });
+    // Leads de materiais gratuitos (26/11/2026): quem baixou o Guia de Viagem da FerraKora, com origem e UTMs.
+    Route::get('leads-materiais', [\App\Modules\Admin\Http\Controllers\LeadsMateriaisController::class, 'index'])->middleware('permission:pedidos.view')->name('leads-materiais.listar');
+    Route::get('leads-materiais/exportar', [\App\Modules\Admin\Http\Controllers\LeadsMateriaisController::class, 'exportar'])->middleware(['permission:pedidos.view', 'throttle:10,1'])->name('leads-materiais.exportar');
     // Leads (pedido 2026-11-06): o que o cliente digita no checkout, campo a campo, atualizando sozinho. Só leitura.
-    Route::get('leads', [\App\Modules\Admin\Http\Controllers\LeadsController::class, 'index'])->middleware('permission:pedidos.view')->name('leads.listar');
+    // Leads, tela única (plano do Lira 25/11/2026): Leads + Carrinhos abandonados + Sequência numa lista só.
+    // A lista antiga (LeadsController::index) fica no código; o /fluxo antigo continua.
+    Route::get('leads', [\App\Modules\Admin\Http\Controllers\LeadsUnicosController::class, 'index'])->middleware('permission:pedidos.view')->name('leads.listar');
+    Route::get('leads/{lead}/fluxo', [\App\Modules\Admin\Http\Controllers\LeadsController::class, 'fluxo'])->middleware('permission:pedidos.view')->whereNumber('lead')->name('leads.fluxo');
+    Route::post('leads/antecipar-todos', [\App\Modules\Admin\Http\Controllers\LeadsUnicosController::class, 'anteciparTodos'])->middleware(['permission:pedidos.edit', 'throttle:6,1'])->name('leads.antecipar-todos');
+    Route::get('leads/{chave}/remarketing', [\App\Modules\Admin\Http\Controllers\LeadsUnicosController::class, 'remarketing'])->middleware('permission:pedidos.view')->where('chave', '[lcs][0-9]+')->name('leads.remarketing');
+    Route::get('leads/{chave}/jornada', [\App\Modules\Admin\Http\Controllers\LeadsUnicosController::class, 'jornada'])->middleware('permission:pedidos.view')->where('chave', '[lcs][0-9]+')->name('leads.jornada');
+    Route::post('leads/{chave}/antecipar', [\App\Modules\Admin\Http\Controllers\LeadsUnicosController::class, 'antecipar'])->middleware(['permission:pedidos.edit', 'throttle:30,1'])->where('chave', '[lcs][0-9]+')->name('leads.antecipar');
+    // Rota de teste da tela única (25/11/2026): vai para /admin/leads com os mesmos filtros.
+    Route::get('leads-v2', [\App\Modules\Admin\Http\Controllers\LeadsUnicosController::class, 'daV2'])->middleware('permission:pedidos.view')->name('leads-v2.listar');
     Route::get('clientes/{document}', [CustomerController::class, 'show'])->name('clientes.exibir');
+    // Clientes dos sites (pedido do Lira 2026-11-16): contas criadas na KazaKora e na FerraKora. Só leitura.
+    Route::middleware('permission:pedidos.view')->prefix('clientes-dos-sites')->name('clientes-dos-sites.')->group(function () {
+        Route::get('/', [\App\Modules\Admin\Http\Controllers\ClientesDosSitesController::class, 'index'])->name('listar');
+        Route::get('exportar', [\App\Modules\Admin\Http\Controllers\ClientesDosSitesController::class, 'exportar'])->middleware('throttle:10,1')->name('exportar');
+        Route::get('{site}/{cliente}', [\App\Modules\Admin\Http\Controllers\ClientesDosSitesController::class, 'show'])
+            ->whereIn('site', ['kazakora', 'ferrakora'])->whereNumber('cliente')->name('exibir');
+        // Linha do tempo completa (26/11/2026): navegação, logins e mensagens, só admin.
+        Route::get('{site}/{cliente}/historico', [\App\Modules\Admin\Http\Controllers\ClientesDosSitesController::class, 'historico'])
+            ->middleware('admin')->whereIn('site', ['kazakora', 'ferrakora'])->whereNumber('cliente')->name('historico');
+    });
 
     Route::get('empresa', [CompanyController::class, 'edit'])->name('empresa.editar');
     Route::put('empresa', [CompanyController::class, 'update'])->name('empresa.atualizar');
@@ -739,7 +807,12 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
     // Gestão
     Route::middleware('permission:relatorios.view')->group(function () {
         Route::get('relatorios', [ReportController::class, 'index'])->name('relatorios.ver');
-        Route::get('indicadores', [KpiController::class, 'index'])->name('indicadores.ver');
+        // Marketplaces x E-commerces (Lira, 17/11/2026): Indicadores é sempre
+        // de um grupo; o endereço antigo leva para o grupo do canal.
+        Route::get('indicadores', [KpiController::class, 'antigo'])->name('indicadores.ver');
+        Route::get('painel/{grupo}/indicadores', [KpiController::class, 'index'])
+            ->whereIn('grupo', array_keys(\App\Modules\Financeiro\Support\GruposDeCanais::SLUGS))
+            ->name('painel.indicadores');
         // Radar (2026-10-12): uma tela só, no grupo Oportunidades do menu.
         // Submenu TikTok / Mercado Livre / Google (pedido do Lira 2026-10-12):
         // a mesma tela mostrando só o bloco daquela fonte.
@@ -760,6 +833,13 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
         Route::get('oportunidades/mercado-livre/inteligencia', [\App\Modules\Admin\Http\Controllers\OportunidadesController::class, 'inteligencia'])
             ->middleware('throttle:30,1')
             ->name('oportunidades.inteligencia');
+        // Oportunidades › KazaKora (Lira, 2026-11-18): produtos físicos escalando
+        // na Biblioteca de Anúncios, termômetro e fábrica de criativos. Antes de oportunidades/{canal}.
+        Route::get('oportunidades/kazakora', [OportunidadesKazakoraController::class, 'index'])->name('oportunidades.kazakora');
+        Route::get('oportunidades/kazakora/{oportunidade}', [OportunidadesKazakoraController::class, 'show'])->whereNumber('oportunidade')->name('oportunidades.kazakora.ver');
+        Route::post('oportunidades/kazakora/anuncios/{anuncio}/clonar', [OportunidadesKazakoraController::class, 'clonar'])->whereNumber('anuncio')->middleware('throttle:20,1')->name('oportunidades.kazakora.clonar');
+        Route::post('oportunidades/kazakora/{oportunidade}/criativos', [OportunidadesKazakoraController::class, 'criar'])->whereNumber('oportunidade')->middleware('throttle:10,1')->name('oportunidades.kazakora.criar');
+        Route::post('oportunidades/kazakora/criativos/{criativo}/refazer', [OportunidadesKazakoraController::class, 'refazer'])->whereNumber('criativo')->middleware('throttle:10,1')->name('oportunidades.kazakora.refazer');
         Route::get('oportunidades/{canal}', [\App\Modules\Admin\Http\Controllers\OportunidadesController::class, 'show'])
             ->whereIn('canal', array_keys(\App\Modules\Admin\Http\Controllers\OportunidadesController::CANAIS))
             ->middleware('throttle:30,1')
@@ -784,47 +864,52 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
             ->middleware('throttle:4,1')
             ->name('paginas-de-conversao.atualizar');
         Route::get('pdf-oportunidades', [PdfOpportunityController::class, 'index'])->name('pdf-oportunidades');
-        Route::post('pdf-oportunidades/atualizar', [PdfOpportunityController::class, 'refresh'])
-            ->middleware('throttle:4,1')
-            ->name('pdf-oportunidades.atualizar');
+        Route::get('pdf-oportunidades/{oferta}', [PdfOpportunityController::class, 'show'])->whereNumber('oferta')->name('pdf-oportunidades.ver');
+        // PDFs Escolhidos (2026-11-18): o botão Clonar copia a oferta, os criativos, o plano de ação e o prompt do entregável.
+        Route::post('pdf-oportunidades/{oferta}/clonar', [PdfEscolhidoController::class, 'clonar'])->whereNumber('oferta')->middleware('throttle:30,1')->name('pdf-oportunidades.clonar');
+        Route::get('pdf-oportunidades/escolhidos', [PdfEscolhidoController::class, 'index'])->name('pdf-oportunidades.escolhidos');
+        Route::get('pdf-oportunidades/escolhidos/{escolhido}', [PdfEscolhidoController::class, 'show'])->whereNumber('escolhido')->name('pdf-oportunidades.escolhidos.ver');
+        Route::delete('pdf-oportunidades/escolhidos/{escolhido}', [PdfEscolhidoController::class, 'destroy'])->whereNumber('escolhido')->name('pdf-oportunidades.escolhidos.remover');
     });
 
     Route::middleware('permission:financeiro.view')->group(function () {
         Route::get('dashboard-financeiro', [FinancialDashboardController::class, 'index'])->name('dashboard-financeiro.ver');
+        // Plataformas x E-commerces (pedido do Lira em 16/11/2026): o lucro
+        // dos marketplaces separado do lucro dos sites próprios.
+        Route::get('financeiro/plataformas-e-ecommerces', [\App\Modules\Admin\Http\Controllers\PlataformasEcommercesController::class, 'index'])
+            ->name('financeiro.plataformas-ecommerces');
         // Estatísticas (pedido do Lira 2026-10-12): curva ABC com lucro por
         // marketplace. Saiu do menu Oportunidades (só dado de mercado).
         Route::get('estatisticas/curva-abc/{canal}', [\App\Modules\Admin\Http\Controllers\EstatisticasController::class, 'curvaAbc'])
             ->whereIn('canal', array_keys(\App\Modules\Admin\Http\Controllers\EstatisticasController::CANAIS))
             ->name('estatisticas.curva-abc');
-        // Análise Profunda de Conta (pedido do Lira 2026-10-26): todos os
-        // dados da Shopee numa tela, risco primeiro. Só leitura.
-        Route::get('estatisticas/analise-profunda/{canal}', [\App\Modules\Admin\Http\Controllers\AnaliseProfundaController::class, 'show'])
-            ->whereIn('canal', array_keys(\App\Modules\Admin\Http\Controllers\AnaliseProfundaController::CANAIS))
-            ->name('estatisticas.analise-profunda');
         // Arquivos financeiros do TikTok enviados à mão (2026-10-11).
         Route::get('arquivos-tiktok', [\App\Modules\Admin\Http\Controllers\ArquivosTikTokController::class, 'index'])->name('arquivos-tiktok.listar');
         Route::post('arquivos-tiktok', [\App\Modules\Admin\Http\Controllers\ArquivosTikTokController::class, 'store'])->name('arquivos-tiktok.enviar');
-        Route::get('fluxo-de-caixa', [CashFlowController::class, 'index'])->name('fluxo-de-caixa.listar');
+        // Marketplaces x E-commerces (Lira, 17/11/2026): o Fluxo de Caixa é
+        // sempre de um grupo (Resultado do painel); o endereço antigo redireciona.
+        Route::get('fluxo-de-caixa', [CashFlowController::class, 'antigo'])->name('fluxo-de-caixa.listar');
+        Route::get('painel/{grupo}/resultado', [CashFlowController::class, 'index'])
+            ->whereIn('grupo', array_keys(\App\Modules\Financeiro\Support\GruposDeCanais::SLUGS))
+            ->name('painel.resultado');
         Route::get('anuncios/recargas', [AdsRechargeController::class, 'index'])->name('anuncios.recargas.listar');
         // Menu Publicidade (2026-10-12): resumo de gasto de ADS por canal.
         Route::get('publicidade', [\App\Modules\Admin\Http\Controllers\PublicidadeController::class, 'index'])->name('publicidade.ver');
         // Menu Publicidade (2026-10-12): Meta ADS e Google ADS, só leitura.
         Route::get('publicidade/meta-ads', [\App\Modules\Admin\Http\Controllers\PublicidadePlataformaController::class, 'metaAds'])->name('publicidade.meta-ads');
-        // Lira 2026-10-27: campanha excluída da Meta, com conjuntos e anúncios.
-        Route::get('publicidade/meta-ads/historico/{historico}', [\App\Modules\Admin\Http\Controllers\PublicidadePlataformaController::class, 'historicoMeta'])->whereNumber('historico')->name('publicidade.meta-ads.historico');
         Route::get('publicidade/google-ads', [\App\Modules\Admin\Http\Controllers\PublicidadePlataformaController::class, 'googleAds'])->name('publicidade.google-ads');
         // Central de campanhas (2026-10-23): Meta e Google numa lista só, só leitura.
         Route::get('publicidade/campanhas', [\App\Modules\Admin\Http\Controllers\PublicidadeCampanhasController::class, 'index'])->name('publicidade.campanhas');
         // Estratégia Shopee (2026-10-14): campanhas de ADS com prejuízo, só leitura.
         Route::get('publicidade/shopee', [\App\Modules\Admin\Http\Controllers\PublicidadeShopeeController::class, 'index'])->name('publicidade.shopee');
-        // Metadados das campanhas da Meta (2026-10-27): lidos do nosso banco, só leitura.
-        Route::get('publicidade/meta-ads/metadados', [\App\Modules\Admin\Http\Controllers\MetaAdsDadosController::class, 'index'])->name('publicidade.meta-ads.metadados');
-        Route::get('publicidade/meta-ads/metadados/{metaId}', [\App\Modules\Admin\Http\Controllers\MetaAdsDadosController::class, 'campanha'])->whereNumber('metaId')->name('publicidade.meta-ads.metadados.campanha');
         // Infoprodutos, Criativos e Comportamento (pedido do Lira 2026-11-19): funil dos
         // infoprodutos, anúncio a anúncio das 3 contas Meta e mapa de cliques. Só leitura.
         Route::get('publicidade/infoprodutos', [\App\Modules\Admin\Http\Controllers\InfoprodutosPainelController::class, 'index'])->name('publicidade.infoprodutos');
         Route::get('publicidade/criativos', [\App\Modules\Admin\Http\Controllers\InfoprodutosPainelController::class, 'criativos'])->name('publicidade.criativos');
         Route::get('publicidade/comportamento', [\App\Modules\Admin\Http\Controllers\InfoprodutosPainelController::class, 'comportamento'])->name('publicidade.comportamento');
+        // "Zerar a partir de agora" por página (2026-11-26): corte com quem/quando, nada apagado.
+        Route::post('publicidade/comportamento/zerar', [\App\Modules\Admin\Http\Controllers\InfoprodutosPainelController::class, 'zerar'])
+            ->middleware('permission:financeiro.edit')->name('publicidade.comportamento.zerar');
         Route::get('publicidade/comportamento/visita', [\App\Modules\Admin\Http\Controllers\InfoprodutosPainelController::class, 'visita'])->name('publicidade.comportamento.visita');
         Route::get('publicidade/comportamento/print', [\App\Modules\Admin\Http\Controllers\InfoprodutosPainelController::class, 'print'])->name('publicidade.comportamento.print');
         Route::get('publicidade/comportamento/print/info', [\App\Modules\Admin\Http\Controllers\InfoprodutosPainelController::class, 'printInfo'])->name('publicidade.comportamento.print-info');
@@ -873,6 +958,15 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
     });
     // Editar e excluir campanha, conjunto e anúncio pelo id da Meta (Lira
     // 2026-10-20), inclusive os criados direto no Gerenciador.
+    // Leitura das campanhas (Lira 2026-11-25): conjunto a conjunto, semáforo e
+    // "O que fazer". Só lê a Meta; salva no banco o ciclo e o CPA por produto.
+    Route::prefix('publicidade/meta-ads/leitura')->name('publicidade.meta-ads.leitura.')->group(function () {
+        Route::get('/', [\App\Modules\Admin\Http\Controllers\LeituraCampanhasMetaController::class, 'index'])->name('ver')->middleware('permission:financeiro.view');
+        Route::post('ciclo', [\App\Modules\Admin\Http\Controllers\LeituraCampanhasMetaController::class, 'ciclo'])->name('ciclo')->middleware(['permission:financeiro.create', 'throttle:30,1']);
+        Route::post('cpa', [\App\Modules\Admin\Http\Controllers\LeituraCampanhasMetaController::class, 'cpa'])->name('cpa')->middleware(['permission:financeiro.create', 'throttle:30,1']);
+    });
+    // Régua de CPA (Lira 2026-11-25): preço, CPA máximo/alvo, carrinho e plano de teste.
+    Route::get('publicidade/regua-cpa', [\App\Modules\Admin\Http\Controllers\ReguaCpaController::class, 'index'])->name('publicidade.regua-cpa')->middleware('permission:financeiro.view');
     Route::prefix('publicidade/meta-ads/gerenciar')->name('publicidade.meta-ads.gerenciar.')->group(function () {
         Route::get('status', [\App\Modules\Admin\Http\Controllers\MetaAdsGerenciarController::class, 'status'])->name('status')->middleware(['permission:financeiro.view', 'throttle:60,1']);
         Route::post('anuncio/{metaId}/pausar', [\App\Modules\Admin\Http\Controllers\MetaAdsGerenciarController::class, 'pausar'])->whereNumber('metaId')->name('pausar')->middleware(['permission:financeiro.create', 'throttle:20,1']);
@@ -1091,9 +1185,6 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
         // Abas Amazon e TikTok Shop de Perguntas MK Place (2026-10-25). Enviar só por ação do atendente.
         Route::post('chat-marketplace/{canal}/{conversa}/mensagens', [\App\Modules\Admin\Http\Controllers\MarketplaceChatController::class, 'enviar'])->whereIn('canal', ['amazon', 'tiktok_shop'])->whereNumber('conversa')->middleware('throttle:30,1')->name('chat-marketplace.enviar');
         Route::post('chat-marketplace/{canal}/{conversa}/lida', [\App\Modules\Admin\Http\Controllers\MarketplaceChatController::class, 'lida'])->whereIn('canal', ['amazon', 'tiktok_shop'])->whereNumber('conversa')->name('chat-marketplace.lida');
-        // Atendimento › Instagram e Facebook (2026-10-27): Direct e Messenger, cada rede na sua tela. Só leitura.
-        Route::get('{rede}/conversas', [\App\Modules\Admin\Http\Controllers\RedesSociaisChatController::class, 'index'])->whereIn('rede', ['instagram', 'facebook'])->name('redes-sociais.conversas');
-        Route::post('{rede}/conversas/{conversa}/lida', [\App\Modules\Admin\Http\Controllers\RedesSociaisChatController::class, 'lida'])->whereIn('rede', ['instagram', 'facebook'])->whereNumber('conversa')->name('redes-sociais.lida');
         // Perguntas MK Place (pedido 2026-10-20): Manuela atende, humano assume quando precisa.
         Route::get('perguntas-marketplace', [\App\Modules\Admin\Http\Controllers\PerguntasMarketplaceController::class, 'index'])->name('perguntas-marketplace.index');
         Route::get('perguntas-marketplace/chegando', [\App\Modules\Admin\Http\Controllers\PerguntasMarketplaceController::class, 'chegando'])->name('perguntas-marketplace.chegando');
@@ -1118,7 +1209,6 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
         // Modelo aprovado direto da conversa, fora da janela de 24h (Lira 11/11/2026).
         Route::get('whatsapp/conversas/{conversation}/modelos', [WhatsAppInboxController::class, 'modelos'])->whereNumber('conversation')->name('whatsapp.conversas.modelos');
         Route::post('whatsapp/conversas/{conversation}/modelo', [WhatsAppInboxController::class, 'sendTemplate'])->whereNumber('conversation')->name('whatsapp.conversas.enviar-modelo');
-        Route::post('whatsapp/conversas/{conversation}/reagir', [WhatsAppInboxController::class, 'react'])->whereNumber('conversation')->name('whatsapp.conversas.reagir');
         Route::post('whatsapp/conversas/{conversation}/manuela', [WhatsAppInboxController::class, 'toggleManuela'])->whereNumber('conversation')->name('whatsapp.conversas.manuela');
         Route::post('whatsapp/conversas/{conversation}/status', [WhatsAppInboxController::class, 'updateStatus'])->whereNumber('conversation')->name('whatsapp.conversas.status');
         Route::delete('whatsapp/conversas/{conversation}', [WhatsAppInboxController::class, 'destroy'])->whereNumber('conversation')->name('whatsapp.conversas.apagar');
@@ -1147,8 +1237,28 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
         Route::put('usuarios-permissoes/matriz', [UserPermissionController::class, 'updatePermissions'])->name('usuarios-permissoes.matriz.atualizar');
 
         Route::get('auditoria', [AuditLogController::class, 'index'])->name('auditoria.listar');
-        // Cliques do painel (2026-10-25): ranking do que a equipe usa. Só admin como a Auditoria.
-        Route::get('relatorios/cliques', [\App\Modules\Admin\Http\Controllers\CliquesAdminController::class, 'index'])->name('relatorios.cliques');
+
+        // Insumos de escritório e galpão (pedido do Lira em 12/11/2026): só
+        // admin; os lançamentos entram no lucro (ContributionMargin).
+        Route::get('insumos', [\App\Modules\Admin\Http\Controllers\InsumosController::class, 'index'])->name('insumos.listar');
+        Route::post('insumos', [\App\Modules\Admin\Http\Controllers\InsumosController::class, 'store'])->name('insumos.armazenar');
+        Route::put('insumos/{insumo}', [\App\Modules\Admin\Http\Controllers\InsumosController::class, 'update'])->whereNumber('insumo')->name('insumos.atualizar');
+        Route::delete('insumos/{insumo}', [\App\Modules\Admin\Http\Controllers\InsumosController::class, 'destroy'])->whereNumber('insumo')->name('insumos.excluir');
+
+        // Compras com custo real (pedido do Lira em 12/11/2026): só admin.
+        Route::prefix('compras')->name('compras.')->controller(\App\Modules\Admin\Http\Controllers\ComprasController::class)->group(function () {
+            Route::get('/', 'index')->name('listar');
+            Route::get('nova', 'create')->name('criar');
+            Route::post('importar-xml', 'importarXml')->name('importar-xml');
+            Route::post('/', 'store')->name('armazenar');
+            Route::get('{compra}', 'show')->whereNumber('compra')->name('exibir');
+            Route::get('{compra}/editar', 'edit')->whereNumber('compra')->name('editar');
+            // POST (com _method=PUT no front) porque o formulário manda arquivo.
+            Route::put('{compra}', 'update')->whereNumber('compra')->name('atualizar');
+            Route::delete('{compra}', 'destroy')->whereNumber('compra')->name('excluir');
+            Route::post('{compra}/atualizar-custo', 'atualizarCusto')->whereNumber('compra')->name('atualizar-custo');
+            Route::get('{compra}/comprovante', 'comprovante')->whereNumber('compra')->name('comprovante');
+        });
 
         // Menu "Log": os arquivos de storage/logs na tela, com filtro de
         // data/hora, nível e busca por texto. Admin-only igual à auditoria —

@@ -6,6 +6,7 @@ use App\Modules\BeautyKora\Models\BeautyKoraProduto;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Services\CatalogoOutroSite;
 use App\Modules\Checkout\Support\FreteEmbutido;
+use App\Modules\Checkout\Support\ParcelasCartao;
 use App\Support\DescontoPix;
 use App\Support\SiteAtual;
 use Illuminate\Database\Eloquent\Model;
@@ -60,6 +61,9 @@ class CatalogoBeautyKora extends CatalogoOutroSite
             'frete_gratis' => app(FreteEmbutido::class)->ligado(),
             // Pix + cupom automático (BEMVINDO), que o checkout aplica sozinho (2026-10-24).
             'desconto_pix' => DescontoPix::percentualNaVitrine($pai),
+            // Taxas do cartão do Mercado Pago (30/11/2026): a página mostra "12x de"
+            // com os juros reais, como a KazaKora e o FerraKora.
+            'parcelamento' => ParcelasCartao::tabela(),
         ];
     }
 }

@@ -6,6 +6,7 @@ import ProductCard from '@/Shared/Components/ProductCard.vue';
 import { COMPANY } from '@/Shared/company';
 import { miniaturaAvaliacao } from '@/Shared/fotoAvaliacao';
 import { formatPrice, toggleFavorite } from '@/Shared/productCard';
+import { parcelaMaxima } from '@/Shared/parcelas';
 import { ehFavorito } from '@/Shared/favoritos';
 import { Head, Link, router, useForm, usePage } from '@inertiajs/vue3';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
@@ -174,9 +175,8 @@ const priceParts = computed(() => {
     return { whole, cents: cents ?? '00' };
 });
 
-// Parcelamento informativo (sem juros, calculado sobre o preço real — não há
-// gateway de pagamento integrado ainda, então isso é conteúdo de vitrine).
-const installmentValue = computed(() => Number(props.product.final_price) / 12);
+// Parcela real, com os juros do Mercado Pago (pedido do Lira 2026-11-02).
+const parcela = computed(() => parcelaMaxima(props.product.final_price, page.props.parcelamento));
 
 const showPaymentModal = ref(false);
 
@@ -300,7 +300,7 @@ const submitReview = () => {
                             <span class="font-store-mono text-xs uppercase tracking-[0.22em] text-store-fg-muted">Produto KazaKora</span>
                         </div>
                         <h1 class="mt-3 font-display text-3xl font-semibold leading-tight text-store-fg md:text-5xl">{{ product.name }}</h1>
-                        <div class="mt-4 flex flex-wrap items-center gap-3 text-sm text-store-fg-muted">
+                        <div v-if="reviewsCount > 0" class="mt-4 flex flex-wrap items-center gap-3 text-sm text-store-fg-muted">
                             <div class="flex items-center gap-1">
                                 <i v-for="star in 5" :key="star" class="text-sm"
                                     :class="star <= filledStars ? 'fas fa-star text-amber-400' : 'far fa-star text-store-fg-faint'"></i>
@@ -409,7 +409,7 @@ const submitReview = () => {
                                     </span>
                                     <span v-if="discountPercent > 0" class="mt-1 rounded-md bg-emerald-100 px-2 py-0.5 text-sm font-bold text-emerald-700 dark:bg-emerald-900/50 dark:text-emerald-300">-{{ discountPercent }}%</span>
                                 </div>
-                                <p class="mt-2 text-sm text-store-fg-muted">em 12x {{ formatPrice(installmentValue) }} sem juros</p>
+                                <p class="mt-2 text-sm text-store-fg-muted"><template v-if="parcela">em até {{ parcela.parcelas }}x de {{ formatPrice(parcela.valor) }}</template><template v-else>em até 12x</template></p>
                                 <button type="button" class="mt-1 text-sm font-semibold text-store-accent hover:underline" @click="showPaymentModal = true">Ver meios de pagamento</button>
                             </div>
 
@@ -491,7 +491,7 @@ const submitReview = () => {
                         <div class="mt-5 grid gap-3 text-sm text-store-fg-muted sm:grid-cols-2">
                             <Link href="/trocas-e-devolucoes" class="flex items-start gap-3 rounded-2xl border border-store-border bg-store-bg-raised p-4 hover:border-store-border-strong">
                                 <i class="fas fa-rotate-left mt-0.5 text-store-accent"></i>
-                                <span><strong class="block text-store-fg">Devolução grátis</strong> 30 dias após receber.</span>
+                                <span><strong class="block text-store-fg">Devolução grátis</strong> em até 7 dias após receber.</span>
                             </Link>
                             <Link href="/trocas-e-devolucoes" class="flex items-start gap-3 rounded-2xl border border-store-border bg-store-bg-raised p-4 hover:border-store-border-strong">
                                 <i class="fas fa-shield-halved mt-0.5 text-store-accent"></i>
@@ -595,7 +595,7 @@ const submitReview = () => {
             <h3 class="font-display text-xl font-semibold">Meios de pagamento</h3>
             <ul class="mt-4 flex flex-col gap-3 text-sm text-store-fg-muted">
                 <li class="flex items-center gap-3"><i class="fas fa-qrcode w-5 text-store-accent"></i>Pix — aprovação imediata</li>
-                <li class="flex items-center gap-3"><i class="fas fa-credit-card w-5 text-store-accent"></i>Cartão de crédito em até 12x sem juros ({{ formatPrice(installmentValue) }}/mês)</li>
+                <li class="flex items-center gap-3"><i class="fas fa-credit-card w-5 text-store-accent"></i>Cartão de crédito em até {{ parcela?.parcelas ?? 12 }}x<template v-if="parcela"> de {{ formatPrice(parcela.valor) }}</template></li>
                 <li class="flex items-center gap-3"><i class="fas fa-barcode w-5 text-store-accent"></i>Boleto bancário</li>
             </ul>
         </Modal>

@@ -1,18 +1,16 @@
 import '../css/app.css';
-import { instalarJornada } from '@/Shared/jornadaCarrinho.mjs';
 import { createApp, h } from 'vue';
 import { createInertiaApp, router } from '@inertiajs/vue3';
 import { rastrearPagina } from '@/Shared/pixelMeta';
 import { rastrearPaginaGoogle } from '@/Shared/tagGoogle';
+import { medirPagina } from '@/Shared/medicao';
 import { liberarImagensDepoisDaPrimeiraPintura } from '@/Shared/imagensDepoisDoTopo';
 import { resolvePageComponent } from 'laravel-vite-plugin/inertia-helpers';
 
 const appName = import.meta.env.VITE_APP_NAME || 'KazaKora';
 
 createInertiaApp({
-    // SEO (tarefa 4037, 10/11): o nome da página vem antes da marca, como o Google prefere.
-    // Título que já cita a loja ("KazaKora — eletrônicos...") fica como está.
-    title: (title) => (!title ? appName : title.includes(appName) ? title : `${title} | ${appName}`),
+    title: (title) => (!title ? appName : title.includes(appName) ? title : `${appName} - ${title}`),
     resolve: (name) =>
         resolvePageComponent(
             `./Modules/${name}.vue`,
@@ -23,26 +21,16 @@ createInertiaApp({
             .use(plugin)
             .mount(el);
         liberarImagensDepoisDaPrimeiraPintura();
-        instalarJornada(router, props.initialPage);
 
-        // Pixel da Meta (Shared/pixelMeta.js): desde 2026-11-18 só roda com o
-        // "Aceito" do pop-up de cookies (ou aceite antigo / Finalizar pedido).
-        // `navigate` cobre a primeira página e cada troca de página; o "Aceito"
-        // chega por recarga parcial de `cookies` e dispara a página atual na hora.
-        let pixelOk = false;
+        // Pixel da Meta (Shared/pixelMeta.js): desde 2026-10-26 roda sem esperar
+        // o OK de cookies (sem faixa; aceite no Finalizar pedido e nos Termos de Uso).
+        // `navigate` cobre a primeira página e cada troca de página.
         router.on('navigate', (e) => {
-            pixelOk = !!e.detail.page.props.cookies?.aceito;
             rastrearPagina(e.detail.page);
-            // Tag do Google Ads (Shared/tagGoogle.js, 2026-11-19): mesma regra do aceite.
+            // Tag do Google Ads (Shared/tagGoogle.js, 2026-11-19): só com o aceite registrado.
             rastrearPaginaGoogle(e.detail.page);
-        });
-        router.on('success', (e) => {
-            const aceito = !!e.detail.page.props.cookies?.aceito;
-            if (aceito && !pixelOk) {
-                rastrearPagina(e.detail.page, { imediato: true });
-                rastrearPaginaGoogle(e.detail.page);
-            }
-            pixelOk = aceito;
+            // Mapa de cliques (Shared/medicao.js, 2026-11-26): toda página da loja.
+            medirPagina(e.detail.page);
         });
 
         // Tela de abertura (resources/views/app.blade.php): some quando a loja montou

@@ -6,6 +6,8 @@ use App\Models\User;
 use App\Modules\Analytics\Models\CheckoutEvento;
 use App\Modules\Analytics\Models\SiteVisit;
 use App\Modules\Catalog\Models\Product;
+use App\Modules\Checkout\Models\Order;
+use App\Modules\Checkout\Models\OrderItem;
 use App\Modules\Infoprodutos\Support\EquipeDaLoja;
 use App\Modules\Infoprodutos\Support\FunilInfoprodutos;
 use App\Modules\Infoprodutos\Support\PaginasDoSite;
@@ -87,10 +89,57 @@ class PaginasDoSiteTest extends TestCase
         $this->assertSame('Árvore de Natal', $paginas['kz/arvore|produto']['rotulo']);
         $this->assertSame([2, 1, 1, 1], [$paginas['kz/arvore|produto']['visitas'], $paginas['kz/arvore|produto']['carrinho'],
             $paginas['kz/arvore|produto']['checkout'], $paginas['kz/arvore|produto']['pedidos']]);
-        $this->assertSame(['Início', 1], [$paginas['kzp|pagina']['rotulo'], $paginas['kzp|pagina']['visitas']]);
-        $this->assertSame('Departamento: Natal', $paginas['kzp/departamento/natal|pagina']['rotulo']);
-        $this->assertSame(1, $paginas['kzp/carrinho|pagina']['visitas']);
+        // Todas as páginas na lista de novo (2026-11-26): início, departamento, carrinho e checkout também.
+        $this->assertSame(['kz/arvore|produto', 'kzp/carrinho|pagina', 'kzp/departamento/natal|pagina', 'kzp/finalizacao|pagina', 'kzp|pagina'],
+            $paginas->keys()->sort()->values()->all());
+        $this->assertSame(1, $paginas['kzp|pagina']['visitas']);
+        $this->assertSame('Início', $paginas['kzp|pagina']['rotulo']);
+        // E nos totais de visitas da loja.
         $this->assertSame(['visitas' => 3, 'carrinho' => 1, 'checkout' => 1, 'pedidos' => 1], array_intersect_key($r['totais']['kazakora'], array_flip(['visitas', 'carrinho', 'checkout', 'pedidos'])));
+    }
+
+    public function test_prints_so_das_paginas_de_produto(): void
+    {
+        foreach (['/', '/pagamento', '/entrar', '/finalizacao', '/produtos/arvore'] as $i => $path) {
+            SiteVisit::create(['site' => 'kazakora', 'visitor_id' => 'v'.$i, 'path' => $path, 'ip' => '1.1.1.'.$i, 'consentiu' => true]);
+        }
+        SiteVisit::create(['site' => 'ferrakora', 'visitor_id' => 'f', 'path' => '/seguro-pagamento/', 'ip' => '1.1.2.1', 'consentiu' => true]);
+        SiteVisit::create(['site' => 'ferrakora', 'visitor_id' => 'f', 'path' => '/produto/serra/', 'ip' => '1.1.2.1', 'consentiu' => true]);
+
+        $visitadas = app(PaginasDoSite::class)->visitadas(now()->subDays(7))->pluck('produto')->sort()->values()->all();
+
+        $this->assertSame(['fk/serra', 'kz/arvore'], $visitadas);
+    }
+
+    public function test_vendidos_conta_so_pedido_pago_do_produto_e_das_variacoes(): void
+    {
+        $pai = Product::factory()->create(['slug' => 'trena']);
+        $variacao = Product::factory()->create(['slug' => 'trena-5m', 'parent_product_id' => $pai->id]);
+        $outro = Product::factory()->create(['slug' => 'serra']);
+        SiteVisit::create(['site' => 'kazakora', 'visitor_id' => 'a', 'path' => '/produtos/trena', 'ip' => '1.1.1.1', 'consentiu' => true]);
+        SiteVisit::create(['site' => 'kazakora', 'visitor_id' => 'b', 'path' => '/produtos/serra', 'ip' => '1.1.1.2', 'consentiu' => true]);
+        $pedido = function (string $status, array $produtos, ?string $site = null) {
+            $order = Order::create(['status' => $status, 'origin' => Order::ORIGIN_STORE, 'site_origem' => $site, 'shipping_name' => 'X', 'shipping_phone' => '1',
+                'shipping_zip' => '1', 'shipping_street' => 'R', 'shipping_number' => '1', 'shipping_neighborhood' => 'B', 'shipping_city' => 'C',
+                'shipping_state' => 'SP', 'subtotal' => 10, 'shipping_cost' => 0, 'total' => 10]);
+            foreach ($produtos as $p) {
+                $order->items()->create(['product_id' => $p->id, 'product_name' => 'x', 'product_price' => 10, 'quantity' => 1, 'subtotal' => 10, 'item_type' => OrderItem::TYPE_PRODUCT]);
+            }
+        };
+        $pedido(Order::STATUS_PAID, [$pai, $variacao]);   // conta 1 vez na trena
+        $pedido(Order::STATUS_COMPLETED, [$variacao]);    // variação conta na página do pai
+        $pedido(Order::STATUS_AWAITING_PAYMENT, [$pai]);  // Pix não pago: fora
+        $pedido(Order::STATUS_CANCELLED, [$outro]);       // cancelado: fora
+        $pedido(Order::STATUS_SHIPPED, [$pai], Order::SITE_FERRAKORA); // outro site: fora
+
+        [$de, $ate] = FunilInfoprodutos::intervalo('7d');
+        $r = app(PaginasDoSite::class)->montar($de, $ate);
+        $paginas = collect($r['paginas'])->keyBy(fn ($p) => $p['produto'].'|'.$p['pagina']);
+
+        $this->assertSame(2, $paginas['kz/trena|produto']['vendidos']);
+        $this->assertSame(0, $paginas['kz/serra|produto']['vendidos']);
+        $this->assertSame(2, $paginas['kz/trena|produto']['vendidos_total']);
+        $this->assertSame(2, $r['totais']['kazakora']['vendidos']);
     }
 
     public function test_departamento_e_busca_ficam_no_caminho_da_visita(): void
@@ -99,5 +148,30 @@ class PaginasDoSiteTest extends TestCase
         $this->assertSame('/?busca', \App\Http\Middleware\TrackSiteVisit::caminho('/', ['search' => 'furadeira']));
         $this->assertSame('/', \App\Http\Middleware\TrackSiteVisit::caminho('/', ['categoria' => '<script>']));
         $this->assertSame('/produtos/x', \App\Http\Middleware\TrackSiteVisit::caminho('produtos/x', ['categoria' => 'natal']));
+    }
+
+    public function test_slug_antigo_soma_na_pagina_atual_e_medidas_ao_lado_das_visitas(): void
+    {
+        $produto = Product::factory()->create(['name' => 'Compressor', 'slug' => 'compressor-pdf-gratis']);
+        $produto->update(['slug' => 'compressor']);
+        \App\Modules\Infoprodutos\Support\ChaveAtualDaPagina::esquecer();
+        $this->assertSame('kz/compressor', \App\Modules\Infoprodutos\Support\ChaveAtualDaPagina::atual('kz/compressor-pdf-gratis'));
+
+        SiteVisit::create(['site' => 'kazakora', 'visitor_id' => 'a', 'path' => '/produtos/compressor-pdf-gratis', 'ip' => '1.1.1.1', 'consentiu' => true]);
+        SiteVisit::create(['site' => 'kazakora', 'visitor_id' => 'b', 'path' => '/produtos/compressor', 'ip' => '1.1.1.2', 'consentiu' => true]);
+        $pv = fn (string $sessao, string $p, string $pg) => \App\Modules\Infoprodutos\Models\InfoprodutoEvento::create(['sessao' => $sessao, 'produto' => $p, 'pagina' => $pg,
+            'tipo' => 'pageview', 'teste' => false, 'created_at' => now()]);
+        $pv('s1', 'kz/compressor-pdf-gratis', 'produto');
+        $pv('s2', 'kz/compressor', 'produto');
+        $pv('s3', 'kzp', 'pagina');
+
+        [$de, $ate] = FunilInfoprodutos::intervalo('7d');
+        $r = app(PaginasDoSite::class)->montar($de, $ate);
+        $paginas = collect($r['paginas'])->keyBy(fn ($p) => $p['produto'].'|'.$p['pagina']);
+
+        $this->assertFalse($paginas->has('kz/compressor-pdf-gratis|produto'));
+        $this->assertSame([2, 2], [$paginas['kz/compressor|produto']['visitas'], $paginas['kz/compressor|produto']['medidas']]);
+        $this->assertSame(1, $paginas['kzp|pagina']['medidas']);
+        $this->assertSame(3, $r['totais']['kazakora']['medidas']);
     }
 }

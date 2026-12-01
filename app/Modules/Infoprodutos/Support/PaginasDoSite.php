@@ -6,8 +6,12 @@ use App\Modules\Analytics\Models\CheckoutEvento;
 use App\Modules\Analytics\Models\SiteVisit;
 use App\Modules\Catalog\Models\Category;
 use App\Modules\Catalog\Models\Product;
+use App\Modules\Checkout\Models\Order;
+use App\Modules\FerraKora\Models\FerraKoraProduto;
+use App\Modules\FerraKora\Services\CatalogoFerraKora;
 use App\Modules\Infoprodutos\Models\InfoprodutoEvento;
 use App\Modules\Infoprodutos\Models\InfoprodutoVenda;
+use Closure;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Symfony\Component\HttpFoundation\IpUtils;
@@ -16,6 +20,14 @@ use Symfony\Component\HttpFoundation\IpUtils;
  * Lista de páginas da tela Comportamento (pedido do Lira em 2026-11-20):
  * TODA página acessada, com ou sem anúncio, com nome e número de visitas, e o
  * funil de cada uma (carrinho, checkout, pedido).
+ *
+ * Todas as páginas na lista de novo (Lira, 2026-11-26: "captar todos os
+ * pontos clicados na tela; se teve 1 visita do anúncio, eu quero as marcas da
+ * tela"): produto (kz/<slug>, fk/<slug>), as outras páginas das lojas
+ * (kzp/fkp: início, departamento, busca, carrinho, blog...) e as páginas de
+ * venda dos infoprodutos. Cada página traz as visitas do site (site_visits) e
+ * as medidas pelo mapa de cliques (kzm.js), lado a lado. O slug antigo de um
+ * produto soma no atual (ChaveAtualDaPagina).
  *
  * Fontes (nada de coleta nova, só o "adicionar ao carrinho" no servidor):
  *  - KazaKora e FerraKora: site_visits (TrackSiteVisit e a tag da FerraKora);
@@ -98,6 +110,12 @@ class PaginasDoSite
         $this->dosInfoprodutos($de, $ate);
         $this->nomear();
 
+        foreach (self::LOJAS as $loja) {
+            if (isset($this->totais[$loja])) {
+                $this->totais[$loja]['medidas'] = $this->medidasDaLoja($loja, $de, $ate);
+            }
+        }
+
         $paginas = collect($this->paginas)->map(function ($p) {
             unset($p['_quem']);
 
@@ -107,12 +125,13 @@ class PaginasDoSite
         return ['paginas' => $paginas, 'totais' => $this->totais];
     }
 
-    /** Chaves das páginas das lojas visitadas desde $de (para os prints). */
+    /** Chaves das páginas de PRODUTO das lojas visitadas desde $de (para os prints; kzp/fkp fora desde 2026-11-23). */
     public function visitadas(Carbon $de): Collection
     {
         return SiteVisit::query()->whereIn('site', self::LOJAS)->where('created_at', '>=', $de)
             ->selectRaw('site, path, COUNT(*) as n')->groupBy('site', 'path')->orderByDesc('n')->limit(2000)->toBase()->get()
             ->map(fn ($l) => self::chave((string) $l->site, (string) $l->path))->filter()
+            ->filter(fn ($c) => self::paginaDeProduto($c[0]))
             ->unique(fn ($c) => $c[0].'|'.$c[1])->map(fn ($c) => ['produto' => $c[0], 'pagina' => $c[1]])->values();
     }
 
@@ -170,6 +189,31 @@ class PaginasDoSite
         return in_array($produto, ['kzp', 'fkp'], true) || str_starts_with($produto, 'kzp/') || str_starts_with($produto, 'fkp/');
     }
 
+    /** Página de produto: kz/<slug>, fk/<slug> ou a página de venda de um infoproduto (tudo que não é kzp/fkp). */
+    public static function paginaDeProduto(string $produto): bool
+    {
+        return ! self::paginaDeLoja($produto);
+    }
+
+    /**
+     * Quem é da equipe (EquipeDaLoja): usuário da equipe, o navegador dela
+     * ou um IP dela. Também usado pelo FunilDoProduto.
+     *
+     * @return Closure(?string, ?string, mixed): bool
+     */
+    public static function filtroDaEquipe(): Closure
+    {
+        $usuarios = EquipeDaLoja::usuarios();
+        $visitantesEquipe = array_flip(EquipeDaLoja::visitantes());
+        $ips = EquipeDaLoja::ips();
+        $ipsExatos = array_flip(array_filter($ips, fn ($ip) => ! str_contains($ip, '/')));
+        $faixas = array_values(array_filter($ips, fn ($ip) => str_contains($ip, '/')));
+
+        return fn (?string $visitante, ?string $ip, $userId) => ($userId !== null && in_array((int) $userId, $usuarios, true))
+            || ($visitante !== null && isset($visitantesEquipe[$visitante]))
+            || ($ip !== null && (isset($ipsExatos[$ip]) || ($faixas !== [] && IpUtils::checkIp($ip, $faixas))));
+    }
+
     /** Endereço público de uma página kzp/fkp (null: busca ou caminho com código). */
     public static function url(string $produto): ?string
     {
@@ -189,11 +233,12 @@ class PaginasDoSite
 
     private function &pagina(string $produto, string $pagina): array
     {
+        $produto = ChaveAtualDaPagina::atual($produto);
         $k = $produto.'|'.$pagina;
         if (! isset($this->paginas[$k])) {
             $this->paginas[$k] = [
                 'produto' => $produto, 'pagina' => $pagina, 'loja' => self::loja($produto), 'rotulo' => $produto,
-                'visitas' => 0, 'medidas' => 0, 'carrinho' => null, 'checkout' => null, 'pedidos' => null, '_quem' => [],
+                'visitas' => 0, 'medidas' => 0, 'carrinho' => null, 'checkout' => null, 'pedidos' => null, 'vendidos' => null, 'vendidos_total' => null, '_quem' => [],
             ];
         }
 
@@ -210,22 +255,15 @@ class PaginasDoSite
             ->groupBy('produto', 'pagina')->limit(1000)->toBase()->get();
         foreach ($linhas as $l) {
             $p = &$this->pagina((string) $l->produto, (string) $l->pagina);
-            $p['medidas'] = (int) $l->visitas;
-            $p['visitas'] = max($p['visitas'], (int) $l->visitas);
+            $p['medidas'] += (int) $l->visitas;
+            $p['visitas'] = max($p['visitas'], $p['medidas']);
             unset($p);
         }
     }
 
     private function daLoja(string $loja, Carbon $de, Carbon $ate): void
     {
-        $usuarios = EquipeDaLoja::usuarios();
-        $visitantesEquipe = array_flip(EquipeDaLoja::visitantes());
-        $ips = EquipeDaLoja::ips();
-        $ipsExatos = array_flip(array_filter($ips, fn ($ip) => ! str_contains($ip, '/')));
-        $faixas = array_values(array_filter($ips, fn ($ip) => str_contains($ip, '/')));
-        $daEquipe = fn (?string $visitante, ?string $ip, $userId) => ($userId !== null && in_array((int) $userId, $usuarios, true))
-            || ($visitante !== null && isset($visitantesEquipe[$visitante]))
-            || ($ip !== null && (isset($ipsExatos[$ip]) || ($faixas !== [] && IpUtils::checkIp($ip, $faixas))));
+        $daEquipe = self::filtroDaEquipe();
 
         $linhas = SiteVisit::query()->where('site', $loja)->whereBetween('created_at', [$de, $ate])
             ->toBase()->get(['visitor_id', 'ip', 'user_id', 'path', 'created_at']);
@@ -260,7 +298,7 @@ class PaginasDoSite
                 $abriuCarrinho[$v] = true;
             }
             if ($chave !== null) {
-                $porPagina[$chave[0].'|'.$chave[1]][$v] = $apelidos;
+                $porPagina[ChaveAtualDaPagina::atual($chave[0]).'|'.$chave[1]][$v] = $apelidos;
             }
         }
 
@@ -317,7 +355,18 @@ class PaginasDoSite
             unset($p);
         }
 
+        $vendidos = $this->vendidos($loja, $de, $ate);
+        // Total desde o início (pedido do Lira 2026-11-23): o período curto escondia vendas antigas do produto.
+        $vendidosTotal = $this->vendidos($loja, null, $ate);
+        foreach ($this->paginas as $k => $p) {
+            if ($p['loja'] === $loja) {
+                $this->paginas[$k]['vendidos'] = $p['pagina'] === 'produto' ? ($vendidos['por_pagina'][$p['produto']] ?? 0) : null;
+                $this->paginas[$k]['vendidos_total'] = $p['pagina'] === 'produto' ? ($vendidosTotal['por_pagina'][$p['produto']] ?? 0) : null;
+            }
+        }
+
         $this->totais[$loja] = [
+            'vendidos' => $vendidos['total'],
             'visitas' => count($todos),
             'carrinho' => $loja === 'kazakora'
                 ? count(array_filter($todos, fn ($a) => $tem($a, $carrinho)))
@@ -328,6 +377,56 @@ class PaginasDoSite
         ];
     }
 
+    /**
+     * Vendidos (pedido do Lira 2026-11-21): pedidos PAGOS (pago, enviado ou
+     * entregue) feitos no site no período. "Pedidos" conta quem gerou o
+     * pedido, até Pix que não foi pago; aqui só o que virou venda. Por página
+     * de produto: pedidos pagos com o produto ou uma variação dele.
+     *
+     * @return array{total: int, por_pagina: array<string, int>}
+     */
+    private function vendidos(string $loja, ?Carbon $de, Carbon $ate): array
+    {
+        $pedidos = Order::query()
+            ->where('origin', Order::ORIGIN_STORE)
+            ->when($loja === 'kazakora', fn ($q) => $q->whereNull('site_origem'), fn ($q) => $q->where('site_origem', $loja))
+            ->whereIn('status', [Order::STATUS_PAID, Order::STATUS_SHIPPED, Order::STATUS_COMPLETED])
+            ->when($de, fn ($q) => $q->whereBetween('created_at', [$de, $ate]), fn ($q) => $q->where('created_at', '<=', $ate))
+            ->with('items:id,order_id,product_id')
+            ->get(['id']);
+
+        $ids = $pedidos->pluck('items')->flatten()->pluck('product_id')->filter()->unique()->values();
+        $produtos = $ids->isEmpty() ? collect() : Product::query()->withTrashed()->whereIn('id', $ids->all())->get(['id', 'slug', 'parent_product_id'])->keyBy('id');
+        $paiDe = fn (int $id) => (int) ($produtos[$id]->parent_product_id ?? 0) ?: $id;
+
+        $paginaDoPai = [];
+        if ($loja === 'ferrakora') {
+            $catalogo = app(CatalogoFerraKora::class);
+            foreach (FerraKoraProduto::query()->get() as $registro) {
+                $slug = $catalogo->slugPublicado($registro);
+                if ($slug) {
+                    $paginaDoPai[(int) $registro->product_id] = 'fk/'.$slug;
+                }
+            }
+        } else {
+            $pais = Product::query()->withTrashed()->whereIn('id', $ids->map($paiDe)->unique()->all())->pluck('slug', 'id');
+            foreach ($pais as $id => $slug) {
+                $paginaDoPai[(int) $id] = 'kz/'.$slug;
+            }
+        }
+
+        $porPagina = [];
+        foreach ($pedidos as $pedido) {
+            $paginas = $pedido->items->pluck('product_id')->filter()
+                ->map(fn ($id) => $paginaDoPai[$paiDe((int) $id)] ?? null)->filter()->unique();
+            foreach ($paginas as $pagina) {
+                $porPagina[$pagina] = ($porPagina[$pagina] ?? 0) + 1;
+            }
+        }
+
+        return ['total' => $pedidos->count(), 'por_pagina' => $porPagina];
+    }
+
     /** Sessões do m.js que clicaram em Comprar/Carrinho, por página de produto (FerraKora). */
     private function cliquesDeCompra(string $prefixo, Carbon $de, Carbon $ate): array
     {
@@ -336,7 +435,23 @@ class PaginasDoSite
             ->where(fn ($q) => $q->where('tipo', 'buy')
                 ->orWhere(fn ($q) => $q->where('tipo', 'clk')->where(fn ($q) => $q->where('nome', 'carrinho')->orWhere('nome', 'like', 'comprar%'))))
             ->selectRaw('produto, COUNT(DISTINCT sessao) as n')->groupBy('produto')->pluck('n', 'produto')
-            ->map(fn ($n) => (int) $n)->all();
+            ->reduce(function (array $soma, $n, $produto) {
+                $atual = ChaveAtualDaPagina::atual((string) $produto);
+                $soma[$atual] = ($soma[$atual] ?? 0) + (int) $n;
+
+                return $soma;
+            }, []);
+    }
+
+    /** Abas medidas pelo mapa de cliques na loja (qualquer página), para comparar com as visitas. */
+    private function medidasDaLoja(string $loja, Carbon $de, Carbon $ate): int
+    {
+        [$produto, $pagina] = $loja === 'ferrakora' ? ['fk/', 'fkp'] : ['kz/', 'kzp'];
+
+        return (int) InfoprodutoEvento::query()->where('tipo', 'pageview')->dePessoas(Comportamento::$comTestes)
+            ->whereBetween('created_at', [$de, $ate])
+            ->where(fn ($q) => $q->where('produto', 'like', $produto.'%')->orWhere('produto', $pagina)->orWhere('produto', 'like', $pagina.'/%'))
+            ->distinct()->count('sessao');
     }
 
     private function dosInfoprodutos(Carbon $de, Carbon $ate): void
@@ -355,6 +470,7 @@ class PaginasDoSite
             }
             $this->paginas[$k]['checkout'] = (int) ($compra->first(fn ($c) => $c->produto === $p['produto'] && $c->pagina === $p['pagina'])->n ?? 0);
             $this->paginas[$k]['pedidos'] = $p['pagina'] === 'landing' ? (int) ($vendas[$p['produto']] ?? 0) : null;
+            $this->paginas[$k]['vendidos'] = $this->paginas[$k]['pedidos'];
         }
 
         $this->totais['infoprodutos'] = [
@@ -362,6 +478,7 @@ class PaginasDoSite
             'carrinho' => null,
             'checkout' => (int) (clone $base)->where('tipo', 'buy')->distinct()->count('sessao'),
             'pedidos' => (int) $vendas->sum(),
+            'vendidos' => (int) $vendas->sum(),
             'paginas' => collect($this->paginas)->where('loja', 'infoprodutos')->count(),
         ];
     }

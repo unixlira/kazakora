@@ -48,7 +48,9 @@ const siteBadge = {
 };
 
 const filterState = reactive({
-    marketplace: props.filters.marketplace ?? '',
+    // "Sites próprios" (?grupo=ecommerces, link "ver todos" do card de
+    // últimos pedidos do painel, 25/11/2026) vai no mesmo select.
+    marketplace: props.filters.marketplace || (props.filters.grupo ? `grupo:${props.filters.grupo}` : ''),
     status: props.filters.status ?? '',
     de: props.filters.de ?? '',
     ate: props.filters.ate ?? '',
@@ -76,6 +78,10 @@ const applyFilters = () => {
             .map(([key, value]) => [key, value === null ? '' : String(value).trim()])
             .filter(([, value]) => value !== '')
     );
+    if (params.marketplace?.startsWith('grupo:')) {
+        params.grupo = params.marketplace.slice(6);
+        delete params.marketplace;
+    }
 
     router.get('/admin/pedidos', params, { preserveState: true, preserveScroll: true, replace: true });
 };
@@ -272,6 +278,7 @@ const formatDate = (value) => new Date(value).toLocaleDateString('pt-BR');
                     <select id="filtro-marketplace" v-model="filterState.marketplace" name="marketplace" @change="applyFilters"
                         class="mt-1 w-full rounded-lg border border-[var(--surface-border)] bg-[var(--surface)] px-2 py-2 text-sm focus:border-primary focus:outline-none">
                         <option value="">Todos</option>
+                        <option value="grupo:ecommerces">Sites próprios</option>
                         <option v-for="option in props.marketplaces" :key="option.value" :value="option.value">
                             {{ option.label }}
                         </option>
@@ -297,7 +304,7 @@ const formatDate = (value) => new Date(value).toLocaleDateString('pt-BR');
                         <span class="text-xs text-slate-400">até</span>
                         <input v-model="filterState.ate" type="date" name="ate" aria-label="Data final" @change="applyFilters"
                             class="w-full min-w-0 rounded-lg border border-[var(--surface-border)] bg-[var(--surface)] px-2 py-2 text-sm focus:border-primary focus:outline-none">
-                        <button v-if="filterState.de || filterState.ate" type="button" aria-label="Limpar período" data-clique="Pedidos: limpar período"
+                        <button v-if="filterState.de || filterState.ate" type="button" aria-label="Limpar período"
                             class="flex h-7 w-7 shrink-0 items-center justify-center rounded-full text-xs text-slate-400 hover:bg-[var(--surface-border)] hover:text-slate-600"
                             @click="clearPeriod">
                             <i class="fas fa-xmark" aria-hidden="true"></i>
@@ -334,13 +341,13 @@ const formatDate = (value) => new Date(value).toLocaleDateString('pt-BR');
                             </div>
                             <!-- No celular (< 640px) o Buscar fica só com a lupa, para o campo
                                  não sumir ao lado do "+ pedido" (Lira 2026-10-16). -->
-                            <button type="submit" aria-label="Buscar" title="Buscar" data-clique="Pedidos: buscar"
+                            <button type="submit" aria-label="Buscar" title="Buscar"
                                 class="-ml-px inline-flex h-[38px] shrink-0 items-center justify-center gap-2 rounded-l-none rounded-r-lg border border-primary bg-primary px-3 text-sm font-medium text-white hover:bg-primary-emphasis focus-visible:outline-none! sm:px-4">
                                 <i class="fas fa-magnifying-glass text-xs" aria-hidden="true"></i>
                                 <span class="hidden sm:inline">Buscar</span>
                             </button>
                         </div>
-                        <Link v-if="can('pedidos.edit')" href="/admin/pedidos/criar" data-clique="Pedidos: novo pedido"
+                        <Link v-if="can('pedidos.edit')" href="/admin/pedidos/criar"
                             aria-label="Novo pedido" title="Novo pedido"
                             class="inline-flex h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-primary px-3 text-sm font-medium text-white hover:bg-primary-emphasis focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2">
                             <i class="fas fa-circle-plus" aria-hidden="true"></i>

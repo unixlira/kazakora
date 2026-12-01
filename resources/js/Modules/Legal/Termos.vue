@@ -43,22 +43,30 @@ const usoProibido = [
                     </p>
                 </LegalCard>
 
-                <!-- Cookies nos Termos (pedido do Lira 2026-10-26). Desde 2026-11-18 a escolha é do
-                     pop-up de cookies ("Aceito" / "Somente o básico"); o Finalizar pedido continua registrando o aceite. -->
+                <!-- Cookies nos Termos (pedido do Lira 2026-10-26): sem faixa de cookies na entrada; ao
+                     navegar concorda, e o aceite é registrado no Finalizar pedido. -->
                 <LegalCard id="cookies" title="Cookies e dados de navegação" class="scroll-mt-28">
                     <p>
-                        No primeiro acesso, o aviso de cookies pergunta a sua escolha, conforme a Lei Geral de Proteção de Dados
-                        (Lei nº 13.709/18), a
+                        Ao navegar no site, você concorda com o uso de cookies e com a coleta dos seus dados de navegação,
+                        conforme a Lei Geral de Proteção de Dados (Lei nº 13.709/18), a
                         <Link href="/politica-de-privacidade" class="font-medium text-store-accent hover:underline">Política de Privacidade</Link>
                         e a <Link href="/politica-de-cookies" class="font-medium text-store-accent hover:underline">Política de Cookies</Link>.
-                        <strong>Aceitar</strong> libera os cookies de medição e anúncios, como o Pixel da Meta (Facebook e Instagram)
-                        e a tag do Google Ads, que medem as visitas e as compras vindas dos nossos anúncios. <strong>Só os necessários</strong> deixa só os
-                        cookies necessários para a loja funcionar e o registro de visitas da própria loja.
+                        Isso inclui o Pixel da Meta (Facebook e Instagram), que mede as visitas e as compras vindas dos nossos anúncios, e, depois do aceite ao finalizar a compra, a tag do Google Ads, que mede as compras vindas dos nossos anúncios no Google.
                     </p>
                     <p>
                         Ao clicar em <strong>Finalizar pedido</strong>, você declara que leu e aceita estes Termos, a Política
                         de Privacidade e o uso de cookies, e esse aceite fica registrado (data, hora, IP, navegador e versão do texto).
                         Você pode apagar ou bloquear os cookies nas configurações do seu navegador a qualquer momento.
+                    </p>
+                </LegalCard>
+
+                <!-- Newsletter para quem compra (pedido do Lira 25/11/2026). -->
+                <LegalCard id="newsletter" title="Caderno KazaKora (newsletter)" class="scroll-mt-28">
+                    <p>
+                        Ao concluir a sua primeira compra na KazaKora, você passa a receber por e-mail o <strong>Caderno KazaKora</strong>,
+                        com as matérias do nosso blog, novidades e ofertas, por legítimo interesse (LGPD, art. 7º, IX).
+                        Todo e-mail traz o link para sair com 1 clique, e quem sai não é inscrito de novo. Detalhes na
+                        <Link href="/politica-de-privacidade" class="font-medium text-store-accent hover:underline">Política de Privacidade</Link>.
                     </p>
                 </LegalCard>
 
@@ -111,9 +119,9 @@ const usoProibido = [
 
                 <LegalCard title="Entrega">
                     <ul class="flex flex-col gap-2.5">
-                        <li class="flex items-start gap-2.5"><i class="fas fa-circle mt-1.5 shrink-0 text-[6px] text-store-fg-faint"></i><span>Entrega GRÁTIS FULL e FLEX para a sua casa! Algumas localidades podem sofrer alteração de valor perante a disponibilidade do estoque no estado</span></li>
-                        <li class="flex items-start gap-2.5"><i class="fas fa-circle mt-1.5 shrink-0 text-[6px] text-store-fg-faint"></i><span>FULL é a entrega expressa a partir do nosso estoque em São Paulo, para os CEPs atendidos; FLEX aparece quando a entrega para o seu CEP é confirmada em até 3 dias úteis</span></li>
-                        <li class="flex items-start gap-2.5"><i class="fas fa-circle mt-1.5 shrink-0 text-[6px] text-store-fg-faint"></i><span>A gratuidade do frete depende da disponibilidade do produto no estoque que atende o estado de entrega. Quando o produto precisa sair de outro estoque, o valor da entrega pode ser diferente e é sempre informado no checkout, antes do pagamento, para o cliente decidir se conclui a compra</span></li>
+                        <li class="flex items-start gap-2.5"><i class="fas fa-circle mt-1.5 shrink-0 text-[6px] text-store-fg-faint"></i><span>Frete grátis para todo o Brasil, em todos os produtos e para qualquer CEP</span></li>
+                        <li class="flex items-start gap-2.5"><i class="fas fa-circle mt-1.5 shrink-0 text-[6px] text-store-fg-faint"></i><span>Entrega Rápida é a entrega grátis mais rápida para o seu CEP: no mesmo dia ou no dia seguinte nos CEPs atendidos da Grande São Paulo, ou em até 3 dias úteis quando os Correios confirmam esse prazo. Entrega Expressa é a opção paga: motoboy em até 4 horas na Grande São Paulo, em horário comercial, ou SEDEX no resto do Brasil, cobrando só a diferença para o frete grátis. Toda opção mostra quando chega antes da compra</span></li>
+                        <li class="flex items-start gap-2.5"><i class="fas fa-circle mt-1.5 shrink-0 text-[6px] text-store-fg-faint"></i><span>O pedido é enviado em até 1 dia útil após a aprovação do pagamento e entregue em até 7 dias úteis</span></li>
                         <li class="flex items-start gap-2.5"><i class="fas fa-circle mt-1.5 shrink-0 text-[6px] text-store-fg-faint"></i><span>Os prazos de entrega informados são estimativas</span></li>
                         <li class="flex items-start gap-2.5"><i class="fas fa-circle mt-1.5 shrink-0 text-[6px] text-store-fg-faint"></i><span>A KazaKora não se responsabiliza por atrasos causados por transportadoras ou eventos de força maior</span></li>
                         <li class="flex items-start gap-2.5"><i class="fas fa-circle mt-1.5 shrink-0 text-[6px] text-store-fg-faint"></i><span>O risco de perda ou dano do produto passa ao cliente no momento da entrega</span></li>

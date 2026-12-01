@@ -304,22 +304,7 @@ class SiteVisitLogController extends Controller
             ->get(['path', 'preco_visto', 'frete_visto', 'itens_vistos'])
             ->unique('path')->keyBy('path');
 
-        $journey = \App\Modules\Analytics\Models\CheckoutEvento::query()
-            ->when($doSite === 'kazakora', fn ($q) => $q->where(fn ($s) => $s->whereNull('site')->orWhere('site', 'kazakora')), fn ($q) => $q->where('site', $doSite))
-            ->whereIn('visitor_id', (clone $query)->select('visitor_id')->distinct())
-            ->where('created_at', '>=', $de)->where('created_at', '<', $fim)
-            ->whereNotNull('jornada')->orderByDesc('id')->limit(300)->get()->reverse()->values();
-
         return response()->json([
-            'jornada' => [
-                'limite' => 300,
-                'sessoes' => $journey->groupBy('jornada.sessao')->map(fn ($events, $session) => [
-                    'sessao' => $session,
-                    'adicoes' => $events->where('evento', 'carrinho_adicionar')->where('jornada.estado', 'observado')->count(),
-                    'remocoes' => $events->where('evento', 'carrinho_remover')->where('jornada.estado', 'observado')->count(),
-                ])->values(),
-                'timeline' => $journey->map(fn ($e) => ['id' => $e->id, 'quando' => $e->created_at?->toIso8601String(), 'evento' => $e->evento, 'origem' => $e->origem, 'proveniencia' => 'browser', 'jornada' => $e->jornada]),
-            ],
             'rotas' => [
                 'distintas' => $rotas->count(),
                 'lista' => $rotas->take(self::MAX_ROTAS)->map(fn ($r) => [
@@ -339,12 +324,6 @@ class SiteVisitLogController extends Controller
             // Mesma regra de chave(): sem origem gravada, sem Referer e sem UTM.
             'sem_dado' => (clone $query)->whereNull('origem')->whereNull('referer')->whereNull('utm_source')->exists(),
             'cookies' => $cookies,
-            // Cliques nos selos do rodapé, somados nas visitas do período (2026-10-25).
-            'selos' => [
-                'google' => (int) (clone $query)->sum('cliques_selo_google'),
-                'reclame_aqui' => (int) (clone $query)->sum('cliques_selo_reclame_aqui'),
-                'norton' => (int) (clone $query)->sum('cliques_selo_norton'),
-            ],
             'localizacao' => LocalizacaoDaVisita::resumo($query, $validated['ip'] ?? null, $local),
             'ip' => $validated['ip'] ?? null,
             'visitor_id' => isset($validated['ip']) ? null : $validated['visitor_id'],
@@ -849,6 +828,8 @@ class SiteVisitLogController extends Controller
         return [
             'chave' => $chave ?? OrigemVisita::SEM_DADO,
             'rotulo' => OrigemVisita::rotulo($chave, $v->referer, $v->utm_source),
+            // Marca "Orgânico" no histórico de origem (pedido do Lira 28/11/2026).
+            'organico' => OrigemVisita::organico($chave, $v->utm_medium),
             'referer' => $v->referer,
             'utm_source' => $v->utm_source,
             'utm_medium' => $v->utm_medium,

@@ -18,9 +18,9 @@ class AvaliacoesComMidiaPrimeiroTest extends TestCase
 {
     use RefreshDatabase;
 
-    private function avaliacao(Product $produto, int $nota, bool $foto = false, string $data = '2026-10-01 12:00:00'): Review
+    private function avaliacao(Product $produto, int $nota, bool $foto = false, string $data = '2026-10-01 12:00:00', ?string $texto = null): Review
     {
-        $review = Review::create(['user_id' => User::factory()->create()->id, 'product_id' => $produto->id, 'rating' => $nota, 'comment' => "Nota {$nota}"]);
+        $review = Review::create(['user_id' => User::factory()->create()->id, 'product_id' => $produto->id, 'rating' => $nota, 'comment' => $texto ?? "Nota {$nota}"]);
         $review->forceFill(['created_at' => $data])->save();
         if ($foto) {
             $review->images()->create(['image_url' => 'https://exemplo.com/foto.jpg', 'position' => 0]);
@@ -54,5 +54,18 @@ class AvaliacoesComMidiaPrimeiroTest extends TestCase
         $this->get('/produtos/'.$pai->slug)->assertInertia(fn (AssertableInertia $page) => $page
             ->has('reviews', 2)
             ->where('product.reviews_count', 2));
+    }
+
+    public function test_foto_com_comentario_vem_antes_da_so_foto(): void
+    {
+        $produto = Product::factory()->create(['is_active' => true]);
+        $soFotoRecente = $this->avaliacao($produto, 5, foto: true, data: '2026-10-19 10:00:00', texto: '');
+        $fotoComTextoAntiga = $this->avaliacao($produto, 5, foto: true, data: '2026-08-01 10:00:00', texto: 'Muito bom, funciona todas as funções.');
+        $textoSemFoto = $this->avaliacao($produto, 5, data: '2026-10-20 10:00:00', texto: 'Calibrei o pneu do carro em minutos.');
+
+        $this->get('/produtos/'.$produto->slug)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('reviews.0.id', $fotoComTextoAntiga->id)
+            ->where('reviews.1.id', $soFotoRecente->id)
+            ->where('reviews.2.id', $textoSemFoto->id));
     }
 }

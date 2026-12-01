@@ -22,6 +22,7 @@ const props = defineProps({
 const form = useForm({
     name: '',
     nome_interno: '',
+    cta_compra: '',
     sku: '',
     category_id: props.parent?.category_id ?? null,
     brand: props.parent?.brand ?? '',
@@ -31,6 +32,10 @@ const form = useForm({
     description: props.parent?.description ?? '',
     price: '',
     cost_price: '',
+    fornecedor: '',
+    fornecedor_link: '',
+    prazo_fornecedor_min: '',
+    prazo_fornecedor_max: '',
     discount_percentage: null,
     discount_amount: null,
     checkout_discount_percentage: props.parent?.checkout_discount_percentage ?? null,

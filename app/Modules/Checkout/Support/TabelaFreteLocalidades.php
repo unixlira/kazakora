@@ -428,7 +428,7 @@ class TabelaFreteLocalidades
     /**
      * Mesma tabela pelo Melhor Envio: uma cotação por CEP e categoria (a
      * caixa de referência da categoria). "pac" fica com o serviço mais
-     * barato e "sedex" com o mais rápido, com o nome da transportadora.
+     * barato e "sedex" com o do TURBO (CotacaoMelhorEnvio::turbo), com o nome da transportadora.
      * CEP sem resposta da API continua pendente; todos sem resposta lança.
      *
      * @param  list<string>  $ceps
@@ -449,12 +449,58 @@ class TabelaFreteLocalidades
             }
         }
 
-        $cotacoes = app(CotacaoMelhorEnvio::class)->cotar($pacotes);
+        $cotador = app(CotacaoMelhorEnvio::class);
+        $cotacoes = $cotador->cotar($pacotes);
+        $recusados = array_flip($cotador->cepRecusado);
+
+        // CEP de faixa (XXXXX-001, cidade com CEP por rua: São Paulo, Osasco...)
+        // não existe para o Melhor Envio. Tenta outros CEPs (cepsAlternativos)
+        // e grava o preço do primeiro aceito no CEP da localidade.
+        foreach ($ceps as $cep) {
+            if (! $categorias->every(fn ($c) => isset($recusados["{$cep}|{$c->chave}"]))) {
+                continue;
+            }
+            foreach ($this->cepsAlternativos($cep) as $alternativo) {
+                $tentativa = [];
+                foreach ($categorias as $c) {
+                    $tentativa["{$cep}|{$c->chave}"] = ['cep' => $alternativo] + $pacotes["{$cep}|{$c->chave}"];
+                }
+                $respostas = $cotador->cotar($tentativa);
+                if ($cotador->cepRecusado !== [] || in_array(null, $respostas, true)) {
+                    continue;
+                }
+                foreach ($respostas as $chave => $opcoes) {
+                    $cotacoes[$chave] = $opcoes;
+                    unset($recusados[$chave]);
+                }
+                break;
+            }
+        }
 
         $agora = now();
         $linhas = [];
         $gravados = 0;
         foreach ($ceps as $cep) {
+            // CEP que o Melhor Envio não reconhece: grava o frete dos Correios
+            // da mesma localidade (é só o preço da vitrine; a etiqueta cota o
+            // CEP real do cliente) e a tabela segue em vez de parar nele.
+            if ($categorias->every(fn ($c) => isset($recusados["{$cep}|{$c->chave}"]))) {
+                $gravados++;
+                $correios = DB::table('frete_tabela')->where('cep_destino', $cep)->where('provedor', FreteProvedor::CORREIOS)->get()->keyBy('categoria');
+                foreach ($categorias as $c) {
+                    $r = $correios[$c->chave] ?? null;
+                    $linhas[] = [
+                        'cep_destino' => $cep, 'categoria' => $c->chave, 'categoria_versao' => (int) $c->versao,
+                        'cep_origem' => $origem, 'provedor' => FreteProvedor::MELHOR_ENVIO,
+                        'pac_preco' => $r?->pac_preco, 'pac_prazo' => $r?->pac_prazo, 'pac_servico' => $r ? 'Correios (CEP recusado pelo Melhor Envio)' : null,
+                        'sedex_preco' => $r?->sedex_preco, 'sedex_prazo' => $r?->sedex_prazo, 'sedex_servico' => $r ? 'Correios (CEP recusado pelo Melhor Envio)' : null,
+                        'erro' => 'CEP recusado pelo Melhor Envio'.($r ? ': preço dos Correios' : ''),
+                        'cotado_em' => $agora, 'created_at' => $agora, 'updated_at' => $agora,
+                    ];
+                }
+
+                continue;
+            }
             if ($categorias->contains(fn ($c) => ($cotacoes["{$cep}|{$c->chave}"] ?? null) === null)) {
                 continue; // falha da API em alguma categoria: o CEP fica pendente inteiro
             }
@@ -462,7 +508,7 @@ class TabelaFreteLocalidades
             foreach ($categorias as $c) {
                 $opcoes = $cotacoes["{$cep}|{$c->chave}"];
                 $barata = CotacaoMelhorEnvio::maisBarata($opcoes);
-                $rapida = CotacaoMelhorEnvio::maisRapida($opcoes);
+                $rapida = CotacaoMelhorEnvio::turbo($opcoes);
 
                 $linhas[] = [
                     'cep_destino' => $cep,
@@ -492,6 +538,109 @@ class TabelaFreteLocalidades
         $this->novaVersao();
 
         return $gravados;
+    }
+
+    /** Até quantos CEPs alternativos tentar por CEP recusado (cada um = 1 cotação por categoria). */
+    private const ALTERNATIVOS_MAX = 8;
+
+    /**
+     * CEPs para cotar no lugar de um que o Melhor Envio recusa, na ordem:
+     * 1. padrões da mesma faixa (cepsReaisDaFaixa, até 4);
+     * 2. o CEP da sede do município, para distrito e povoado (ACHADO REAL
+     *    09/11: Serrinha do Rosário 97844-700 recusado, Rolador 97843-000 aceito);
+     * 3. CEPs de rua reais do município pelo ViaCEP, primeiro os de dentro
+     *    da faixa (ACHADO REAL 09/11: BH 30000-001 e todos os padrões
+     *    30010-000, 30020-000... recusados; 31744-805 e 30660-250, do
+     *    ViaCEP, aceitos).
+     *
+     * @return list<string>
+     */
+    public function cepsAlternativos(string $cep): array
+    {
+        $candidatos = array_slice($this->cepsReaisDaFaixa($cep), 0, 4);
+
+        $localidades = DB::table('frete_localidades')->where('cep_cotacao', $cep)->get();
+        $sede = DB::table('frete_localidades')->where('tipo', 'M')
+            ->whereIn('municipio_id', $localidades->pluck('municipio_id')->filter()->unique())
+            ->whereNotNull('cep_cotacao')
+            ->pluck('cep_cotacao');
+        array_push($candidatos, ...$sede->all());
+
+        $municipio = $localidades->first(fn ($l) => $l->municipio_nome);
+        if ($municipio) {
+            $faixas = DB::table('frete_localidade_faixas')->whereIn('frete_localidade_id', $localidades->pluck('id'))->get();
+            $naFaixa = fn (string $c) => $faixas->contains(fn ($f) => (int) $c >= (int) $f->cep_inicial && (int) $c <= (int) $f->cep_final);
+            $deRua = collect($this->cepsDeRua($municipio->uf, $municipio->municipio_nome))
+                ->sortBy(fn ($c) => $naFaixa($c) ? 0 : 1)
+                ->take(3);
+            array_push($candidatos, ...$deRua->all());
+        }
+
+        return array_slice(array_values(array_unique(array_filter($candidatos, fn ($c) => $c && $c !== $cep))), 0, self::ALTERNATIVOS_MAX);
+    }
+
+    /**
+     * CEPs de logradouro do município no ViaCEP (busca por "Rua"). Vazio se
+     * o ViaCEP falhar ou a cidade tiver CEP único.
+     *
+     * @return list<string>
+     */
+    private function cepsDeRua(string $uf, string $municipio): array
+    {
+        if (mb_strlen($municipio) < 3) {
+            return [];
+        }
+
+        $resposta = rescue(fn () => Http::acceptJson()->timeout(8)->connectTimeout(4)
+            ->get('https://viacep.com.br/ws/'.rawurlencode($uf).'/'.rawurlencode($municipio).'/Rua/json/'), null, false);
+
+        if (! $resposta instanceof Response || $resposta->failed() || ! is_array($resposta->json())) {
+            return [];
+        }
+
+        return collect($resposta->json())
+            ->filter(fn ($i) => is_array($i) && empty($i['erro']))
+            ->map(fn ($i) => self::cep($i['cep'] ?? null))
+            ->filter()->unique()->values()->all();
+    }
+
+    /** CEPs de cotação que o Melhor Envio recusou e ficaram com o preço dos Correios. */
+    public function cepsRecusadosMelhorEnvio(): array
+    {
+        return DB::table('frete_tabela')
+            ->where('provedor', FreteProvedor::MELHOR_ENVIO)
+            ->where('erro', 'like', 'CEP recusado pelo Melhor Envio%')
+            ->distinct()->orderBy('cep_destino')
+            ->pluck('cep_destino')->all();
+    }
+
+    /**
+     * CEPs reais candidatos dentro da faixa da localidade do CEP de cotação,
+     * do mais provável ao menos (padrões que o Melhor Envio aceitou em
+     * 09/11: 01010-000 em São Paulo, 06010-000 em Osasco, 06410-000 em Barueri).
+     *
+     * @return list<string>
+     */
+    public function cepsReaisDaFaixa(string $cep): array
+    {
+        $faixas = DB::table('frete_localidades as l')
+            ->join('frete_localidade_faixas as f', 'f.frete_localidade_id', '=', 'l.id')
+            ->where('l.cep_cotacao', $cep)
+            ->get(['f.cep_inicial', 'f.cep_final']);
+
+        $padroes = [
+            substr($cep, 0, 3).'10000', substr($cep, 0, 4).'1000', substr($cep, 0, 5).'010',
+            substr($cep, 0, 5).'100', substr($cep, 0, 5).'970', substr($cep, 0, 3).'20000',
+        ];
+        foreach ($faixas as $f) {
+            $inicio = (int) $f->cep_inicial;
+            $padroes[] = str_pad((string) (intdiv($inicio, 1000) * 1000 + 1000), 8, '0', STR_PAD_LEFT);
+            $padroes[] = str_pad((string) (intdiv($inicio, 10000) * 10000 + 10000), 8, '0', STR_PAD_LEFT);
+        }
+
+        return array_values(array_unique(array_filter($padroes, fn ($c) => $c !== $cep && $faixas->contains(
+            fn ($f) => (int) $c >= (int) $f->cep_inicial && (int) $c <= (int) $f->cep_final,
+        ))));
     }
 
     private function gravar(array $linhas): void

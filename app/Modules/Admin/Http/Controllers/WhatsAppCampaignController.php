@@ -3,6 +3,7 @@
 namespace App\Modules\Admin\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Modules\Marketing\Support\ForaDoMarketing;
 use App\Modules\WhatsApp\Models\WhatsAppCampaign;
 use App\Modules\WhatsApp\Models\WhatsAppCampaignRecipient;
 use App\Modules\WhatsApp\Services\WhatsAppCloudApiClient;
@@ -83,8 +84,17 @@ class WhatsAppCampaignController extends Controller
 
         $recipients = $this->parseRecipients($validated['numbers_text']);
 
+        // Quem tocou em "Sair" ou pediu para sair do marketing não entra na
+        // campanha (28/11/2026).
+        $fora = app(ForaDoMarketing::class);
+        $antes = count($recipients);
+        $recipients = array_values(array_filter($recipients, fn (array $r) => ! $fora->saiuDoWhatsApp($r['phone'])));
+        $removidos = $antes - count($recipients);
+
         if ($recipients === []) {
-            return back()->with('error', 'Nenhum número válido encontrado. Use DDI + DDD + número, por exemplo 5511999999999.');
+            return back()->with('error', $removidos > 0
+                ? 'Todos os números da lista pediram para não receber mensagens de ofertas.'
+                : 'Nenhum número válido encontrado. Use DDI + DDD + número, por exemplo 5511999999999.');
         }
 
         if (count($recipients) > self::MAX_RECIPIENTS_PER_BATCH) {
@@ -151,7 +161,7 @@ class WhatsAppCampaignController extends Controller
         });
 
         if ($dryRun) {
-            return back()->with('success', 'Prévia criada com '.count($recipients).' contato(s). Nenhuma mensagem foi enviada.');
+            return back()->with('success', 'Prévia criada com '.count($recipients).' contato(s)'.($removidos ? " ({$removidos} fora: pediram para sair)" : '').'. Nenhuma mensagem foi enviada.');
         }
 
         $sent = 0;
@@ -215,7 +225,7 @@ class WhatsAppCampaignController extends Controller
             'finished_at' => now(),
         ]);
 
-        return back()->with($failed > 0 ? 'warning' : 'success', "Disparo processado: {$sent} enviada(s), {$failed} com falha.");
+        return back()->with($failed > 0 ? 'warning' : 'success', "Disparo processado: {$sent} enviada(s), {$failed} com falha".($removidos ? ", {$removidos} fora (pediram para sair)" : '').'.');
     }
 
 

@@ -16,6 +16,7 @@ use App\Modules\Fiscal\Models\ProductFiscalData;
 use App\Modules\Marketplace\Drivers\LojaShippingDriver;
 use App\Modules\Marketplace\Models\MelhorEnvioEnvio;
 use App\Modules\Marketplace\Support\CorreiosAutoShipping;
+use App\Modules\Marketplace\Support\EtiquetaOcr;
 use App\Modules\Marketplace\Support\MelhorEnvioAutoShipping;
 use App\Support\FreteProvedor;
 use App\Support\SiteAtual;
@@ -48,6 +49,12 @@ class LogisticaProvedorTest extends TestCase
 
     /** Token do Melhor Envio que não renova (o caso da produção em 03/11). */
     private bool $refreshRecusado = false;
+
+    /** @var list<string> CEPs (ou começos de CEP) que o Melhor Envio recusa (422 postal_code), como o 06730-001 em 09/11. */
+    private array $cepsRecusadosMe = [];
+
+    /** @var list<array<string, string>> Resposta do ViaCEP na busca de ruas. */
+    private array $ruasViaCep = [];
 
     protected function setUp(): void
     {
@@ -95,6 +102,10 @@ class LogisticaProvedorTest extends TestCase
                 ])->all());
             }
             if (str_contains($url, '/me/shipment/calculate')) {
+                $destino = (string) ($request['to']['postal_code'] ?? '');
+                if (collect($this->cepsRecusadosMe)->contains(fn ($r) => str_starts_with($destino, $r))) {
+                    return Http::response(['errors' => ['postal_code' => ['O campo cep_destino está invalido']], 'message' => 'The given data was invalid.'], 422);
+                }
                 $kg = (float) $request['package']['weight'];
 
                 return Http::response([
@@ -102,6 +113,9 @@ class LogisticaProvedorTest extends TestCase
                     ['id' => 31, 'name' => 'Express', 'price' => number_format($kg * 12, 2, '.', ''), 'delivery_time' => 2, 'company' => ['name' => 'Loggi']],
                     ['id' => 17, 'name' => 'Mini Envios', 'error' => 'Dimensões acima do limite', 'company' => ['name' => 'Correios']],
                 ]);
+            }
+            if (str_contains($url, 'viacep.com.br/ws/ES/')) {
+                return Http::response($this->ruasViaCep);
             }
             if (str_contains($url, '/me/cart')) {
                 return Http::response(['id' => self::ME_ID, 'protocol' => 'ORD-2026110300001', 'price' => 3.6, 'status' => 'pending'], 201);
@@ -267,6 +281,103 @@ class LogisticaProvedorTest extends TestCase
         $this->assertTrue(session('frete.conectar_melhor_envio'));
     }
 
+    public function test_cep_recusado_pelo_melhor_envio_grava_o_preco_dos_correios_e_a_tabela_segue(): void
+    {
+        // ACHADO REAL 2026-11-09: a tabela parava no primeiro lote de CEPs que o
+        // Melhor Envio não reconhece e desistia depois de 6 tentativas.
+        $this->contaMelhorEnvio();
+        $tabela = app(TabelaFreteLocalidades::class);
+        // Toda a região recusada e o ViaCEP sem rua: sobra o preço dos Correios.
+        $recusado = '29823000';
+        $this->cepsRecusadosMe = ['2982'];
+
+        $this->artisan('frete:tabela-localidades', ['--sem-importar' => true, '--agora' => true, '--provedor' => 'melhor_envio'])
+            ->assertSuccessful();
+
+        $this->assertSame([], $tabela->cepsPendentes(10, FreteProvedor::MELHOR_ENVIO));
+        $linha = DB::table('frete_tabela')->where(['provedor' => 'melhor_envio', 'cep_destino' => $recusado, 'categoria' => 'pequena'])->first();
+        $correios = DB::table('frete_tabela')->where(['provedor' => 'correios', 'cep_destino' => $recusado, 'categoria' => 'pequena'])->first();
+        $this->assertEquals($correios->pac_preco, $linha->pac_preco);
+        $this->assertStringContainsString('CEP recusado pelo Melhor Envio', $linha->erro);
+        $this->assertSame(['29820000', '29823000'], $tabela->cepsRecusadosMelhorEnvio());
+    }
+
+    public function test_distrito_recusado_usa_o_cep_da_sede_do_municipio(): void
+    {
+        // ACHADO REAL 2026-11-09: Serrinha do Rosário (97844-700) recusado pelo
+        // Melhor Envio; Rolador (97843-000), a sede, aceito.
+        $this->contaMelhorEnvio();
+        $tabela = app(TabelaFreteLocalidades::class);
+        $this->assertSame([], $tabela->cepsReaisDaFaixa('29823000'));
+        $this->assertContains('29820000', $tabela->cepsAlternativos('29823000'));
+        $this->cepsRecusadosMe = ['29823000'];
+
+        $this->artisan('frete:tabela-localidades', ['--sem-importar' => true, '--agora' => true, '--provedor' => 'melhor_envio'])
+            ->assertSuccessful();
+
+        $linha = DB::table('frete_tabela')->where(['provedor' => 'melhor_envio', 'cep_destino' => '29823000', 'categoria' => 'pequena'])->first();
+        $this->assertSame('Jadlog Package', $linha->pac_servico);
+        $this->assertNull($linha->erro);
+    }
+
+    public function test_cidade_com_padroes_recusados_usa_cep_de_rua_do_viacep(): void
+    {
+        // ACHADO REAL 2026-11-09: BH 30000-001 e os padrões 30010-000,
+        // 30020-000... recusados; 31744-805, rua real do ViaCEP, aceito.
+        $this->contaMelhorEnvio();
+        $tabela = app(TabelaFreteLocalidades::class);
+        $padroes = $tabela->cepsReaisDaFaixa('29820000');
+        $this->cepsRecusadosMe = ['29820000', '29823000', ...$padroes];
+        $this->ruasViaCep = [['cep' => '29825-123', 'logradouro' => 'Rua Real', 'localidade' => 'Água Doce do Norte', 'uf' => 'ES']];
+        $this->assertContains('29825123', $tabela->cepsAlternativos('29820000'));
+
+        $this->artisan('frete:tabela-localidades', ['--sem-importar' => true, '--agora' => true, '--provedor' => 'melhor_envio'])
+            ->assertSuccessful();
+
+        foreach (['29820000', '29823000'] as $cep) {
+            $linha = DB::table('frete_tabela')->where(['provedor' => 'melhor_envio', 'cep_destino' => $cep, 'categoria' => 'pequena'])->first();
+            $this->assertSame('Jadlog Package', $linha->pac_servico, $cep);
+            $this->assertNull($linha->erro, $cep);
+        }
+    }
+
+    public function test_opcao_recusados_cota_de_novo_so_os_recusados(): void
+    {
+        $this->contaMelhorEnvio();
+        $tabela = app(TabelaFreteLocalidades::class);
+        $this->cepsRecusadosMe = ['2982'];
+        $this->artisan('frete:tabela-localidades', ['--sem-importar' => true, '--agora' => true, '--provedor' => 'melhor_envio'])
+            ->assertSuccessful();
+        $this->assertCount(2, $tabela->cepsRecusadosMelhorEnvio());
+
+        // O Melhor Envio passa a aceitar a sede: as duas localidades saem da lista.
+        $this->cepsRecusadosMe = ['29823000'];
+        $this->artisan('frete:tabela-localidades', ['--recusados' => true])
+            ->expectsOutputToContain('2 resolvidos, 0 seguem')
+            ->assertSuccessful();
+
+        $this->assertSame([], $tabela->cepsRecusadosMelhorEnvio());
+        $this->assertNull(DB::table('frete_tabela')->where(['provedor' => 'melhor_envio', 'cep_destino' => '29823000', 'categoria' => 'pequena'])->value('erro'));
+    }
+
+    public function test_cep_de_faixa_recusado_usa_um_cep_real_da_mesma_faixa(): void
+    {
+        // ACHADO REAL 2026-11-09: São Paulo (01000-001), Osasco (06000-001)...
+        // são CEPs de faixa que o Melhor Envio não aceita; 01010-000 e
+        // 06010-000, da mesma faixa, ele aceita.
+        $this->contaMelhorEnvio();
+        $tabela = app(TabelaFreteLocalidades::class);
+        $this->assertContains('29821000', $tabela->cepsReaisDaFaixa('29820000'));
+        $this->cepsRecusadosMe = ['29820000', '29820010'];
+
+        $this->artisan('frete:tabela-localidades', ['--sem-importar' => true, '--agora' => true, '--provedor' => 'melhor_envio'])
+            ->assertSuccessful();
+
+        $linha = DB::table('frete_tabela')->where(['provedor' => 'melhor_envio', 'cep_destino' => '29820000', 'categoria' => 'pequena'])->first();
+        $this->assertSame('Jadlog Package', $linha->pac_servico);
+        $this->assertNull($linha->erro);
+    }
+
     public function test_tabela_do_melhor_envio_preenche_com_os_correios_conectados_e_o_site_nao_muda(): void
     {
         // Pedido do Lira em 2026-11-03: dados de produção do Melhor Envio sem ativá-lo.
@@ -320,15 +431,18 @@ class LogisticaProvedorTest extends TestCase
         $this->getJson('/admin/logistica/fretes-por-estado/produtos-melhor-envio?uf=XX')->assertNotFound();
     }
 
-    public function test_ferrakora_continua_nos_correios(): void
+    public function test_ferrakora_segue_o_melhor_envio_e_beauty_kora_fica_nos_correios(): void
     {
+        // Pedido do Lira em 2026-11-09: "quero esse mesmo funcionamento no FerraKora".
         $this->contaMelhorEnvio();
         FreteProvedor::ativar(FreteProvedor::MELHOR_ENVIO);
 
         $this->assertSame(FreteProvedor::MELHOR_ENVIO, FreteProvedor::ativo());
         $site = app(SiteAtual::class);
-        $this->assertSame(FreteProvedor::CORREIOS, $site->durante(SiteAtual::FERRAKORA, fn () => FreteProvedor::ativo()));
-        $this->assertSame(FreteProvedor::CORREIOS, FreteProvedor::doPedido(SiteAtual::FERRAKORA));
+        $this->assertSame(FreteProvedor::MELHOR_ENVIO, $site->durante(SiteAtual::FERRAKORA, fn () => FreteProvedor::ativo()));
+        $this->assertSame(FreteProvedor::MELHOR_ENVIO, FreteProvedor::doPedido(SiteAtual::FERRAKORA));
+        $this->assertSame(FreteProvedor::CORREIOS, $site->durante(SiteAtual::BEAUTYKORA, fn () => FreteProvedor::ativo()));
+        $this->assertSame(FreteProvedor::CORREIOS, FreteProvedor::doPedido(SiteAtual::BEAUTYKORA));
         $this->assertSame(FreteProvedor::MELHOR_ENVIO, FreteProvedor::doPedido(null));
     }
 
@@ -356,13 +470,19 @@ class LogisticaProvedorTest extends TestCase
         Http::assertSent(fn (Request $r) => str_contains($r->url(), '/me/cart')
             && $r['service'] === 3
             && $r['options']['invoice']['key'] === '35261065604590000107550020000031181569237956'
-            && $r['from']['company_document'] === '65604590000107'
+            && $r['from']['company_document'] === '65604590000107' && $r['from']['name'] === 'KazaKora'
             && $r['to']['document'] === '12345678909');
 
         // Nova tentativa não compra de novo.
         $driver->confirmShipping($order->fresh());
         Http::assertSentCount(collect(Http::recorded())->count());
         $this->assertSame(1, collect(Http::recorded())->filter(fn ($p) => str_contains($p[0]->url(), '/me/shipment/checkout'))->count());
+
+        // Conferência do logo da loja (sem OCR no teste): sem marca do Melhor Envio.
+        $ocr = Mockery::mock(EtiquetaOcr::class)->makePartial();
+        $ocr->shouldReceive('palavras')->andReturnNull();
+        $ocr->shouldReceive('temMarcaDoMelhorEnvio')->andReturnFalse();
+        $this->app->instance(EtiquetaOcr::class, $ocr);
 
         $etiqueta = $driver->fetchLabel($order);
         $this->assertTrue($etiqueta['ready']);
@@ -410,6 +530,108 @@ class LogisticaProvedorTest extends TestCase
 
         $this->assertSame('Melhor Envio Jadlog Package', $envio['shipping_method']);
         Http::assertSent(fn (Request $r) => str_contains($r->url(), '/me/cart') && $r['service'] === 3);
+    }
+
+    /** Contrato dos Correios respondendo o preço dado para PAC e SEDEX. */
+    private function contratoDosCorreiosCobrando(?float $preco): void
+    {
+        config(['melhorenvio.comparar_correios' => true]);
+        $tokens = Mockery::mock(\App\Services\Correios\CorreiosTokenService::class);
+        $tokens->shouldReceive('isConfigured')->andReturn(true);
+        $this->app->instance(\App\Services\Correios\CorreiosTokenService::class, $tokens);
+
+        $precos = Mockery::mock(\App\Modules\Checkout\Services\CorreiosFreightQuoteService::class);
+        $precos->shouldReceive('priceFor')->andReturn($preco);
+        $this->app->instance(\App\Modules\Checkout\Services\CorreiosFreightQuoteService::class, $precos);
+    }
+
+    public function test_contrato_dos_correios_mais_barato_leva_a_etiqueta_mesmo_com_melhor_envio_conectado(): void
+    {
+        // Caso real #4172 (14/11): SEDEX pelo Melhor Envio R$ 16,53, contrato R$ 14,98.
+        config(['services.j3.site' => false]);
+        $this->contaMelhorEnvio();
+        FreteProvedor::ativar(FreteProvedor::MELHOR_ENVIO);
+        $this->contratoDosCorreiosCobrando(1.00);
+
+        $pre = new \App\Modules\Marketplace\Models\CorreiosPrePostagem(['service_label' => 'SEDEX (contrato)']);
+        $pre->correios_id = 'PR123';
+        $pre->codigo_objeto = 'AE155114115BR';
+        $correios = Mockery::mock(CorreiosAutoShipping::class);
+        $correios->shouldReceive('geradaPara')->andReturnNull();
+        $correios->shouldReceive('confirm')->once()->andReturn($pre);
+        $this->app->instance(CorreiosAutoShipping::class, $correios);
+
+        $order = $this->pedidoDoSite();
+        (new CotarFreteDoPedidoJob($order->id))->handle(app(MelhorEnvioAutoShipping::class));
+        $this->assertNotNull(app(MelhorEnvioAutoShipping::class)->doPedido($order));
+
+        $envio = app(LojaShippingDriver::class)->confirmShipping($order->fresh());
+
+        $this->assertSame('Correios SEDEX (contrato)', $envio['shipping_method']);
+        $this->assertSame('AE155114115BR', $envio['tracking_code']);
+        // Nada comprado no Melhor Envio e a cotação dele sai do pedido.
+        Http::assertNotSent(fn (Request $r) => str_contains($r->url(), '/me/cart'));
+        $this->assertNull(app(MelhorEnvioAutoShipping::class)->doPedido($order));
+    }
+
+    public function test_melhor_envio_mais_barato_continua_no_melhor_envio(): void
+    {
+        config(['services.j3.site' => false]);
+        $this->contaMelhorEnvio();
+        FreteProvedor::ativar(FreteProvedor::MELHOR_ENVIO);
+        $correios = Mockery::mock(CorreiosAutoShipping::class);
+        $correios->shouldReceive('geradaPara')->andReturnNull();
+        $correios->shouldNotReceive('confirm');
+        $this->app->instance(CorreiosAutoShipping::class, $correios);
+
+        $this->contratoDosCorreiosCobrando(9999.00);
+        $envio = app(LojaShippingDriver::class)->confirmShipping($this->pedidoDoSite());
+        $this->assertSame('Melhor Envio Jadlog Package', $envio['shipping_method']);
+
+    }
+
+    public function test_comparacao_com_os_correios_fica_desligada_por_padrao(): void
+    {
+        $this->assertFalse(config('melhorenvio.comparar_correios'));
+
+        config(['services.j3.site' => false]);
+        $this->contaMelhorEnvio();
+        FreteProvedor::ativar(FreteProvedor::MELHOR_ENVIO);
+        $this->contratoDosCorreiosCobrando(1.00);
+        config(['melhorenvio.comparar_correios' => false]);
+
+        $this->assertSame('Melhor Envio Jadlog Package', app(LojaShippingDriver::class)->confirmShipping($this->pedidoDoSite())['shipping_method']);
+    }
+
+    public function test_pre_postagem_recusada_pelos_correios_volta_para_o_melhor_envio(): void
+    {
+        config(['services.j3.site' => false]);
+        $this->contaMelhorEnvio();
+        FreteProvedor::ativar(FreteProvedor::MELHOR_ENVIO);
+        $this->contratoDosCorreiosCobrando(1.00);
+        $order = $this->pedidoDoSite();
+        \App\Modules\Marketplace\Models\CorreiosPrePostagem::create([
+            'order_id' => $order->id, 'origin' => 'loja', 'customer_name' => 'Cliente', 'zip' => '29823000', 'street' => 'Rua X',
+            'number' => '10', 'neighborhood' => 'Centro', 'city' => 'Água Doce do Norte', 'state' => 'ES', 'service_code' => '03220',
+            'service_label' => 'SEDEX (contrato)', 'weight_grams' => 450, 'dimension_format' => '2', 'content_items' => [],
+            'status' => \App\Modules\Marketplace\Models\CorreiosPrePostagem::STATUS_ERRO, 'error_message' => 'PPN-055',
+        ]);
+
+        $this->assertSame('Melhor Envio Jadlog Package', app(LojaShippingDriver::class)->confirmShipping($order)['shipping_method']);
+    }
+
+    public function test_contrato_dos_correios_sem_preco_nao_trava_a_etiqueta_do_melhor_envio(): void
+    {
+        config(['services.j3.site' => false]);
+        $this->contaMelhorEnvio();
+        FreteProvedor::ativar(FreteProvedor::MELHOR_ENVIO);
+        $correios = Mockery::mock(CorreiosAutoShipping::class);
+        $correios->shouldReceive('geradaPara')->andReturnNull();
+        $correios->shouldNotReceive('confirm');
+        $this->app->instance(CorreiosAutoShipping::class, $correios);
+
+        $this->contratoDosCorreiosCobrando(null);
+        $this->assertSame('Melhor Envio Jadlog Package', app(LojaShippingDriver::class)->confirmShipping($this->pedidoDoSite())['shipping_method']);
     }
 
     public function test_caixa_acima_do_limite_dos_correios_sai_pelo_melhor_envio_com_correios_conectados(): void

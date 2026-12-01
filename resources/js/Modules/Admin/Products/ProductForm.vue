@@ -201,6 +201,24 @@ const resumo = computed(() => {
                 <InputError :message="form.errors.nome_interno" />
             </div>
 
+            <div v-if="form.cta_compra !== undefined">
+                <label for="cta_compra" class="block text-sm font-medium">Texto do botão de compra</label>
+                <input
+                    id="cta_compra"
+                    v-model="form.cta_compra"
+                    type="text"
+                    maxlength="28"
+                    placeholder="Quero meu Livro Falante"
+                    aria-describedby="cta_compra-hint"
+                    class="mt-1 w-full rounded border border-gray-300 px-3 py-2"
+                >
+                <p id="cta_compra-hint" class="mt-1 text-xs text-gray-400">
+                    Substitui o "Comprar agora" na página do produto. Ex.: "Quero meu Livro Falante", "Quero minha Luminária agora".
+                    Até 28 caracteres, sem preço nem prazo. Vazio = a IA escreve ao salvar.
+                </p>
+                <InputError :message="form.errors.cta_compra" />
+            </div>
+
             <div>
                 <label for="category_id" class="block text-sm font-medium">Categoria</label>
                 <select
@@ -418,6 +436,67 @@ const resumo = computed(() => {
                 <InputError :message="form.errors.cost_price" />
             </div>
 
+            <div v-if="form.fornecedor !== undefined">
+                <label for="fornecedor" class="block text-sm font-medium">Fornecedor</label>
+                <input
+                    id="fornecedor"
+                    v-model="form.fornecedor"
+                    type="text"
+                    maxlength="255"
+                    placeholder="Ex.: Atacado Pet (frete grátis, envia em 2 dias)"
+                    class="mt-1 w-full rounded border border-gray-300 px-3 py-2"
+                >
+                <InputError :message="form.errors.fornecedor" />
+            </div>
+
+            <div v-if="form.fornecedor_link !== undefined">
+                <label for="fornecedor_link" class="block text-sm font-medium">Link do fornecedor</label>
+                <input
+                    id="fornecedor_link"
+                    v-model="form.fornecedor_link"
+                    type="text"
+                    maxlength="1000"
+                    placeholder="https://"
+                    class="mt-1 w-full rounded border border-gray-300 px-3 py-2"
+                >
+                <p class="mt-1 text-xs text-gray-400">
+                    Uso interno: onde comprar este produto. Não aparece na loja.
+                    <a v-if="/^https?:\/\//.test(form.fornecedor_link || '')" :href="form.fornecedor_link" target="_blank" rel="noopener noreferrer" class="text-blue-600 underline">Abrir</a>
+                </p>
+                <InputError :message="form.errors.fornecedor_link" />
+            </div>
+
+            <div v-if="form.prazo_fornecedor_min !== undefined">
+                <span class="block text-sm font-medium">Prazo do fornecedor (dias úteis)</span>
+                <div class="mt-1 flex items-center gap-2">
+                    <input
+                        id="prazo_fornecedor_min"
+                        v-model="form.prazo_fornecedor_min"
+                        type="number"
+                        min="1"
+                        max="180"
+                        placeholder="De"
+                        aria-label="Prazo do fornecedor: mínimo em dias úteis"
+                        class="w-24 rounded border border-gray-300 px-3 py-2"
+                    >
+                    <span class="text-sm text-gray-500">a</span>
+                    <input
+                        id="prazo_fornecedor_max"
+                        v-model="form.prazo_fornecedor_max"
+                        type="number"
+                        min="1"
+                        max="180"
+                        placeholder="Até"
+                        aria-label="Prazo do fornecedor: máximo em dias úteis"
+                        class="w-24 rounded border border-gray-300 px-3 py-2"
+                    >
+                </div>
+                <p class="mt-1 text-xs text-gray-400">
+                    Só para produto que sai direto do fornecedor (ex.: AliExpress, 10 a 20). Preenchido, a página, o FAQ e o checkout mostram "Chega entre DD/MM e DD/MM" por este prazo, sem Entrega Rápida nem Expressa. Vazio = prazo normal da loja. No produto pai vale para todas as variações.
+                </p>
+                <InputError :message="form.errors.prazo_fornecedor_min || form.errors.prazo_fornecedor_max" />
+            </div>
+
             <div v-if="isEdit">
                 <label for="stock_adjustment" class="block text-sm font-medium">
                     Estoque atual: {{ form.stock }} — Ajustar (+/-)
@@ -577,7 +656,6 @@ const resumo = computed(() => {
 
         <button
             type="submit"
-            data-clique="Produto: salvar"
             :disabled="form.processing"
             class="rounded bg-gray-900 px-4 py-2 text-sm font-medium text-white hover:bg-gray-700 disabled:cursor-not-allowed disabled:bg-gray-300"
         >

@@ -6,11 +6,13 @@ use App\Modules\Cart\Models\CarrinhoAbandonadoSequencia;
 use App\Support\MarcaDoEmail;
 use App\Support\SiteAtual;
 use Illuminate\Mail\Mailable;
+use Illuminate\Mail\Mailables\Headers;
 use Illuminate\Support\Facades\URL;
 
 /**
- * E-mail da sequência de carrinho abandonado (pedido do Lira 21/11/2026):
- * o 1º é o lembrete do carrinho; do 2º ao 6º, uma notícia sobre o produto.
+ * E-mail da sequência de carrinho abandonado (pedido do Lira 21/11/2026),
+ * para quem não tem celular: o 1º é o lembrete do carrinho; o 2º, uma notícia
+ * sobre o produto; o 4º, o último lembrete. O D+5 é o CadernoDoCarrinho.
  * SEM desconto, cupom ou preço. Marca da loja do carrinho (FerraKora com a
  * dela) e link de descadastro no rodapé.
  */
@@ -23,11 +25,18 @@ class SequenciaCarrinho extends Mailable
         public readonly string $link,
         public readonly ?string $noticia = null,
         public readonly ?string $imagem = null,
+        // Texto de PromocaoDoCarrinho (22/11/2026): assunto e botão da oferta.
+        public readonly bool $promocao = false,
     ) {
     }
 
     public static function assunto(int $numero, string $produto, string $nome): string
     {
+        // Desde 26/11/2026 este e-mail só sai no lugar do WhatsApp de quem não tem celular (D+1, D+3, D+7).
+        if ($numero === \App\Modules\Cart\Support\Sequencia\CalendarioSequencia::TOTAL) {
+            return "Última lembrança: o {$produto} continua no seu carrinho";
+        }
+
         return match (\App\Modules\Cart\Support\Sequencia\NoticiaDoProduto::ASSUNTOS[$numero] ?? null) {
             'dica' => "Uma dica sobre o {$produto}",
             'curiosidade' => "Você sabia? Uma curiosidade sobre o {$produto}",
@@ -46,7 +55,7 @@ class SequenciaCarrinho extends Mailable
 
         return $this
             ->when($ferrakora, fn (self $mail) => $mail->from((string) config('mail.from.address'), $marca['nome']))
-            ->subject(self::assunto($this->numero, $this->produto, $nome))
+            ->subject($this->promocao ? "Oferta especial no {$this->produto}" : self::assunto($this->numero, $this->produto, $nome))
             ->view('emails.carrinho-sequencia', [
                 'marcaEmail' => $marca,
                 'nome' => $nome,
@@ -55,7 +64,19 @@ class SequenciaCarrinho extends Mailable
                 'imagem' => $this->imagem,
                 'link' => $this->link,
                 'lembrete' => $this->numero === 1,
-                'linkParar' => URL::signedRoute('carrinho.sequencia.parar', ['registro' => $this->registro->id]),
+                'promocao' => $this->promocao,
+                'linkParar' => $this->linkParar(),
             ]);
+    }
+
+    /** Botão "Cancelar inscrição" do Gmail/Outlook leva ao mesmo "Sair" do rodapé (28/11/2026). */
+    public function headers(): Headers
+    {
+        return new Headers(text: ['List-Unsubscribe' => '<'.$this->linkParar().'>']);
+    }
+
+    private function linkParar(): string
+    {
+        return URL::signedRoute('carrinho.sequencia.parar', ['registro' => $this->registro->id]);
     }
 }

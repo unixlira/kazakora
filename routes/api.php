@@ -8,7 +8,9 @@ use App\Http\Controllers\Api\BeautyKoraCheckoutController;
 use App\Http\Controllers\Api\BeautyKoraContaController;
 use App\Http\Controllers\Api\BeautyKoraPerfilController;
 use App\Http\Controllers\Api\BeautyKoraProdutoController;
+use App\Http\Controllers\Api\FerraKoraAvaliacaoController;
 use App\Http\Controllers\Api\FerraKoraBancadaController;
+use App\Http\Controllers\Api\FerraKoraBlogController;
 use App\Http\Controllers\Api\FerraKoraCatalogoController;
 use App\Http\Controllers\Api\FerraKoraCheckoutController;
 use App\Http\Controllers\Api\FerraKoraContaController;
@@ -36,6 +38,12 @@ use Illuminate\Support\Facades\Route;
 // Chamado pelos servidores do Stripe, não por um navegador — sem sessão/CSRF
 // (ver bootstrap/app.php), a assinatura é verificada dentro do controller.
 Route::post('/stripe/webhook', [StripeWebhookController::class, 'handle'])->name('api.stripe.webhook');
+
+// "Compre 1, o 2º sai por R$ X" (pedido do Lira 27/11/2026): cupom do dia e preço
+// da 2ª unidade de cada produto, para a máquina de redes sociais. Só leitura, público.
+Route::get('/promocao-do-dia', \App\Http\Controllers\Api\PromocaoDoDiaController::class)
+    ->middleware('throttle:60,1')
+    ->name('api.promocao-do-dia');
 
 // Idem, pro Mercado Pago — assinatura HMAC verificada dentro do controller.
 Route::post('/mercadopago/webhook', [MercadoPagoWebhookController::class, 'handle'])->name('api.mercadopago.webhook');
@@ -73,6 +81,9 @@ Route::prefix('webhooks')->name('api.webhooks.')->group(function () {
     // Alias compatível com a URL operacional usada no Meta Manager.
     Route::match(['get', 'head'], '/whatsapp', [WhatsAppWebhookController::class, 'verify'])->name('whatsapp.verify');
     Route::post('/whatsapp', [WhatsAppWebhookController::class, 'handle'])->name('whatsapp');
+    // Rastreio internacional (28/11/2026): avisos do 17TRACK, assinados (ver o controller).
+    Route::post('/17track', \App\Modules\Checkout\Http\Controllers\SeventeenTrackWebhookController::class)
+        ->middleware('throttle:120,1')->name('17track');
 });
 
 Route::prefix('mercadolivre')->name('api.mercadolivre.')->group(function () {
@@ -86,7 +97,12 @@ Route::prefix('mercadolivre')->name('api.mercadolivre.')->group(function () {
 
     // Called by Mercado Livre's servers, not a browser — stays stateless
     // and CSRF-exempt (see bootstrap/app.php).
-    Route::post('/webhook', [MercadoLivreController::class, 'webhook'])->name('webhook');
+    // O ML não assina a notificação: limite por IP (auditoria 2026-11-25)
+    // para ninguém encher a fila com aviso falso. Limitador 'ml-webhook'
+    // em AppServiceProvider (ML_WEBHOOK_POR_MINUTO, padrão 600).
+    Route::post('/webhook', [MercadoLivreController::class, 'webhook'])
+        ->middleware('throttle:ml-webhook')
+        ->name('webhook');
 });
 
 Route::prefix('bling')->name('api.bling.')->group(function () {
@@ -233,10 +249,6 @@ Route::post('/tiktok/reports/import', [TikTokReportsController::class, 'import']
 Route::post('/tiktok/reports/status', [TikTokReportsController::class, 'status'])
     ->middleware('throttle:30,1')
     ->name('api.tiktok.reports.status');
-// Devoluções do TikTok Shop lidas pelo agente do TikTok (03/11/2026).
-Route::post('/tiktok/devolucoes', [TikTokReportsController::class, 'devolucoes'])
-    ->middleware('throttle:30,1')
-    ->name('api.tiktok.devolucoes');
 // Pedidos em espera com os valores previstos pelo TikTok (04/11/2026).
 Route::post('/tiktok/em-espera', [TikTokReportsController::class, 'emEspera'])
     ->middleware('throttle:30,1')
@@ -299,6 +311,21 @@ Route::prefix('ferrakora')->name('api.ferrakora.')->group(function () {
         Route::post('lead', [FerraKoraCheckoutController::class, 'lead'])->middleware('throttle:60,1,fk-checkout-lead')->name('lead');
     });
 
+    // Blog do site (23/11/2026): matérias do admin editorial com site = ferrakora.
+    Route::get('blog', [FerraKoraBlogController::class, 'index'])->middleware('throttle:120,1,fk-blog')->name('blog');
+    Route::get('blog/{slug}', [FerraKoraBlogController::class, 'show'])
+        ->where('slug', '[a-z0-9-]{1,255}')->middleware('throttle:120,1,fk-blog')->name('blog.materia');
+
+    // Material gratuito com captação de lead (26/11/2026): /guia-de-viagem do site.
+    Route::prefix('materiais')->name('materiais.')->controller(\App\Modules\Materiais\Http\Controllers\MaterialLeadController::class)->group(function () {
+        Route::get('local', 'local')->middleware('throttle:30,1,fk-materiais-local')->name('local');
+        Route::post('{material}/lead', 'cadastrar')->where('material', '[a-z0-9-]{1,40}')
+            ->middleware(['throttle:5,1,fk-materiais-lead', 'throttle:20,60,fk-materiais-lead-hora'])->name('lead');
+        Route::get('{material}/pdf/{lead}', 'pdf')->where('material', '[a-z0-9-]{1,40}')->whereNumber('lead')
+            ->middleware(['signed', 'throttle:30,1,fk-materiais-pdf'])->name('pdf');
+        Route::get('sair/{lead}', 'sair')->whereNumber('lead')->middleware(['signed', 'throttle:30,1,fk-materiais-sair'])->name('sair');
+    });
+
     // Pixel da Meta do FerraKora (2026-10-28): o site pergunta o ID ao abrir.
     Route::get('pixel-meta', [FerraKoraCheckoutController::class, 'pixelMeta'])->middleware('throttle:120,1,fk-pixel-meta')->name('pixel-meta');
 
@@ -313,6 +340,11 @@ Route::prefix('ferrakora')->name('api.ferrakora.')->group(function () {
         Route::patch('eu', [FerraKoraContaController::class, 'atualizar'])->name('atualizar');
         Route::post('sair', [FerraKoraContaController::class, 'sair'])->name('sair');
         Route::get('pedidos', [FerraKoraCheckoutController::class, 'meusPedidos'])->name('pedidos');
+
+        // Modal "Avalie sua compra" no site (pedido do Lira 2026-11-21).
+        Route::get('avaliacao/pendente', [FerraKoraAvaliacaoController::class, 'pendente'])->name('avaliacao.pendente');
+        Route::post('avaliacao/{produto}', [FerraKoraAvaliacaoController::class, 'avaliar'])
+            ->where('produto', 'kz-[0-9]{1,10}')->middleware('throttle:10,1,fk-avaliacao')->name('avaliacao.enviar');
 
         // Minha Bancada (favoritos, 2026-10-15): ids "kz-<id>" do catálogo.
         Route::prefix('bancada')->name('bancada.')->controller(FerraKoraBancadaController::class)->group(function () {

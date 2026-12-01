@@ -1,71 +1,28 @@
 <script setup>
 // Layout do checkout no modelo Yampi (pedido 2026-10-23, referência
 // seguro.mavoloja.com.br). Desde 2026-10-24 o topo segue o print da Mavo:
-// uma faixa escura só, com a logo, o CNPJ e o endereço (sem nome nem razão
-// social, ajuste de 2026-10-24), e abaixo a barra roxa "Oferta termina em".
-// O relógio é sempre de 30 minutos a partir da primeira visita ao checkout
-// (pedido do Lira 2026-10-24, modelo Mavo), guardados no navegador para não
-// recomeçar ao atualizar. Zerou na tela, a barra some; na próxima visita recomeça. Desde 2026-10-25 não usa mais o
-// fim da Oferta Relâmpago do carrinho: mostrava 568:47:51 (oferta de 23 dias).
+// uma faixa só, com a logo, o CNPJ e o endereço. Em 2026-11-23 (pedido do
+// Lira) o topo ficou branco com o logo de letra preta e a razão social voltou
+// ao lado do CNPJ, no topo e no rodapé. A barra roxa "Oferta termina em" (relógio de
+// 30 minutos que recomeçava para cada visitante) saiu em 2026-11-10, pedido do
+// Lira: não era uma oferta de verdade e passava cara de truque (urgência
+// enganosa, art. 37 do CDC).
 // Rodapé TOTALMENTE estático desde 2026-10-25 (pedido do Lira): só texto e
 // imagens, sem link nem sanfona, igual em todas as telas. No celular as
 // bandeiras e os selos ficam sempre centralizados. Sem menu, busca e rodapé
 // da loja. Sempre claro (cores fixas). Desde 2026-11-03 (pedido do Lira) o selo
 // RA é a imagem do rodapé do site, sem QR Code; o resto do rodapé não muda.
-// Desde 2026-11-06 (pedido do Lira) a KazaKora, com o cupom da faixa
-// (BLACKFRIDAY) valendo, mostra o relógio numa faixa bem pequena no topo,
-// acima da logo, e a barra roxa sai. Sem o cupom da faixa (FerraKora,
-// BeautyKora) a barra roxa continua como antes. Relógio igual: 30 minutos.
-import { COMPANY } from '@/Shared/company.js';
-import { usePage } from '@inertiajs/vue3';
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
-const props = defineProps({
-    // Pedido já criado (pagando a 2ª parte, Pix aberto): sem relógio.
+import { COMPANY } from '@/Shared/company.js';
+
+defineProps({
+    // Sem efeito desde 2026-11-10 (o relógio saiu); fica para não quebrar quem passa.
     semRelogio: { type: Boolean, default: false },
 });
-
-const page = usePage();
-const faixaBlack = computed(() => !!page.props.cupomFaixa);
 
 const BANDEIRAS = ['amex', 'visa', 'mastercard', 'elo', 'hiper', 'boleto', 'pix'];
 const ano = new Date().getFullYear();
 
-const RELOGIO_MINUTOS = 30;
-const RELOGIO_CHAVE = 'kz_checkout_relogio_fim';
-const agora = ref(Date.now());
-const fimDoRelogio = ref(NaN);
-let relogio = null;
-onMounted(() => {
-    let fim = NaN;
-    try {
-        fim = Number(localStorage.getItem(RELOGIO_CHAVE));
-        // Relógio anterior já zerou: começa outros 30 minutos (2026-10-25: antes
-        // esperava um dia, e quem voltou ao checkout ficava sem a barra até lá).
-        // Fim além de 30 minutos à frente (valor estranho guardado) também recomeça.
-        if (!Number.isFinite(fim) || fim <= Date.now()
-            || fim - Date.now() > RELOGIO_MINUTOS * 60000) {
-            fim = Date.now() + RELOGIO_MINUTOS * 60000;
-            localStorage.setItem(RELOGIO_CHAVE, String(fim));
-        }
-    } catch {
-        fim = Date.now() + RELOGIO_MINUTOS * 60000;
-    }
-    fimDoRelogio.value = fim;
-    relogio = setInterval(() => { agora.value = Date.now(); }, 1000);
-});
-onBeforeUnmount(() => clearInterval(relogio));
-
-const restante = computed(() => {
-    if (props.semRelogio) return 0;
-    const fim = fimDoRelogio.value;
-
-    return Number.isFinite(fim) ? Math.max(0, Math.floor((fim - agora.value) / 1000)) : 0;
-});
-// MM:SS (o relógio nunca passa de 30 minutos).
-const tempo = computed(() => [Math.floor(restante.value / 60), restante.value % 60]
-    .map((parte) => String(parte).padStart(2, '0'))
-    .join(':'));
 </script>
 
 <template>
@@ -75,27 +32,26 @@ const tempo = computed(() => [Math.floor(restante.value / 60), restante.value % 
             <i class="fa-solid fa-flask mr-1"></i>Modo teste do Mercado Pago: nenhum valor é cobrado
         </div>
 
-        <!-- Faixa pequena do topo com o relógio (Black Friday, pedido 2026-11-06). -->
-        <div v-if="faixaBlack && restante > 0" role="timer" aria-live="off" data-faixa-relogio
-            class="checkout-oferta flex items-center justify-center gap-1.5 whitespace-nowrap px-3 py-1 text-[11px] font-bold text-white sm:text-xs">
-            <i class="fa-solid fa-stopwatch" aria-hidden="true"></i>
-            <span class="uppercase tracking-wide">Black Friday</span>
-            <span aria-hidden="true">·</span>
-            <span>oferta termina em</span>
-            <span class="font-mono font-extrabold tabular-nums">{{ tempo }}</span>
-        </div>
-
-        <header class="bg-[#141414] px-4 py-3 text-center text-white">
-            <img :src="$page.props.marca?.logoRodape || '/images/marca/logo-rodape.png'" alt="KazaKora" width="160" height="28" class="mx-auto h-7 w-auto md:h-8">
-            <!-- Só logo, CNPJ e endereço (os mesmos dos Termos de Uso). -->
-            <p class="mt-2 text-[11px] font-semibold leading-snug sm:text-[13px]">CNPJ: {{ COMPANY.cnpj }}</p>
-            <p class="text-[11px] leading-snug text-white/75 sm:text-[13px]">{{ COMPANY.enderecoResumido }}</p>
+        <!-- Topo branco com o logo de letra preta (pedido do Lira 2026-11-23): o mesmo logo do
+             menu da loja (logoNav, feito para fundo branco), sem filtro, então o ícone laranja
+             não muda. Textos em cinza-escuro para o contraste sobre o branco. -->
+        <header class="border-b border-slate-200 bg-white px-4 py-3 text-center text-slate-900" data-topo-checkout>
+            <img :src="$page.props.marca?.logoNav || '/images/marca/logo-nav.webp'" alt="KazaKora" width="160" height="28" class="mx-auto h-7 w-auto md:h-8">
+            <!-- Topo só com o logo: a linha de empresa/CNPJ saiu a pedido do Lira (2026-11-24). -->
         </header>
         <div class="checkout-oferta h-[3px]" aria-hidden="true"></div>
-        <div v-if="!faixaBlack && restante > 0" role="timer" aria-live="off" class="checkout-oferta-relogio flex items-center justify-center gap-2 whitespace-nowrap px-3 py-2 text-[13px] font-semibold text-white sm:text-[15px]">
-            <i class="fa-solid fa-stopwatch animate-pulse" aria-hidden="true"></i>
-            <span>Oferta termina em</span>
-            <span class="font-mono text-[15px] font-extrabold tabular-nums sm:text-lg">{{ tempo }}</span>
+        <!-- Faixa de Fim de Ano (pedido do Lira 01/12/2026, no lugar da faixa da Black Friday): fala com quem
+             compra presente e só afirma o que a loja garante (compra segura, rastreio, Pix na hora). -->
+        <div class="checkout-fim-de-ano text-white" data-faixa-fim-de-ano>
+            <div class="relative mx-auto flex max-w-[1200px] items-center justify-center gap-2.5 px-4 py-2.5 sm:gap-4">
+                <span class="presente" aria-hidden="true">
+                    <svg viewBox="0 0 48 48" width="30" height="30"><rect x="6" y="20" width="36" height="24" rx="3" fill="#E0247A" /><rect x="3" y="13" width="42" height="10" rx="3" fill="#F44D00" /><rect x="21" y="13" width="6" height="31" fill="#FFC21A" /><path d="M24 13c-3-7-12-9-12-3 0 3 6 3 12 3zm0 0c3-7 12-9 12-3 0 3-6 3-12 3z" fill="#FFC21A" /></svg>
+                </span>
+                <p class="min-w-0 text-left leading-tight">
+                    <strong class="block text-[13px] font-extrabold uppercase tracking-[.08em] text-[#FFC21A] sm:inline sm:text-sm">Fim de Ano na KazaKora</strong>
+                    <span class="text-[12px] text-white/85 sm:ml-2 sm:text-sm">Presentes para quem você ama, com compra 100% segura e rastreio até a sua porta.</span>
+                </p>
+            </div>
         </div>
 
         <slot />
@@ -110,8 +66,9 @@ const tempo = computed(() => [Math.floor(restante.value / 60), restante.value % 
                     </li>
                 </ul>
 
-                <!-- Selos sem link (o RA também, com semLink). -->
-                <div class="mt-5 flex flex-wrap items-center justify-center gap-2">
+                <!-- Selos sem link (o RA também, com semLink). Título "Segurança" no mesmo estilo de "Formas de pagamento" (2026-11-24). -->
+                <p class="mt-6 text-sm font-medium text-slate-600">Segurança</p>
+                <div class="mt-3 flex flex-wrap items-center justify-center gap-2">
                     <div class="flex h-9 items-center justify-center rounded-[8px] border border-slate-200 bg-white px-2">
                         <img src="/images/selos/selo-google-safe.webp" alt="Google Safe Browsing" width="139" height="45" class="h-7 w-auto">
                     </div>
@@ -123,10 +80,11 @@ const tempo = computed(() => [Math.floor(restante.value / 60), restante.value % 
                     </div>
                 </div>
 
-                <div class="mt-6 space-y-1 text-xs text-slate-600">
+                <!-- Dados da empresa de volta ao rodapé (pedido do Lira 01/12/2026: "igual era antes"). -->
+                <div class="mt-6 space-y-1 text-xs text-slate-600" data-rodape-empresa>
                     <p>{{ COMPANY.nomeFantasia }}: kazakora.com</p>
                     <p>{{ COMPANY.enderecoCompleto }}</p>
-                    <p>© {{ ano }} {{ COMPANY.nomeFantasia }} | Grupo AlphaKora · CNPJ: {{ COMPANY.cnpj }}</p>
+                    <p>© {{ ano }} {{ COMPANY.nomeFantasia }} | Grupo AlphaKora · {{ COMPANY.razaoSocial }} · CNPJ: {{ COMPANY.cnpj }}</p>
                     <p>WhatsApp: {{ COMPANY.whatsappDisplay }} / E-mail: {{ COMPANY.email }}</p>
                 </div>
             </div>
@@ -135,12 +93,20 @@ const tempo = computed(() => [Math.floor(restante.value / 60), restante.value % 
 </template>
 
 <style scoped>
-/* Barra do relógio: roxa (pedido 2026-10-24). */
-.checkout-oferta-relogio {
-    background: #6D28D9;
-}
 /* Linha colorida do topo (modelo Mavo, nas cores da KazaKora). */
 .checkout-oferta {
     background: linear-gradient(90deg, #F44D00 0%, #E0247A 55%, #6D28D9 100%);
 }
+/* Fim de Ano: noite azul-escura com brilhos dourados e a mesma linha de cores da marca. */
+.checkout-fim-de-ano {
+    background:
+        radial-gradient(circle at 12% 30%, rgba(255, 194, 26, .35) 0 1.5px, transparent 2px),
+        radial-gradient(circle at 38% 75%, rgba(255, 255, 255, .5) 0 1px, transparent 1.6px),
+        radial-gradient(circle at 63% 25%, rgba(255, 194, 26, .3) 0 1.2px, transparent 1.8px),
+        radial-gradient(circle at 88% 65%, rgba(255, 255, 255, .45) 0 1px, transparent 1.6px),
+        linear-gradient(100deg, #1b1035 0%, #2a1250 55%, #3b1240 100%);
+}
+.checkout-fim-de-ano .presente { flex: 0 0 auto; display: inline-flex; animation: presente-balanca 2.6s ease-in-out infinite; }
+@keyframes presente-balanca { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+@media (prefers-reduced-motion: reduce) { .checkout-fim-de-ano .presente { animation: none; } }
 </style>

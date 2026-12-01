@@ -5,11 +5,21 @@ import { Link, usePage } from '@inertiajs/vue3';
 import { computed } from 'vue';
 import { imagensLiberadas } from '@/Shared/imagensDepoisDoTopo';
 import { COMPANY } from '@/Shared/company';
-import { cliqueSelo } from '@/Shared/cliqueSelo';
+import BlocoNewsletter from '@/Shared/Components/BlocoNewsletter.vue';
+import FaixaConfianca from '@/Shared/Components/FaixaConfianca.vue';
 
 const page = usePage();
 const marca = computed(() => page.props.marca ?? { logoNav: '/images/marca/logo-nav.webp', logoRodape: '/images/marca/logo-rodape.webp' });
 const user = computed(() => page.props.auth?.user);
+// Newsletter só na home (pedido do Lira 25/11/2026): saiu da página de produto e das demais.
+// Faixa de confiança em toda a loja (25/11/2026); produto e a vitrine da home já mostram a delas.
+// A home em modo lista (?todos=1, ?categoria=, busca) não tem vitrine e ficava sem faixa (26/11/2026).
+const comFaixa = computed(() => {
+    if (['Catalog/ProductDetailV2', 'Catalog/ProductDetail'].includes(page.component)) return false;
+    if (page.component === 'Catalog/Home') return !page.props.vitrine;
+    return true;
+});
+const naHome = computed(() => (page.url || '').split(/[?#]/)[0] === '/');
 
 // Bandeiras novas enviadas pelo Lira (2026-10-14), no formato dos cartões antigos (249x167).
 const PAYMENT_BRANDS = ['mastercard', 'visa', 'elo', 'amex', 'hiper', 'boleto', 'pix'];
@@ -25,7 +35,10 @@ const REDES = [
 </script>
 
 <template>
-<footer class="mt-16 bg-[#0b0b0b] text-white">
+<!-- Newsletter logo antes do rodapé (pedido do Lira 24/11/2026), só na home (25/11/2026). -->
+<FaixaConfianca v-if="comFaixa" />
+<BlocoNewsletter v-if="naHome" />
+<footer class="bg-[#0b0b0b] text-white">
     <div class="mx-auto max-w-[1320px] px-4 py-14 md:px-6">
         <div class="flex flex-col items-center gap-10 text-center lg:flex-row lg:items-start lg:justify-between lg:text-left">
             <div class="lg:max-w-xs lg:shrink-0">
@@ -48,6 +61,7 @@ const REDES = [
                     <ul class="flex flex-col gap-2 text-sm opacity-80">
                         <li><a href="/#categorias" class="hover:opacity-100">Departamentos</a></li>
                         <li><a href="/?todos=1#produtos" class="hover:opacity-100">Produtos</a></li>
+                        <li><Link href="/blog" class="hover:opacity-100">Blog</Link></li>
                         <li><Link href="/carrinho" class="hover:opacity-100">Meu carrinho</Link></li>
                     </ul>
                 </div>
@@ -106,7 +120,7 @@ const REDES = [
             <div class="lg:text-right">
                 <h2 class="font-store-mono mb-3 text-xs uppercase tracking-wider opacity-60">Segurança</h2>
                 <div class="flex flex-wrap items-center justify-center gap-1.5 sm:gap-2 lg:justify-end">
-                    <a href="https://transparencyreport.google.com/safe-browsing/search?url=kazakora.com" target="_blank" rel="noopener" @click="cliqueSelo('google')"
+                    <a href="https://transparencyreport.google.com/safe-browsing/search?url=kazakora.com" target="_blank" rel="noopener"
                         class="flex h-[30px] cursor-pointer items-center justify-center overflow-hidden rounded-[8px] bg-white px-2.5 transition hover:opacity-90 sm:h-[44px] sm:px-3 lg:h-[51px]"
                         title="Ver a verificação do Google Safe Browsing">
                         <img :src="imagensLiberadas ? '/images/selos/selo-google-safe.webp' : undefined" :alt="imagensLiberadas ? 'Google Safe Browsing' : ''" width="139" height="45" loading="lazy" decoding="async"
@@ -115,7 +129,7 @@ const REDES = [
                     <!-- Selo RA Verificada: imagem "Verificada por Reclame AQUI", sem QR Code (pedido
                          2026-11-02). O widget oficial passou a desenhar "Estamos há mais de 1 mês" e
                          saía cortado. Na mesma escala do Google (pedido 2026-10-14). -->
-                    <a :href="page.props.reclameAqui?.url || 'https://www.reclameaqui.com.br/rav/F68R'" target="_blank" rel="noopener" @click="cliqueSelo('reclame_aqui')"
+                    <a :href="page.props.reclameAqui?.url || 'https://www.reclameaqui.com.br/rav/F68R'" target="_blank" rel="noopener"
                         class="flex h-[30px] cursor-pointer items-center justify-center overflow-hidden rounded-[8px] bg-white px-2.5 transition hover:opacity-90 sm:h-[44px] sm:px-3 lg:h-[51px]"
                         title="Verificada por Reclame AQUI">
                         <img :src="imagensLiberadas ? '/images/selos/reclame-aqui-verificada.webp' : undefined" :alt="imagensLiberadas ? 'Verificada por Reclame AQUI' : ''" width="578" height="158" loading="lazy" decoding="async"
@@ -123,7 +137,7 @@ const REDES = [
                     </a>
                     <!-- Norton Safe Web (2026-10-23): classificação "Seguro" para kazakora.com.
                          SVG vetorial de 5 KB, mesma caixa branca e altura dos outros selos. -->
-                    <a href="https://safeweb.norton.com/report?url=kazakora.com" target="_blank" rel="noopener" @click="cliqueSelo('norton')"
+                    <a href="https://safeweb.norton.com/report?url=kazakora.com" target="_blank" rel="noopener"
                         class="flex h-[30px] cursor-pointer items-center justify-center overflow-hidden rounded-[8px] bg-white px-2.5 transition hover:opacity-90 sm:h-[44px] sm:px-3 lg:h-[51px]"
                         title="Ver a classificação do Norton Safe Web">
                         <img :src="imagensLiberadas ? '/images/selos/selo-norton.svg' : undefined" :alt="imagensLiberadas ? 'Norton Safe Web' : ''" width="104" height="40" loading="lazy" decoding="async"
@@ -134,7 +148,13 @@ const REDES = [
         </div>
 
         <div class="mt-12 border-t border-white/10 pt-6 text-center text-xs">
-            <span class="opacity-70">© 2026 KazaKora · CNPJ {{ COMPANY.cnpj }} · {{ COMPANY.enderecoResumido }}</span>
+            <!-- Marca e CNPJ (Merchant Center, 2026-11-23): cada pedaço quebra inteiro no celular.
+                 Desde 2026-11-24 (pedido do Lira) sem o nome de pessoa da razão social. -->
+            <p class="opacity-70">
+                <span class="whitespace-nowrap">© 2026 KazaKora | Grupo AlphaKora</span> ·
+                <span class="whitespace-nowrap">CNPJ {{ COMPANY.cnpj }}</span> ·
+                <span>{{ COMPANY.enderecoResumido }}</span>
+            </p>
             <!-- Crédito do desenvolvimento (2026-10-11). -->
             <p class="mt-2">
                 <span class="opacity-70">Desenvolvido por</span>

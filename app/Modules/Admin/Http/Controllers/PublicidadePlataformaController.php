@@ -6,12 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Modules\Admin\Support\Publicidade\CampanhasMetaPorLoja;
 use App\Modules\Admin\Support\Publicidade\PlataformaDeAnuncio;
 use App\Modules\Marketplace\Models\ChannelAdSpend;
-use App\Modules\Marketplace\Models\MetaAdsCampanhaHistorico;
-use App\Services\Meta\MetaAdsCrescimento;
 use App\Services\Meta\MetaAdsException;
 use App\Services\Meta\MetaAdsService;
 use Illuminate\Http\Request;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Carbon;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -31,22 +28,6 @@ class PublicidadePlataformaController extends Controller
     public function metaAds(Request $request): Response
     {
         return $this->exibir(PlataformaDeAnuncio::META, $request);
-    }
-
-    /**
-     * Lira 2026-10-27: botão Visualizar do histórico. Campanha excluída com
-     * os conjuntos e o desempenho de cada anúncio, da foto de 27/10.
-     */
-    public function historicoMeta(MetaAdsCampanhaHistorico $historico): Response
-    {
-        return Inertia::render('Admin/Publicidade/HistoricoCampanhaMeta', [
-            'campanha' => Arr::only($historico->toArray(), [
-                'id', 'meta_id', 'nome', 'status_final', 'objetivo', 'orcamento_nivel', 'orcamento_diario',
-                'inicio', 'fim', 'excluida_em', 'gasto', 'impressoes', 'alcance', 'cliques_link', 'ctr_link',
-                'compras', 'conjuntos', 'anuncios',
-            ]),
-            'conjuntos' => $historico->estrutura ?? [],
-        ]);
     }
 
     public function googleAds(): Response
@@ -89,23 +70,6 @@ class PublicidadePlataformaController extends Controller
                 'periodos' => CampanhasMetaPorLoja::PERIODOS,
             ];
             $extras['campanhasLojas'] = Inertia::defer(fn () => $porLoja->montar($loja, $periodoLojas), 'lojas');
-        }
-
-        // Lira 2026-10-27: histórico das campanhas excluídas, da nossa base,
-        // mais nova primeiro.
-        if ($canal === PlataformaDeAnuncio::META) {
-            // Lira 2026-10-27: card de crescimento do mês, por campanha ativa, da nossa base.
-            $extras['crescimento'] = Inertia::defer(fn () => app(MetaAdsCrescimento::class)->montar());
-            $extras['historico'] =MetaAdsCampanhaHistorico::query()
-                ->orderByDesc('inicio')
-                ->orderByDesc('gasto')
-                ->get()
-                ->map(fn (MetaAdsCampanhaHistorico $c) => Arr::only($c->toArray(), [
-                    'id', 'meta_id', 'nome', 'status_final', 'objetivo', 'orcamento_nivel', 'orcamento_diario',
-                    'inicio', 'fim', 'excluida_em', 'gasto', 'impressoes', 'alcance', 'cliques_link', 'ctr_link',
-                    'carrinho', 'checkout', 'compras', 'vendas', 'roas', 'conjuntos', 'anuncios',
-                ]))
-                ->all();
         }
 
         return Inertia::render('Admin/Publicidade/Plataforma', $extras + [

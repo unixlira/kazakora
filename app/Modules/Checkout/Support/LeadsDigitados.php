@@ -4,7 +4,6 @@ namespace App\Modules\Checkout\Support;
 
 use App\Modules\Analytics\Models\CheckoutEvento;
 use App\Modules\Analytics\Models\SiteVisit;
-use App\Modules\Analytics\Support\JornadaSnapshot;
 use App\Modules\Checkout\Models\Lead;
 use App\Modules\Checkout\Models\Order;
 use App\Support\SiteAtual;
@@ -27,6 +26,30 @@ use Throwable;
  */
 class LeadsDigitados
 {
+    /**
+     * Abrir o checkout já vira lead, sem nada digitado (pedido do Lira em
+     * 15/11/2026): a cliente da luminária abriu, ficou 8 s e saiu, e a tela
+     * de Leads não mostrou nada. A linha nasce com os produtos, o valor e a
+     * origem; os campos chegam depois, na mesma linha.
+     */
+    public const ABRIU = 'abriu';
+
+    public function registrarAbertura(Request $request): ?Lead
+    {
+        try {
+            $campos = [];
+            if ($user = $request->user()) {
+                $campos = ['nome' => $user->name, 'email' => $user->email];
+            }
+
+            return $this->gravar($request, $campos, self::ABRIU, true);
+        } catch (Throwable $e) {
+            Log::warning('checkout.lead_abertura.falhou', ['erro' => $e::class]);
+
+            return null;
+        }
+    }
+
     public function __construct(private readonly LeadsDoCheckout $checkout)
     {
     }
@@ -43,26 +66,37 @@ class LeadsDigitados
         }
     }
 
-    /** Pedido saiu: leads abertos da mesma sessão, e-mail ou CPF viram "convertido". */
+    /** Pedido conta como venda (convertido) só depois de pago. */
+    public static function pago(Order $order): bool
+    {
+        return in_array($order->status, [Order::STATUS_PAID, Order::STATUS_SHIPPED, Order::STATUS_COMPLETED], true);
+    }
+
+    /** Pedido saiu: leads abertos da mesma sessão, e-mail ou CPF ficam ligados a ele e viram "convertido" quando ele é pago. */
     public function converter(Order $order, ?string $sessionId, ?string $email, ?string $cpf): int
     {
         try {
-            if (! $sessionId && ! $email && ! $cpf) {
-                return 0;
-            }
+            // Sem sessão, e-mail nem CPF ainda vale o lead já ligado ao pedido (order_id).
 
             return Lead::query()
                 ->where('site', $order->site_origem ?: SiteAtual::KAZAKORA)
                 ->where('status', Lead::STATUS_ABERTO)
                 ->where(fn ($q) => $q
+                    ->where('order_id', $order->id)
                     ->when($sessionId, fn ($q) => $q->orWhere('session_id', $sessionId))
                     ->when($email, fn ($q) => $q->orWhere('email', $email))
                     ->when($cpf, fn ($q) => $q->orWhere('cpf', $cpf)))
-                ->update([
+                // Só pedido PAGO converte (pedido do Lira 25/11/2026: Pix gerado e não pago aparecia
+                // como convertido). Antes do pagamento o lead fica aberto, já ligado ao pedido.
+                ->update(\App\Modules\Checkout\Support\LeadsDigitados::pago($order) ? [
                     'status' => Lead::STATUS_CONVERTIDO,
                     'order_id' => $order->id,
                     'user_id' => $order->user_id,
                     'convertido_em' => now(),
+                    'updated_at' => now(),
+                ] : [
+                    'order_id' => $order->id,
+                    'user_id' => $order->user_id,
                     'updated_at' => now(),
                 ]);
         } catch (Throwable $e) {
@@ -103,23 +137,17 @@ class LeadsDigitados
      * @param  array<string, mixed>  $campos
      * @param  list<array<string, mixed>>  $itens  no formato de LeadsDoCheckout::itensDoCarrinho()
      */
-    public function registrarDeOutroSite(Request $request, string $site, string $sessao, array $campos, ?string $ultimoCampo, array $itens, ?string $jornadaSessao = null): ?Lead
+    public function registrarDeOutroSite(Request $request, string $site, string $sessao, array $campos, ?string $ultimoCampo, array $itens): ?Lead
     {
         try {
             $dados = array_filter(self::normalizar($campos), fn ($v) => $v !== null);
-            if ($dados === [] || $itens === [] || $sessao === '') {
+            // Abrir o checkout já vira lead (pedido do Lira em 15/11/2026): campo "abriu", sem dados.
+            if (($dados === [] && $ultimoCampo !== self::ABRIU) || $itens === [] || $sessao === '') {
                 return null;
             }
 
             $sessionId = mb_substr($site.'-'.$sessao, 0, 100);
             $visitante = $request->ip() !== null ? substr(md5($request->ip()), 0, 32) : null;
-            $origem = (string) ($request->headers->get('origin') ?: $request->headers->get('referer'));
-            $host = preg_replace('/^www\./', '', strtolower((string) parse_url($origem, PHP_URL_HOST)));
-            if ($site === 'ferrakora' && JornadaSnapshot::habilitada()
-                && in_array($host, ['ferrakora.devlira.com.br', 'seguro.ferrakora.devlira.com.br'], true)
-                && $jornadaSessao !== null && preg_match('/^[a-f0-9]{32}$/D', $jornadaSessao) === 1) {
-                $visitante = $jornadaSessao;
-            }
 
             $valores = [
                 ...$dados,
@@ -179,14 +207,14 @@ class LeadsDigitados
         ];
     }
 
-    private function gravar(Request $request, array $campos, ?string $ultimoCampo): ?Lead
+    private function gravar(Request $request, array $campos, ?string $ultimoCampo, bool $abertura = false): ?Lead
     {
         if (! $request->hasSession()) {
             return null;
         }
 
         $dados = array_filter(self::normalizar($campos), fn ($v) => $v !== null);
-        if ($dados === []) {
+        if ($dados === [] && ! $abertura) {
             return null;
         }
 

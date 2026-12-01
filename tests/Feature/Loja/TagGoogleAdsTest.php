@@ -88,14 +88,14 @@ class TagGoogleAdsTest extends TestCase
             ->assertJsonMissingPath('google_compra.user_data');
     }
 
-    public function test_sem_aceite_ou_com_somente_o_basico_nao_entrega_a_compra(): void
+    public function test_sem_aceite_ou_com_aceite_vencido_nao_entrega_a_compra(): void
     {
         $order = $this->pedidoPago();
 
         $this->actingAs($order->user)->withCredentials()->getJson("/finalizacao/{$order->id}/status")
             ->assertOk()->assertJsonPath('google_compra', null);
 
-        $this->actingAs($order->user)->withCredentials()->withCookie(Cookies::COOKIE_OK, Cookies::PREFIXO_BASICO.Cookies::VERSAO)
+        $this->actingAs($order->user)->withCredentials()->withCookie(Cookies::COOKIE_OK, '2020-01-01')
             ->getJson("/finalizacao/{$order->id}/status")
             ->assertOk()->assertJsonPath('google_compra', null);
     }
@@ -159,13 +159,8 @@ class TagGoogleAdsTest extends TestCase
             ->assertCookie('_gcl_aw', 'GCL.1795100000.Cj0KCQiAabcdefghij', false);
     }
 
-    public function test_somente_o_basico_nao_cria_gcl_aw_e_aceite_nao_troca_o_da_tag(): void
+    public function test_aceite_nao_troca_o_gcl_aw_que_a_tag_ja_criou(): void
     {
-        $this->withHeader('User-Agent', self::NAVEGADOR)
-            ->withSession(['google_gclid' => ['valor' => 'Cj0KCQiAabcdefghij', 'em' => 1795100000]])
-            ->post('/cookies/recusar')
-            ->assertCookieMissing('_gcl_aw');
-
         $this->withHeader('User-Agent', self::NAVEGADOR)
             ->withUnencryptedCookie('_gcl_aw', 'GCL.1.da-tag')
             ->withSession(['google_gclid' => ['valor' => 'Cj0KCQiAabcdefghij', 'em' => 1795100000]])

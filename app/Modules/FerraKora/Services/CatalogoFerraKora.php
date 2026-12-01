@@ -6,8 +6,14 @@ use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\ProductAdContent;
 use App\Modules\Catalog\Models\Review;
 use App\Modules\Catalog\Services\CatalogoOutroSite;
+use App\Modules\Catalog\Support\CartoesDeOpcoes;
+use App\Modules\Catalog\Support\EscadaDeKits;
+use App\Modules\Catalog\Support\FotosDoComparativo;
+use App\Modules\Catalog\Support\MarcaDaLoja;
 use App\Modules\Catalog\Support\OfertaBlackFriday;
+use App\Modules\Checkout\Support\BlackFriday;
 use App\Modules\Checkout\Support\FreteEmbutido;
+use App\Modules\Checkout\Support\ParcelasCartao;
 use App\Modules\FerraKora\Models\FerraKoraProduto;
 use App\Support\DescontoPix;
 use App\Support\SiteAtual;
@@ -49,6 +55,25 @@ class CatalogoFerraKora extends CatalogoOutroSite
         return true;
     }
 
+    protected function precoComCupom(Product $produto, float $acrescimo): array
+    {
+        $cupom = $acrescimo > 0 ? null : BlackFriday::precos($produto, 1, false, outroSite: true);
+        if ($cupom === null) {
+            return [];
+        }
+
+        return ['cupom' => [
+            'code' => $cupom['code'],
+            'rotulo' => $cupom['rotulo'],
+            // Preço grande = o de venda, riscado o "antes" (Compressor 4 em 1, 26/11/2026).
+            'principal' => $cupom['principal'],
+            'antes' => $cupom['antes'] === null ? null : (int) round($cupom['antes'] * 100),
+            'de' => (int) round($cupom['de'] * 100),
+            'por' => (int) round($cupom['por'] * 100),
+            'pix' => $cupom['pix'] === null ? null : (int) round($cupom['pix'] * 100),
+        ]];
+    }
+
     protected function camposDoItem(array $item): array
     {
         return ['categoria' => filled($item['categoria'] ?? null) ? trim((string) $item['categoria']) : null];
@@ -62,6 +87,9 @@ class CatalogoFerraKora extends CatalogoOutroSite
             'frete_gratis' => app(FreteEmbutido::class)->ligado(),
             // Pix + cupom automático (BEMVINDO), que o checkout aplica sozinho (2026-10-24).
             'desconto_pix' => DescontoPix::percentualNaVitrine($pai),
+            // Taxas do cartão do Mercado Pago (as mesmas da KazaKora, ParcelasCartao): a
+            // parcela do card e da página sai com juros, igual à loja e ao checkout.
+            'parcelamento' => ParcelasCartao::tabela(),
             // Nota e total das avaliações do KazaKora (pai + variações), as
             // mesmas da página do produto na loja (pedido 2026-10-28). O card
             // do FerraKora já lê average_rating.
@@ -82,7 +110,7 @@ class CatalogoFerraKora extends CatalogoOutroSite
      * Avaliações do produto no site (pedido 2026-10-28: "colocar todas as
      * avaliações que a gente tem na base do KazaKora nos produtos da
      * FerraKora"). As mesmas da página do produto no KazaKora: pai +
-     * variações, com foto/vídeo primeiro e, em cada grupo, da mais recente
+     * variações, com foto/vídeo primeiro (foto com comentário antes da só foto) e, em cada grupo, da mais recente
      * para a mais antiga. Nome como a loja mostra (oculto, sorteado nas
      * importadas); a resposta ao cliente e o canal de origem não saem.
      *
@@ -95,10 +123,7 @@ class CatalogoFerraKora extends CatalogoOutroSite
 
         $lista = $this->avaliacoesDoGrupo($pai)
             ->with(['user:id,name', 'images'])
-            ->withCount('images')
-            ->orderByRaw('images_count > 0 desc')
-            ->latest()
-            ->orderByDesc('id')
+            ->ordemDaVitrine()
             ->forPage($pagina, $porPagina)
             ->get()
             ->map(fn (Review $avaliacao) => [
@@ -130,7 +155,14 @@ class CatalogoFerraKora extends CatalogoOutroSite
     /** @return Builder<Review> */
     private function avaliacoesDoGrupo(Product $pai): Builder
     {
-        return Review::query()->whereIn('product_id', Product::query()->where('id', $pai->id)->orWhere('parent_product_id', $pai->id)->select('id'));
+        // Kit montado com outros produtos (products.avaliacoes_de, 26/11/2026): junta as
+        // avaliações reais dos produtos que vêm nele, como a página do KazaKora faz.
+        $ids = array_merge([$pai->id], array_values(array_filter(array_map(
+            fn ($item) => (int) ($item['id'] ?? 0),
+            is_array($pai->avaliacoes_de) ? $pai->avaliacoes_de : [],
+        ))));
+
+        return Review::query()->whereIn('product_id', Product::query()->whereIn('id', $ids)->orWhereIn('parent_product_id', $ids)->select('id'));
     }
 
     /** Pai publicado no site pelo id da API ("kz-<id>"). null = não está no site. */
@@ -149,7 +181,8 @@ class CatalogoFerraKora extends CatalogoOutroSite
     /** Produto do site com o conteúdo da página. null = não está no site. */
     public function produtoComConteudo(string $idOuSlug): ?array
     {
-        $produto = $this->produto($idOuSlug);
+        $lista = $this->produtos();
+        $produto = $this->produtoNaLista($idOuSlug, $lista);
 
         if ($produto === null) {
             return null;
@@ -157,11 +190,35 @@ class CatalogoFerraKora extends CatalogoOutroSite
 
         $pai = Product::query()->with(['images', 'adContent'])->find((int) Str::after($produto['id'], self::PREFIXO_PRODUTO));
 
+        $conteudo = $pai ? $this->conteudoDaPagina($pai) : null;
+        if ($conteudo !== null) {
+            // Bloco com vídeo e link para outro kit (26/11/2026): o link abre a página dele no site.
+            $conteudo['blocos'] = FotosDoComparativo::blocosComVideo($conteudo['blocos'], function (int $id) use ($lista) {
+                $outro = collect($lista)->firstWhere('id', self::PREFIXO_PRODUTO.$id);
+
+                return $outro ? '/produto/'.($outro['slug'] ?: $outro['id']) : null;
+            });
+        }
+
+        // Nome da loja no texto (pedido do Lira 26/11/2026): conteúdo compartilhado com a KazaKora
+        // fala FerraKora aqui.
+        $produto['description'] = MarcaDaLoja::paraFerraKora($produto['description'] ?? null);
+
         return [
             ...$produto,
-            'conteudo' => $pai ? $this->conteudoDaPagina($pai) : null,
+            'conteudo' => MarcaDaLoja::paraFerraKora($conteudo),
             // Card de Black Friday padrão (14/11/2026), para o produto sem oferta própria no cadastro.
             'oferta_padrao' => $pai ? OfertaBlackFriday::padrao($pai, outroSite: true) : null,
+            // Escada de kits (pedido do Lira 26/11/2026): os cartões de todos os kits, com o
+            // preço de cada um tirado da mesma lista (mesmo frete da região). null sem escada.
+            'kits' => $pai ? MarcaDaLoja::paraFerraKora(EscadaDeKits::paraSite($pai, $lista, self::PREFIXO_PRODUTO)) : null,
+            // Opções do anúncio em cartões, no formato dos kits do Livro Falante (pedido do Lira 26/11/2026):
+            // nome, o que vem, vantagens e destaque de cada variante ("kzv-<id>"); o preço é o da variante.
+            'cartoes_opcoes' => $pai && count($produto['variants'] ?? []) > 1 ? MarcaDaLoja::paraFerraKora(CartoesDeOpcoes::paraPagina(
+                $pai,
+                array_map(fn (array $variante) => (int) Str::after((string) $variante['id'], self::PREFIXO_VARIACAO), $produto['variants']),
+                self::PREFIXO_VARIACAO,
+            )) : null,
         ];
     }
 
@@ -191,9 +248,9 @@ class CatalogoFerraKora extends CatalogoOutroSite
                 ...$bloco,
                 'imagem_url' => isset($bloco['imagem']) && $bloco['imagem'] !== null ? $fotos->get((int) $bloco['imagem'])?->url : null,
             ])->values()->all(),
-            'comparativo' => OfertaBlackFriday::comparativoPercentual(
+            'comparativo' => FotosDoComparativo::comUrls(OfertaBlackFriday::comparativoPercentual(
                 $conteudo->comparativo, collect([$pai])->concat(Product::query()->where('parent_product_id', $pai->id)->get()),
-            ),
+            )),
             'beneficios' => $conteudo->beneficios ?? [],
             'duvidas' => $conteudo->duvidas ?? [],
             'fonte' => $conteudo->fonte,

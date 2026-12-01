@@ -50,9 +50,9 @@ class CardBlackFridayTest extends TestCase
         $card = OfertaBlackFriday::padrao($this->produto(['checkout_discount_percentage' => 2]), livros: 3);
 
         $this->assertSame('cupom', $card['tipo']);
-        $this->assertSame('Black Friday', $card['selo']);
+        $this->assertSame('Presente de Natal', $card['selo']);
         $this->assertSame('5% de desconto extra', $card['titulo']);
-        $this->assertStringContainsString('Vale até '.$cupom->expires_at->format('d/m').'.', $card['texto']);
+        $this->assertStringContainsString('Válido até '.$cupom->expires_at->format('d/m').'.', $card['texto']);
         $this->assertSame($cupom->expires_at->format('Y-m-d'), $card['ate']);
     }
 
@@ -88,8 +88,8 @@ class CardBlackFridayTest extends TestCase
 
     public function test_sem_cupom_vem_livros_depois_pix_depois_nada(): void
     {
-        $this->assertSame('3 livros digitais de brinde', OfertaBlackFriday::padrao($this->produto(['checkout_discount_percentage' => 2]), livros: 3)['titulo']);
-        $this->assertSame('1 livro digital de brinde', OfertaBlackFriday::padrao($this->produto(), livros: 1)['titulo']);
+        $this->assertSame('Presente em dobro: + 3 livros digitais grátis', OfertaBlackFriday::padrao($this->produto(['checkout_discount_percentage' => 2]), livros: 3)['titulo']);
+        $this->assertSame('Presente em dobro: + 1 livro digital grátis', OfertaBlackFriday::padrao($this->produto(), livros: 1)['titulo']);
         $this->assertSame('R$ 7,00 de desconto no Pix', OfertaBlackFriday::padrao($this->produto(['checkout_discount_amount' => 7]))['titulo']);
         $this->assertNull(OfertaBlackFriday::padrao($this->produto()));
     }
@@ -115,6 +115,6 @@ class CardBlackFridayTest extends TestCase
 
         $this->getJson('/api/ferrakora/produtos/kz-'.$produto->id)->assertOk()
             ->assertJsonPath('product.oferta_padrao.tipo', 'cupom')
-            ->assertJsonPath('product.oferta_padrao.selo', 'Black Friday');
+            ->assertJsonPath('product.oferta_padrao.selo', 'Presente de Natal');
     }
 }

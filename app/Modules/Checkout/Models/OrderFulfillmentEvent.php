@@ -25,6 +25,9 @@ class OrderFulfillmentEvent extends Model
 
     public const STEP_LABEL_PRINTED = 'label_printed';
 
+    /** Etiqueta paga cancelada na transportadora porque o pedido foi cancelado (29/11, #4466). */
+    public const STEP_LABEL_CANCELLED = 'label_cancelled';
+
     // Pedido explícito 2026-08-13: botão "Em preparação" -> "Embalado" no
     // KoraSync (ver Order::packed_at / DashboardAgentController::packOrder).
     public const STEP_ORDER_PACKED = 'order_packed';
@@ -34,9 +37,6 @@ class OrderFulfillmentEvent extends Model
 
     /** Entregue em mãos ao entregador do Flex — a hora que a caixa saiu daqui. */
     public const STEP_HANDED_TO_CARRIER = 'handed_to_carrier';
-
-    /** Entregue pelos Correios: o evento de entrega inteiro do SRO fica no context. */
-    public const STEP_DELIVERED = 'delivered';
 
     /**
      * Endereço de entrega alterado depois da compra (Lira, 2026-11-17, #4246).

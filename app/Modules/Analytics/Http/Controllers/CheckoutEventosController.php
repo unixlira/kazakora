@@ -60,16 +60,9 @@ class CheckoutEventosController extends Controller
         $origem = collect($eventos)->contains('evento', 'abriu') ? CheckoutEvento::origemDaVisita($visitante) : null;
 
         foreach ($eventos as $evento) {
-            if (isset($evento['jornada'])) {
-                \App\Modules\Analytics\Support\JornadaSnapshot::gravar([...$base, 'origem' => CheckoutEvento::origemDaVisita($visitante)], $evento);
-                continue;
-            }
             CheckoutEvento::create([
                 ...$base,
-                'evento' => $evento['evento'],
-                'campo' => $evento['campo'] ?? null,
-                'valor' => $evento['valor'] ?? $evento['segundos'] ?? null,
-                'rolagem' => $evento['rolagem'] ?? null,
+                ...CheckoutEvento::colunasDoNavegador($evento),
                 'origem' => $evento['evento'] === 'abriu' ? $origem : null,
             ]);
         }
@@ -119,9 +112,6 @@ class CheckoutEventosController extends Controller
     /** @param  array<string, mixed>  $e */
     private function eventoValido(array $e): bool
     {
-        if (isset($e['jornada'])) {
-            return \App\Modules\Analytics\Support\JornadaSnapshot::valido($e);
-        }
         $nome = $e['evento'] ?? null;
         if (! is_string($nome) || ! in_array($nome, CheckoutEvento::EVENTOS_DO_NAVEGADOR, true)) {
             return false;
@@ -133,13 +123,18 @@ class CheckoutEventosController extends Controller
         $inteiro = fn (string $chave, int $max) => is_int($e[$chave] ?? null) && $e[$chave] >= 0 && $e[$chave] <= $max;
 
         return match ($nome) {
-            CheckoutEvento::PRODUTO_ROLAGEM => $so(['campo', 'valor']) && is_string($e['campo'] ?? null) && preg_match('/^\d{1,12}$/', $e['campo']) === 1
-                && is_int($e['valor'] ?? null) && in_array($e['valor'], CheckoutEvento::MARCOS_ROLAGEM, true),
             'rolagem' => $so(['valor']) && is_int($e['valor'] ?? null) && in_array($e['valor'], CheckoutEvento::MARCOS_ROLAGEM, true),
             'foco', 'preencheu' => $so(['campo']) && $campoEm(CheckoutEvento::CAMPOS),
             'pagamento' => $so(['campo']) && $campoEm(CheckoutEvento::FORMAS_PAGAMENTO),
-            'erro' => $so(['campo']) && $campoEm([...CheckoutEvento::CAMPOS, ...CheckoutEvento::ERROS_EXTRAS]),
+            // Motivo (2026-11-24): só no cartão e só um código da lista fechada.
+            'erro' => $so(['campo', 'valor']) && $campoEm([...CheckoutEvento::CAMPOS, ...CheckoutEvento::ERROS_EXTRAS])
+                && (! array_key_exists('valor', $e)
+                    || ($e['campo'] === 'cartao' && is_string($e['valor']) && in_array($e['valor'], CheckoutEvento::MOTIVOS_CARTAO, true))),
             'saiu' => $so(['segundos', 'rolagem']) && $inteiro('segundos', 86400) && $inteiro('rolagem', 100),
+            // Cupom (2026-11-23): só o nome do campo, nunca o código digitado.
+            'cupom_clicou', 'cupom_aplicado', 'cupom_erro' => $so(['campo']) && $campoEm(['cupom']),
+            // Alerta do WhatsApp com DDD 55 (2026-11-23): só o nome do campo, nunca o número.
+            'whatsapp_alerta_ddd55', 'whatsapp_confirmou', 'whatsapp_corrigiu' => $so(['campo']) && $campoEm(['celular']),
             default => $so([]),
         };
     }

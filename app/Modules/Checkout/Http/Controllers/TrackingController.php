@@ -6,9 +6,12 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\Payment;
+use App\Modules\Checkout\Rastreio\TraducaoDoRastreio;
 use App\Modules\Checkout\Support\CaptchaRastreio;
 use App\Modules\Checkout\Support\NovoPixDoPedido;
 use App\Modules\Marketplace\Support\RastreioDosCorreios;
+use App\Services\MelhorEnvio\MelhorRastreio;
+use App\Support\LinkRastreio;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -78,7 +81,7 @@ class TrackingController extends Controller
     {
         $order = Order::findByTrackingRef($ref);
         abort_unless($order, 404);
-        $order->load(['items', 'invoice', 'latestCorreiosPrePostagem', 'channelShipment', 'payments']);
+        $order->load(['items', 'invoice', 'latestCorreiosPrePostagem', 'channelShipment', 'melhorEnvioEnvio', 'payments']);
 
         $pix = NovoPixDoPedido::pixAberto($order);
         $user = $request->user();
@@ -126,7 +129,7 @@ class TrackingController extends Controller
                         'itens' => $order->items->map(fn ($item) => ['nome' => $item->product_name, 'quantidade' => $item->quantity])->values(),
                         'cidade' => null,
                         'codigo_rastreio' => $codigoPublico,
-                        'transportadora' => $order->shipping_carrier_name,
+                        'transportadora' => Order::nomeDaEntregaParaCliente($order->shipping_carrier_name),
                         'etapas' => [],
                         'eventos' => [],
                         'retirada' => $retiradaPublica,
@@ -142,9 +145,15 @@ class TrackingController extends Controller
             abort(403);
         }
 
-        $codigo = $order->trackingCode();
-        // Eventos reais dos Correios e, se o pacote foi para a agência, onde retirar (2026-11-20, #4172).
-        $eventos = filled($codigo) && $order->status !== Order::STATUS_COMPLETED ? app(RastreioDosCorreios::class)->eventos((string) $codigo) : [];
+        $codigo = LinkRastreio::codigo($order->trackingCode());
+        $internacional = $this->rastreioInternacional($order);
+        $etapas = $order->etapas();
+        if ($internacional && $internacional['eventos'] !== []) {
+            // Pacote do fornecedor já viajando: "Pedido enviado" conta como feito.
+            $etapas = array_map(fn ($e) => $e['titulo'] === 'Pedido enviado' ? ['titulo' => $e['titulo'], 'feito' => true] : $e, $etapas);
+        }
+        // Pacote parado na agência: onde retirar (2026-11-20, #4172).
+        $eventos = filled($codigo) && $order->status !== Order::STATUS_COMPLETED ? app(RastreioDosCorreios::class)->eventos((string) $order->trackingCode()) : [];
 
         return Inertia::render('Checkout/Rastreio', [
             'pedido' => [
@@ -158,13 +167,61 @@ class TrackingController extends Controller
                 'itens' => $order->items->map(fn ($item) => ['nome' => $item->product_name, 'quantidade' => $item->quantity])->values(),
                 'cidade' => trim(($order->shipping_city ?? '').'/'.($order->shipping_state ?? ''), '/'),
                 'codigo_rastreio' => $codigo,
-                'transportadora' => $order->shipping_carrier_name,
-                'etapas' => $order->etapas(),
-                'eventos' => array_slice($eventos, 0, 12),
+                'rastreio_url' => LinkRastreio::url($codigo),
+                'rastreio_correios' => LinkRastreio::correios($codigo),
+                'transportadora' => $order->transportadoraParaCliente(),
+                'etapas' => $etapas,
+                // Viagem do pacote de fornecedor estrangeiro em português (28/11/2026), sem nome do fornecedor.
+                'rastreio_internacional' => $internacional,
+                // Etapas da transportadora abaixo de "Pedido enviado" e a previsão (pedido do Lira em 2026-11-09).
+                'eventos_transportadora' => $order->melhorEnvioEnvio ? app(MelhorRastreio::class)->eventosDoEnvio($order->melhorEnvioEnvio) : [],
+                'previsao_entrega' => $this->previsaoDeEntrega($order),
                 'retirada' => RastreioDosCorreios::retirada($eventos),
                 'pix' => $pix ? $this->dadosDoPix($ref, $pix) : null,
             ],
         ]);
+    }
+
+    /**
+     * Rastreio internacional (dropshipping) para o cliente: só lê o cache do
+     * banco; qualquer erro some e a tela fica como antes.
+     */
+    private function rastreioInternacional(Order $order): ?array
+    {
+        try {
+            return TraducaoDoRastreio::paraCliente($order->rastreioInternacional);
+        } catch (Throwable $e) {
+            report($e);
+
+            return null;
+        }
+    }
+
+    /**
+     * Previsão da etiqueta do Melhor Envio: postagem (ou pagamento, antes de
+     * postar) + prazo máximo da transportadora em dias úteis. O prazo vem do
+     * serviço escolhido ou, sem ele, do delivery_max da resposta do Melhor
+     * Envio (o #3978 tinha só este: 5 a 7 dias). Entregue = a data da entrega.
+     *
+     * @return array{data: string, entregue: bool}|null
+     */
+    private function previsaoDeEntrega(Order $order): ?array
+    {
+        $envio = $order->melhorEnvioEnvio;
+        if (! $envio || $order->status === Order::STATUS_CANCELLED) {
+            return null;
+        }
+        if ($envio->entregue_em) {
+            return ['data' => $envio->entregue_em->toIso8601String(), 'entregue' => true];
+        }
+
+        $prazo = (int) ($envio->prazo_dias ?: data_get($envio->resposta, 'delivery_max'));
+        $base = $envio->postada_em ?? $envio->paga_em;
+        if ($prazo <= 0 || ! $base) {
+            return null;
+        }
+
+        return ['data' => $base->copy()->timezone(config('app.timezone'))->addWeekdays($prazo)->toIso8601String(), 'entregue' => false];
     }
 
     /**

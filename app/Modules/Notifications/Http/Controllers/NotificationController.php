@@ -19,7 +19,7 @@ class NotificationController extends Controller
      */
     public function index(Request $request): Response
     {
-        $lista = $request->user()->notifications()
+        $notifications = $request->user()->notifications()
             ->latest()
             ->paginate(30)
             ->through(fn ($notification) => [
@@ -32,24 +32,20 @@ class NotificationController extends Controller
             ]);
 
         return Inertia::render('Notifications/Index', [
-            // Não pode se chamar "notifications": cobriria a prop do sino (2026-10-31).
-            'lista' => $lista,
+            'notifications' => $notifications,
         ]);
     }
 
     /**
      * Tela da notificação (2026-10-11): o clique no sino abre aqui, marca
      * como lida e mostra o texto inteiro com o botão para onde ela leva.
-     * A equipe vê no visual do painel; o cliente, no da loja (2026-10-31).
      */
     public function show(Request $request, string $notification): Response
     {
         $item = $request->user()->notifications()->findOrFail($notification);
         $item->markAsRead();
 
-        $tela = $request->user()->isStaff() ? 'Notifications/ShowPainel' : 'Notifications/Show';
-
-        return Inertia::render($tela, [
+        return Inertia::render('Notifications/Show', [
             'notificacao' => [
                 'id' => $item->id,
                 'titulo' => $item->data['message'] ?? '',

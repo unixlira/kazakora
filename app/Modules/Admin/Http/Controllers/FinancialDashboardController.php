@@ -6,11 +6,13 @@ use App\Http\Controllers\Controller;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Financeiro\Models\CashFlowEntry;
+use App\Modules\Financeiro\Support\GruposDeCanais;
 use App\Modules\Financeiro\Support\PrevisaoDeCaixa;
 use App\Modules\Marketplace\Models\ChannelAdSpend;
 use App\Modules\Marketplace\Models\OrderChannelFee;
 use App\Modules\Marketplace\Support\ContributionMargin;
 use App\Modules\Marketplace\Support\FlexDeliveryService;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
@@ -21,8 +23,19 @@ class FinancialDashboardController extends Controller
 {
     private const REVENUE_STATUSES = [Order::STATUS_PAID, Order::STATUS_SHIPPED, Order::STATUS_COMPLETED];
 
-    public function index(PrevisaoDeCaixa $previsao, FlexDeliveryService $flexDelivery): Response
+    public function index(Request $request, PrevisaoDeCaixa $previsao, FlexDeliveryService $flexDelivery): Response
     {
+        // Marketplaces x E-commerces (Lira, 17/11/2026: "separa tudo, nunca
+        // somar os dois") nas abas próprias; e "Tudo" (27/11/2026, Lira: "na
+        // tela dashboard-financeiro deve ter tudo"), que é o padrão desta tela:
+        // a KazaKora inteira, os mesmos números do KoraSync.
+        $grupo = (string) $request->query('grupo', 'todos');
+        $grupo = $grupo === 'todos' || array_key_exists($grupo, GruposDeCanais::SLUGS) ? $grupo : 'todos';
+        $canaisGrupo = $grupo === 'todos'
+            ? array_values(array_unique([...GruposDeCanais::canais('marketplaces'), ...GruposDeCanais::canais('ecommerces')]))
+            : GruposDeCanais::canais($grupo);
+        // Carteiras, extrato e Flex são dos marketplaces: aparecem em Marketplaces e em Tudo.
+        $ehMarketplace = $grupo !== 'ecommerces';
         $startOfMonth = Carbon::today()->startOfMonth();
         $start14 = Carbon::today()->subDays(13);
 
@@ -241,7 +254,7 @@ class FinancialDashboardController extends Controller
         $marketplaceFeeAllTimeFromOrders = round((float) OrderChannelFee::query()
             ->join('orders', 'orders.id', '=', 'order_channel_fees.order_id')
             ->where(function ($query) {
-                $query->whereNotIn('orders.origin', [Order::ORIGIN_PURCHASE_RETURN_INVOICE, Order::ORIGIN_SALES_RETURN_INVOICE])
+                $query->whereNotIn('orders.origin', Order::ORIGENS_FISCAIS_TECNICAS)
                     ->orWhereNull('orders.origin');
             })
             ->where(function ($query) {
@@ -289,8 +302,22 @@ class FinancialDashboardController extends Controller
         // afiliado e GMV Max descontados no repasse.
         $margem = app(ContributionMargin::class);
         $amanha = Carbon::tomorrow();
-        $contaMes = $margem->periodo($startOfMonth, $amanha);
-        $contaTotal = $margem->periodo(Carbon::create(2026, 1, 1), $amanha);
+        $contaMes = $margem->conta($startOfMonth, $amanha, $canaisGrupo);
+        $contaTotal = $margem->conta(Carbon::create(2026, 1, 1), $amanha, $canaisGrupo);
+        // Flex é do Mercado Livre e o frete dos Correios é por canal: cada
+        // grupo só vê o seu.
+        $somaGrupo = fn (array $porCanal) => round(array_sum(array_intersect_key($porCanal, array_flip($canaisGrupo))), 2);
+        $correiosCostMonth = $somaGrupo(ContributionMargin::correios($startOfMonth, null, porCanal: true));
+        $correiosCostAllTime = $somaGrupo(ContributionMargin::correios(null, null, porCanal: true));
+        if (! $ehMarketplace) {
+            $flexCostMonth = 0.0;
+            $flexCostAllTime = 0.0;
+        }
+        $shippingCostMonth = round((float) Order::query()->vendaEfetiva()
+            ->whereIn('status', self::REVENUE_STATUSES)
+            ->where('created_at', '>=', $startOfMonth)
+            ->doCanal($canaisGrupo)
+            ->sum('shipping_cost'), 2);
 
         $salesRevenueMonth = $contaMes['receita'];
         $productCostMonth = $contaMes['custo_produtos'];
@@ -300,7 +327,8 @@ class FinancialDashboardController extends Controller
         $settlementAdSpendMonth = 0.0;
         $settlementShippingCostMonth = 0.0;
         $settlementAffiliateCostMonth = 0.0;
-        $platformCostsMonth = round($contaMes['taxas'] + $contaMes['frete'] - $contaMes['bonificacoes'], 2);
+        // Insumos (embalagem) entram junto do frete: pedido do Lira em 12/11/2026.
+        $platformCostsMonth = round($contaMes['taxas'] + $contaMes['frete'] + ($contaMes['insumos'] ?? 0) - $contaMes['bonificacoes'], 2);
         $grossProfitMonth = round($salesRevenueMonth - $productCostMonth, 2);
         // Validação 2026-10-18: lucro líquido = margem − imposto do Simples
         // (antes o imposto só saía no e-mail das 23h50).
@@ -315,10 +343,10 @@ class FinancialDashboardController extends Controller
         $marketplaceFeeAllTime = $contaTotal['taxas'];
         $adSpendAllTime = $contaTotal['ads'];
         $netProfitAllTime = $contaTotal['lucro'];
-        $netRevenueAfterDeductionsAllTime = round($contaTotal['receita'] - $contaTotal['taxas'] - $contaTotal['frete'] + $contaTotal['bonificacoes'] - $contaTotal['ads'], 2);
+        $netRevenueAfterDeductionsAllTime = round($contaTotal['receita'] - $contaTotal['taxas'] - $contaTotal['frete'] - ($contaTotal['insumos'] ?? 0) + $contaTotal['bonificacoes'] - $contaTotal['ads'], 2);
 
         $settlementSummary = $this->settlementSummary($startOfMonth);
-        $marketplaceMetricsMonth = $this->marketplaceMetrics($startOfMonth, $flexCostMonth, $settlementSummary['month']['channels'] ?? []);
+        $marketplaceMetricsMonth = $this->marketplaceMetrics($startOfMonth, $flexCostMonth, $settlementSummary['month']['channels'] ?? [], $canaisGrupo);
 
         // Valor de estoque — pedido explícito 2026-08-10: soma de todos os
         // produtos pelo valor pago (cost_price) vezes a quantidade em
@@ -332,6 +360,10 @@ class FinancialDashboardController extends Controller
         $walletBalances = $previsao->walletBalances();
 
         return Inertia::render('Admin/Financeiro/Dashboard', [
+            'grupo' => $grupo,
+            // Planilha da Zaio x resultado real (27/11/2026): só onde há marketplaces.
+            'zaio' => $ehMarketplace ? $this->planilhaZaio($margem, $startOfMonth, $amanha) : null,
+            'grupoNome' => $grupo === 'todos' ? 'Tudo' : GruposDeCanais::NOMES[GruposDeCanais::SLUGS[$grupo]],
             'summary' => [
                 'incomeMonth' => $incomeMonth,
                 'expenseMonth' => $expenseMonth,
@@ -381,8 +413,9 @@ class FinancialDashboardController extends Controller
             // Pago — precisa de escopo de pagamentos que o app não tem
             // hoje, não um bug local; fica null (indisponível) até isso
             // ser resolvido do lado do cadastro do app na Mercado Livre.
-            'walletBalances' => $walletBalances,
-            'receivableProjection' => $previsao->receivableProjection($walletBalances),
+            // Carteiras e repasses: só dos marketplaces.
+            'walletBalances' => $ehMarketplace ? $walletBalances : [],
+            'receivableProjection' => $ehMarketplace ? $previsao->receivableProjection($walletBalances) : ['availableNow' => [], 'periods' => [], 'source' => ''],
             'netProfit' => [
                 'salesRevenueMonth' => $salesRevenueMonth,
                 'productCostMonth' => $productCostMonth,
@@ -419,10 +452,10 @@ class FinancialDashboardController extends Controller
                 // extrato financeiro real foi importado/conciliado.
                 'feeTrackedChannels' => ['mercado_livre', 'shopee', 'tiktok_shop'],
             ],
-            'adSpendByChannel' => $this->adSpendByChannel($startOfMonth),
-            'adSpendSeries' => $this->adSpendSeries($start14),
+            'adSpendByChannel' => $this->adSpendByChannel($startOfMonth, $grupo),
+            'adSpendSeries' => $ehMarketplace ? $this->adSpendSeries($start14) : [],
             'cashFlowSeries' => $this->cashFlowSeries($start14),
-            'settlementSummary' => $settlementSummary,
+            'settlementSummary' => $ehMarketplace ? $settlementSummary : ['available' => false, 'month' => ['channels' => [], 'totals' => []], 'allTime' => ['channels' => [], 'totals' => []]],
             'marketplaceMetrics' => [
                 'month' => $marketplaceMetricsMonth,
             ],
@@ -446,7 +479,7 @@ class FinancialDashboardController extends Controller
      *
      * @param array<int, array<string, mixed>> $settlementChannels
      */
-    private function marketplaceMetrics(Carbon $startOfMonth, float $flexCostMonth, array $settlementChannels): array
+    private function marketplaceMetrics(Carbon $startOfMonth, float $flexCostMonth, array $settlementChannels, ?array $soCanais = null): array
     {
         $channels = [
             'shopee' => 'Shopee',
@@ -461,6 +494,10 @@ class FinancialDashboardController extends Controller
             Order::SITE_FERRAKORA => Order::ROTULOS_SITE[Order::SITE_FERRAKORA],
             Order::SITE_BEAUTYKORA => Order::ROTULOS_SITE[Order::SITE_BEAUTYKORA],
         ];
+        // Só os canais do grupo aberto (Marketplaces x E-commerces, 17/11/2026).
+        if ($soCanais !== null) {
+            $channels = array_intersect_key($channels, array_flip($soCanais));
+        }
 
         $settlementsByChannel = collect($settlementChannels)->keyBy('channel');
         $settlementChannelKeys = $settlementsByChannel->keys()->all();
@@ -499,7 +536,7 @@ class FinancialDashboardController extends Controller
             ->leftJoin('products as p', 'p.id', '=', 'oi.product_id')
             ->whereIn('o.status', self::REVENUE_STATUSES)
             ->where(function ($query) {
-                $query->whereNotIn('o.origin', [Order::ORIGIN_PURCHASE_RETURN_INVOICE, Order::ORIGIN_SALES_RETURN_INVOICE])
+                $query->whereNotIn('o.origin', Order::ORIGENS_FISCAIS_TECNICAS)
                     ->orWhereNull('o.origin');
             })
             ->where(function ($query) {
@@ -516,7 +553,7 @@ class FinancialDashboardController extends Controller
             ->join('orders', 'orders.id', '=', 'order_channel_fees.order_id')
             ->where('orders.created_at', '>=', $startOfMonth)
             ->where(function ($query) {
-                $query->whereNotIn('orders.origin', [Order::ORIGIN_PURCHASE_RETURN_INVOICE, Order::ORIGIN_SALES_RETURN_INVOICE])
+                $query->whereNotIn('orders.origin', Order::ORIGENS_FISCAIS_TECNICAS)
                     ->orWhereNull('orders.origin');
             })
             ->where(function ($query) {
@@ -535,7 +572,7 @@ class FinancialDashboardController extends Controller
                 ->join('orders', 'orders.id', '=', 'order_channel_fees.order_id')
                 ->where('orders.created_at', '>=', $startOfMonth)
                 ->where(function ($query) {
-                    $query->whereNotIn('orders.origin', [Order::ORIGIN_PURCHASE_RETURN_INVOICE, Order::ORIGIN_SALES_RETURN_INVOICE])
+                    $query->whereNotIn('orders.origin', Order::ORIGENS_FISCAIS_TECNICAS)
                         ->orWhereNull('orders.origin');
                 })
                 ->where(function ($query) {
@@ -662,7 +699,7 @@ class FinancialDashboardController extends Controller
                 $ordersCount = $oficial['pedidos'];
                 $productCost = $oficial['custo_produtos'];
                 $adSpend = $oficial['ads'];
-                $platformCosts = round($oficial['taxas'] + $oficial['frete'] - $oficial['bonificacoes'], 2);
+                $platformCosts = round($oficial['taxas'] + $oficial['frete'] + ($oficial['insumos'] ?? 0) - $oficial['bonificacoes'], 2);
                 $tax = $oficial['imposto'];
             }
 
@@ -894,13 +931,17 @@ class FinancialDashboardController extends Controller
         return DB::query()->fromSub($rows, 'deduped_settlement_ads');
     }
 
-    private function adSpendByChannel(Carbon $startOfMonth): array
+    private function adSpendByChannel(Carbon $startOfMonth, string $grupo = 'marketplaces'): array
     {
+        // ADS da Meta (meta_ads) é do site kazakora.com; 'ferrakora' é a Meta da FerraKora.
+        $grupoDoAds = fn (string $canal) => GruposDeCanais::slugDoCanal($canal === \App\Modules\Admin\Support\Publicidade\PlataformaDeAnuncio::META ? Order::ORIGIN_STORE : $canal);
+
         return ChannelAdSpend::query()
             ->selectRaw('channel, SUM(impressions) as impressions, SUM(clicks) as clicks, SUM(attributed_orders) as attributed_orders, SUM(attributed_gmv) as attributed_gmv, SUM(spend) as spend')
-            ->where('date', '>=', $startOfMonth)
+            ->where('date', '>=', $startOfMonth->toDateString())
             ->groupBy('channel')
             ->get()
+            ->filter(fn ($row) => $grupo === 'todos' || $grupoDoAds((string) $row->channel) === $grupo)
             ->map(fn ($row) => [
                 'channel' => $row->channel,
                 'impressions' => (int) $row->impressions,
@@ -965,5 +1006,91 @@ class FinancialDashboardController extends Controller
         }
 
         return $series;
+    }
+
+    /**
+     * Métricas da planilha da Zaio no painel (pedido do Lira em 27/11/2026).
+     * A Zaio calcula a margem de cada anúncio com tarifa, taxa fixa, imposto,
+     * ADS/afiliados e comissão embutidos no preço. Ao lado, o resultado REAL
+     * do mês do mesmo produto, na mesma base: receita − custo − taxa real −
+     * frete − insumos (ContributionMargin::porItem) − imposto do Simples −
+     * parte do ADS real do canal proporcional à receita do produto.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function planilhaZaio(ContributionMargin $margem, Carbon $desde, Carbon $ate): ?array
+    {
+        if (! \Illuminate\Support\Facades\Schema::hasTable('zaio_anuncios') || ! DB::table('zaio_anuncios')->exists()) {
+            return null;
+        }
+
+        $nomes = ['shopee' => 'Shopee', 'mercado_livre' => 'Mercado Livre', 'tiktok_shop' => 'TikTok Shop'];
+        $canais = array_keys($nomes);
+        $porCanal = $margem->porCanal($desde, $ate);
+        $aliquota = ContributionMargin::aliquotaSimples() / 100;
+
+        $real = [];
+        foreach ($margem->porItem($desde, $ate, $canais)['linhas'] as $linha) {
+            if (! $linha['product_id']) {
+                continue;
+            }
+            $chave = $linha['canal'].'|'.$linha['product_id'];
+            $real[$chave] ??= ['unidades' => 0, 'receita' => 0.0, 'margem_itens' => 0.0];
+            $real[$chave]['unidades'] += $linha['quantidade'];
+            $real[$chave]['receita'] += $linha['receita'];
+            $real[$chave]['margem_itens'] += $linha['margem'];
+        }
+
+        $planilha = DB::table('zaio_anuncios')->whereIn('canal', $canais)->get();
+        $linhas = [];
+        foreach ($planilha->groupBy(fn ($z) => $z->canal.'|'.($z->product_id ?? 'x'.$z->id)) as $chave => $grupoZaio) {
+            $z = $grupoZaio->first();
+            $r = $z->product_id ? ($real[$chave] ?? null) : null;
+            if (! $r || $r['unidades'] <= 0) {
+                continue;
+            }
+            $receitaCanal = (float) ($porCanal[$z->canal]['receita'] ?? 0);
+            $ads = $receitaCanal > 0 ? (float) ($porCanal[$z->canal]['ads'] ?? 0) * $r['receita'] / $receitaCanal : 0.0;
+            $lucro = $r['margem_itens'] - $r['receita'] * $aliquota - $ads;
+            $linhas[] = [
+                'canal' => $z->canal,
+                'canalNome' => $nomes[$z->canal],
+                'nome' => $z->nome,
+                'anuncio' => $z->anuncio_id,
+                'precoZaio' => (float) $z->preco,
+                'precoSugerido' => $z->preco_sugerido !== null ? (float) $z->preco_sugerido : null,
+                'margemZaio' => $z->margem !== null ? (float) $z->margem : null,
+                'margemZaioPct' => $z->margem_pct !== null ? (float) $z->margem_pct : null,
+                'unidades' => $r['unidades'],
+                'precoMedioReal' => round($r['receita'] / $r['unidades'], 2),
+                'lucroRealUn' => round($lucro / $r['unidades'], 2),
+                'lucroRealPct' => $r['receita'] > 0 ? round($lucro / $r['receita'] * 100, 1) : null,
+                'lucroReal' => round($lucro, 2),
+            ];
+        }
+        usort($linhas, fn ($a, $b) => $b['unidades'] <=> $a['unidades']);
+
+        $resumo = [];
+        foreach ($canais as $canal) {
+            $doCanal = $planilha->where('canal', $canal);
+            $comMargem = $doCanal->whereNotNull('margem_pct');
+            $resumo[] = [
+                'canal' => $canal,
+                'canalNome' => $nomes[$canal],
+                'anuncios' => $doCanal->count(),
+                'margemMediaPct' => $comMargem->count() ? round((float) $comMargem->avg('margem_pct'), 1) : null,
+                'abaixo10' => $comMargem->filter(fn ($z) => (float) $z->margem_pct < 10)->count(),
+                'negativos' => $comMargem->filter(fn ($z) => (float) $z->margem_pct < 0)->count(),
+                'imposto' => $doCanal->whereNotNull('imposto_pct')->avg('imposto_pct'),
+                'ads' => $doCanal->whereNotNull('ads_pct')->avg('ads_pct'),
+                'comissao' => $doCanal->whereNotNull('comissao_pct')->avg('comissao_pct'),
+            ];
+        }
+
+        return [
+            'atualizadoEm' => optional($planilha->max('updated_at'), fn ($d) => Carbon::parse($d)->format('d/m H:i')),
+            'resumo' => $resumo,
+            'linhas' => array_slice($linhas, 0, 40),
+        ];
     }
 }

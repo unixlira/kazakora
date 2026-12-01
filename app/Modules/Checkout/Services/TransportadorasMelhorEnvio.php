@@ -3,6 +3,7 @@
 namespace App\Modules\Checkout\Services;
 
 use App\Modules\Fiscal\Models\Company;
+use App\Services\MelhorEnvio\CotacaoMelhorEnvio;
 use App\Services\MelhorEnvio\MelhorEnvioAuthService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
@@ -70,6 +71,7 @@ class TransportadorasMelhorEnvio
                         'insurance_value' => round($valor, 2),
                         'quantity' => 1,
                     ]],
+                    'services' => CotacaoMelhorEnvio::servicosParaCotar(),
                 ]);
         } catch (Throwable $exception) {
             Log::channel(config('melhorenvio.log_channel'))->warning('melhorenvio.checkout.cotacao_falhou', ['message' => $exception->getMessage()]);
@@ -85,7 +87,7 @@ class TransportadorasMelhorEnvio
 
         $opcoes = [];
         foreach ((array) $resposta->json() as $q) {
-            if (! is_array($q) || ! empty($q['error']) || ! isset($q['price'], $q['id'])) {
+            if (! is_array($q) || ! empty($q['error']) || ! isset($q['price'], $q['id']) || ! CotacaoMelhorEnvio::compravel((int) $q['id'])) {
                 continue;
             }
             $opcoes[] = [

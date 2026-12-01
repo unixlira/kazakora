@@ -28,7 +28,7 @@ class PedidoEnviado extends Mailable
             : route('rastreio.ver', $this->order->trackingRef());
 
         return $this
-            ->when($this->order->site_origem === Order::SITE_FERRAKORA, fn (self $mail) => $mail->from((string) config('mail.from.address'), $marca['nome']))
+            ->when(in_array($this->order->site_origem, Order::SITES, true), fn (self $mail) => $mail->from((string) config('mail.from.address'), $marca['nome']))
             ->subject("Seu pedido {$this->order->numero} foi enviado")
             ->view('emails.pedido-enviado', [
                 'marcaEmail' => $marca,

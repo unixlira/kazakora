@@ -19,8 +19,12 @@
     </source>
     <php>
         <env name="APP_ENV" value="testing"/>
+        <!-- Testes usam o BLACKFRIDAY criado pela migração; em produção a faixa é o CYBERMONDAY (30/11/2026). -->
+        <env name="LOJA_CUPOM_FAIXA" value="BLACKFRIDAY"/>
         <env name="OFERTAS_FIXAS" value=""/>
         <env name="LOJA_CUPOM_AUTOMATICO" value=""/>
+        <!-- Black Friday automática (2026-11-24): desligada nos testes antigos; BlackFridayAutomaticaTest liga. -->
+        <env name="LOJA_BLACKFRIDAY_ATE" value=""/>
         <env name="APP_MAINTENANCE_DRIVER" value="file"/>
         <env name="BCRYPT_ROUNDS" value="4"/>
         <env name="BROADCAST_CONNECTION" value="null"/>
@@ -34,8 +38,8 @@
         <env name="PULSE_ENABLED" value="false"/>
         <!-- Frete embutido (2026-10-12): desligado nos testes antigos; FreteEmbutidoTest liga. -->
         <env name="FRETE_EMBUTIDO_ATIVO" value="false"/>
-        <!-- Preço fixo do KazaKora: desligado na suíte; PrecoFixoKazaKoraTest liga. -->
-        <env name="FRETE_EMBUTIDO_CEP_FIXO" value=""/>
+        <!-- Insumos por pedido (12/11/2026): zerado nos testes antigos de valor exato; LucroLacunasTest liga. -->
+        <env name="LOJA_INSUMOS_POR_PEDIDO" value="0"/>
         <env name="TELESCOPE_ENABLED" value="false"/>
         <env name="NIGHTWATCH_ENABLED" value="false"/>
         <env name="ML_APP_ID" value="test-app-id"/>

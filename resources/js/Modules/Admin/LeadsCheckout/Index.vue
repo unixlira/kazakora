@@ -1,17 +1,19 @@
 <script setup>
 // Carrinhos abandonados (pedido 2026-10-24): quem clicou "Ir para Entrega" no
-// checkout, com os itens e se virou pedido. Só leitura: nenhuma mensagem para
-// o cliente sai daqui (falar com cliente pede OK do Lira).
+// checkout, com os itens e se virou pedido. Coluna Ações (pedido do Lira
+// 2026-11-23): manda a mensagem de recuperação pelo WhatsApp, um por vez ou
+// para todos os abertos que ainda não receberam.
 import AdminLayout from '@/Shared/Layouts/AdminLayout.vue';
 import { DataTable, StatusBadge } from '@/Shared/Components/DataTable';
 import { maskCpfCnpj, maskPhone } from '@/Shared/useMasks';
 import { useServerTable } from '@/Shared/useServerTable';
-import { Head, Link } from '@inertiajs/vue3';
-import { computed, h } from 'vue';
+import { Head, Link, router } from '@inertiajs/vue3';
+import { computed, h, ref } from 'vue';
+import FluxoCheckout from './FluxoCheckout.vue';
 
 const props = defineProps({
     leads: { type: Object, default: () => ({ data: [] }) },
-    resumo: { type: Object, default: () => ({ abertos: 0, convertidos: 0, valor_aberto: 0 }) },
+    resumo: { type: Object, default: () => ({ abertos: 0, convertidos: 0, valor_aberto: 0, para_disparar: 0 }) },
     sites: { type: Array, default: () => [] },
     filters: { type: Object, default: () => ({}) },
 });
@@ -29,6 +31,32 @@ const formatDate = (value) => (value
     ? new Date(value).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
     : '—');
 
+const enviando = ref(null);
+const confirmarTodos = ref(false);
+const enviar = (lead) => {
+    enviando.value = lead.id;
+    router.post(`/admin/carrinhos-abandonados/${lead.id}/whatsapp`, {}, { preserveScroll: true, onFinish: () => { enviando.value = null; } });
+};
+const enviarTodos = () => {
+    enviando.value = 'todos';
+    router.post('/admin/carrinhos-abandonados/whatsapp-todos', { site: props.filters.site ?? null }, {
+        preserveScroll: true,
+        onFinish: () => { enviando.value = null; confirmarTodos.value = false; },
+    });
+};
+
+// "Parou em" + botão "Ver fluxo" (pedido do Lira 2026-11-23): a janela carrega o passo a passo sob demanda.
+const fluxoLead = ref(null);
+const COR_PAROU = { comprou: 'text-emerald-700', pagamento: 'text-violet-700', finalizar: 'text-rose-700', entrega: 'text-amber-700', identificacao: 'text-indigo-700' };
+const celulaParou = (lead) => h('div', { class: 'space-y-1 text-xs' }, [
+    h('div', { class: ['font-medium', COR_PAROU[lead.parou?.etapa] ?? 'text-slate-600'] }, lead.parou?.texto ?? '-'),
+    h('button', {
+        type: 'button',
+        class: 'rounded border border-slate-300 px-2 py-0.5 text-[11px] font-semibold text-sky-700 hover:bg-sky-50',
+        onClick: () => { fluxoLead.value = lead; },
+    }, 'Ver fluxo'),
+]);
+
 const abas = [
     { label: 'Todos', value: 'all' },
     { label: 'Abertos', value: 'aberto' },
@@ -36,38 +64,35 @@ const abas = [
 ];
 
 const columns = [
+    // Tela compacta (pedido do Lira 2026-11-23): dados juntos em 5 colunas, tudo na mesma tela.
     {
         id: 'cliente',
         header: 'Cliente',
         enableSorting: false,
-        cell: ({ row }) => h('div', {}, [
-            h('div', { class: 'font-medium' }, row.original.nome ?? 'Sem nome'),
-            h('div', { class: 'text-xs text-slate-400' }, row.original.cpf ? maskCpfCnpj(row.original.cpf) : 'Sem CPF'),
-        ]),
-    },
-    {
-        id: 'contato',
-        header: 'Contato',
-        enableSorting: false,
-        cell: ({ row }) => h('div', { class: 'text-sm' }, [
-            h('div', {}, row.original.email ?? '—'),
-            h('div', { class: 'text-xs text-slate-400' }, row.original.telefone ? maskPhone(row.original.telefone) : '—'),
+        cell: ({ row }) => h('div', { class: 'min-w-0 text-xs' }, [
+            h('div', { class: 'text-sm font-medium' }, row.original.nome ?? 'Sem nome'),
+            h('div', { class: 'text-slate-400' }, row.original.cpf ? maskCpfCnpj(row.original.cpf) : 'Sem CPF'),
+            h('div', { class: 'break-all' }, row.original.email ?? '—'),
+            h('div', { class: 'text-slate-500' }, row.original.telefone ? maskPhone(row.original.telefone) : '—'),
         ]),
     },
     {
         id: 'itens',
         header: 'Produtos',
         enableSorting: false,
-        cell: ({ row }) => h('ul', { class: 'space-y-0.5 text-xs' }, (row.original.itens ?? []).map((item) => h('li', { key: item.product_id }, [
-            h('span', { class: 'font-semibold' }, `${item.quantidade}x `),
-            `${item.nome}${item.variacao ? ` (${item.variacao})` : ''}`,
-            h('span', { class: 'text-slate-400' }, ` · ${formatPrice(item.preco_unitario)}`),
-        ]))),
+        cell: ({ row }) => h('div', { class: 'text-xs' }, [
+            h('ul', { class: 'space-y-0.5' }, (row.original.itens ?? []).map((item) => h('li', { key: item.product_id }, [
+                h('span', { class: 'font-semibold' }, `${item.quantidade}x `),
+                `${item.nome}${item.variacao ? ` (${item.variacao})` : ''}`,
+                h('span', { class: 'text-slate-400' }, ` · ${formatPrice(item.preco_unitario)}`),
+            ]))),
+            h('div', { class: 'mt-1 font-semibold' }, `Subtotal ${formatPrice(row.original.subtotal)}`),
+        ]),
     },
-    { id: 'subtotal', header: 'Subtotal', enableSorting: false, cell: ({ row }) => formatPrice(row.original.subtotal) },
     {
+        // Situação + etapa onde a pessoa parou e o passo a passo (pedido do Lira 2026-11-23).
         id: 'status',
-        header: 'Situação',
+        header: 'Situação / parou em',
         enableSorting: false,
         cell: ({ row }) => h('div', { class: 'space-y-1' }, [
             h(StatusBadge, {
@@ -78,28 +103,40 @@ const columns = [
             row.original.pedido
                 ? h(Link, { href: `/admin/pedidos/${row.original.pedido.id}`, class: 'block text-xs text-sky-700 hover:underline' }, () => `Pedido ${row.original.pedido.numero ?? `#${row.original.pedido.id}`}`)
                 : null,
+            celulaParou(row.original),
         ]),
     },
     {
         id: 'origem',
-        header: 'Loja / origem',
+        header: 'Loja / quando',
         enableSorting: false,
         cell: ({ row }) => h('div', { class: 'text-xs' }, [
             h('div', { class: 'font-medium' }, nomeDoSite(row.original.site)),
             h('div', { class: 'text-slate-400' }, [row.original.origem, row.original.utm_source].filter(Boolean).join(' · ') || '—'),
+            h('div', { class: 'mt-1 whitespace-nowrap' }, formatDate(row.original.atualizado_em)),
+            h('div', { class: 'whitespace-nowrap text-slate-400' }, `criado ${formatDate(row.original.criado_em)}`),
         ]),
     },
     {
-        id: 'quando',
-        header: 'Última atividade',
+        id: 'acoes',
+        header: 'Ações',
         enableSorting: false,
-        meta: { cellClass: 'whitespace-nowrap' },
-        cell: ({ row }) => h('div', { class: 'text-xs' }, [
-            h('div', {}, formatDate(row.original.atualizado_em)),
-            h('div', { class: 'text-slate-400' }, `criado ${formatDate(row.original.criado_em)}`),
-        ]),
-    },
-];
+                cell: ({ row }) => {
+            const lead = row.original;
+            if (lead.whatsapp_enviado_em) {
+                return h('span', { class: 'text-xs font-medium text-emerald-700' }, `Enviado ${formatDate(lead.whatsapp_enviado_em)}`);
+            }
+            if (lead.whatsapp_bloqueio) {
+                return h('span', { class: 'text-xs text-slate-400', title: lead.whatsapp_bloqueio }, '—');
+            }
+            return h('button', {
+                type: 'button',
+                class: 'rounded-md bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-emerald-700 disabled:opacity-50',
+                disabled: enviando.value !== null,
+                onClick: () => enviar(lead),
+            }, enviando.value === lead.id ? 'Enviando…' : 'WhatsApp + e-mail');
+        },
+    },];
 </script>
 
 <template>
@@ -109,7 +146,9 @@ const columns = [
         <h1 class="mb-2 text-2xl font-bold">Carrinhos abandonados</h1>
         <p class="mb-4 text-sm text-slate-500">
             Quem preencheu a Identificação do checkout e clicou em "Ir para Entrega". Vira "Convertido" quando o
-            pedido sai da mesma sessão, do mesmo e-mail ou do mesmo CPF. Só consulta: nada é enviado ao cliente daqui.
+            pedido sai da mesma sessão, do mesmo e-mail ou do mesmo CPF. A sequência automática manda sozinha
+            D+1 e D+3 WhatsApp, D+5 e-mail do Caderno KazaKora e D+7 último WhatsApp (das 9h às 20h, nunca 2 no mesmo dia). Em Ações, o botão antecipa a 1ª mensagem (WhatsApp; sem celular, e-mail); tudo fica registrado.
+            "Parou em" mostra a etapa do checkout onde a pessoa parou; "Ver fluxo" abre o passo a passo com o horário.
         </p>
 
         <div class="mb-4 grid gap-3 sm:grid-cols-3">
@@ -128,6 +167,16 @@ const columns = [
         </div>
 
         <div class="mb-3 flex flex-wrap items-center gap-2">
+            <template v-if="resumo.para_disparar > 0">
+                <button v-if="!confirmarTodos" type="button" class="rounded-md bg-emerald-600 px-3 py-1.5 text-sm font-semibold text-white hover:bg-emerald-700" @click="confirmarTodos = true">
+                    Disparar WhatsApp + e-mail para todos ({{ resumo.para_disparar }})
+                </button>
+                <span v-else class="flex flex-wrap items-center gap-2 rounded-md border border-emerald-300 bg-emerald-50 px-3 py-1.5 text-sm">
+                    Enviar WhatsApp e e-mail de recuperação para {{ resumo.para_disparar }} {{ resumo.para_disparar === 1 ? 'carrinho aberto' : 'carrinhos abertos' }}<template v-if="filters.site"> da {{ nomeDoSite(filters.site) }}</template>?
+                    <button type="button" class="rounded bg-emerald-600 px-2 py-1 font-semibold text-white disabled:opacity-50" :disabled="enviando !== null" @click="enviarTodos">{{ enviando === 'todos' ? 'Enviando…' : 'Sim, enviar' }}</button>
+                    <button type="button" class="rounded px-2 py-1 text-slate-600 hover:underline" @click="confirmarTodos = false">Cancelar</button>
+                </span>
+            </template>
             <label class="text-sm text-slate-600" for="filtro-site">Loja</label>
             <select id="filtro-site" class="rounded-md border border-slate-300 px-2 py-1 text-sm" :value="filters.site ?? ''" @change="visit({ site: $event.target.value || null })">
                 <option value="">Todas</option>
@@ -148,5 +197,6 @@ const columns = [
             @update:search="visit({ search: $event })"
             @update:active-tab="visit({ status: $event === 'all' ? null : $event })"
         />
+        <FluxoCheckout :lead="fluxoLead" base="/admin/carrinhos-abandonados" @close="fluxoLead = null" />
     </AdminLayout>
 </template>

@@ -34,12 +34,17 @@ const buscar = () => {
 
 const formatPrice = (value) =>
     new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
-const formatDia = (value) => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(new Date(value));
+const formatDataLimite = (value) => new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: 'UTC' }).format(new Date(value));
 const formatDate = (value) => new Intl.DateTimeFormat('pt-BR', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(value));
 
 const ICONES = ['fa-receipt', 'fa-circle-check', 'fa-file-invoice', 'fa-box-open', 'fa-truck-fast', 'fa-house-circle-check'];
 
 // Etapa atual = a primeira que ainda não aconteceu.
+const eventos = computed(() => props.pedido?.eventos_transportadora ?? []);
+const previsao = computed(() => props.pedido?.previsao_entrega ?? null);
+// Viagem do pacote importado (28/11/2026): títulos em português vindos do servidor.
+const internacional = computed(() => props.pedido?.rastreio_internacional ?? null);
+const formatDia = (value) => new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: '2-digit', month: '2-digit', timeZone: 'America/Sao_Paulo' }).format(new Date(value));
 const etapaAtual = computed(() => props.pedido?.etapas.findIndex((etapa) => !etapa.feito) ?? -1);
 
 const copiado = ref(false);
@@ -195,7 +200,7 @@ onBeforeUnmount(() => clearInterval(consulta));
                         </div>
                         <p v-if="pedido.retirada.ate" class="rounded-lg bg-white px-4 py-3 font-medium">
                             <i class="fa-solid fa-hourglass-half mr-1 text-orange-500"></i>
-                            Retire até <b>{{ formatDia(pedido.retirada.ate) }}</b>. Depois disso, os Correios devolvem o pacote para nós.
+                            Retire até <b>{{ formatDataLimite(pedido.retirada.ate) }}</b>. Depois disso, os Correios devolvem o pacote para nós.
                         </p>
                     </div>
                 </section>
@@ -218,13 +223,47 @@ onBeforeUnmount(() => clearInterval(consulta));
                                 :class="etapa.feito ? 'bg-emerald-500 text-white' : (index === etapaAtual ? 'border-2 border-emerald-500 text-emerald-600' : 'border border-store-border text-store-fg-faint')">
                                 <i class="fa-solid" :class="ICONES[index]"></i>
                             </span>
-                            <div class="pt-1.5">
+                            <div class="min-w-0 flex-1 pt-1.5">
                                 <p class="font-medium" :class="etapa.feito || index === etapaAtual ? '' : 'text-store-fg-faint'">{{ etapa.titulo }}</p>
                                 <p v-if="index === etapaAtual" class="text-xs text-emerald-600">Próxima etapa</p>
+                                <!-- Etapas da transportadora logo abaixo de "Pedido enviado" (pedido do Lira em 2026-11-09). -->
+                                <ol v-if="etapa.titulo === 'Pedido enviado' && eventos.length" class="mt-3 flex flex-col gap-3 border-l-2 border-dashed border-emerald-300 pl-4">
+                                    <li v-for="(evento, i) in eventos" :key="i" class="relative">
+                                        <span class="absolute -left-[23px] top-1.5 h-2.5 w-2.5 rounded-full" :class="i === 0 ? 'bg-emerald-500 ring-4 ring-emerald-100' : 'bg-emerald-300'"></span>
+                                        <p class="text-sm" :class="i === 0 ? 'font-semibold' : 'text-store-fg-muted'">{{ evento.titulo }}</p>
+                                        <p v-if="evento.descricao" class="text-xs text-store-fg-muted">{{ evento.descricao }}</p>
+                                        <p class="text-xs text-store-fg-faint">
+                                            <span v-if="evento.quando">{{ formatDate(evento.quando) }}</span><span v-if="evento.quando && evento.local"> · </span><span v-if="evento.local">{{ evento.local }}</span>
+                                        </p>
+                                    </li>
+                                </ol>
+                                <p v-if="etapa.titulo === 'Entregue' && previsao" class="mt-0.5 text-xs" :class="previsao.entregue ? 'text-emerald-600' : 'text-store-fg-muted'">
+                                    <i class="fa-regular fa-calendar mr-1"></i>{{ previsao.entregue ? 'Entregue em' : 'Previsão de entrega: até' }} {{ formatDia(previsao.data) }}
+                                </p>
                             </div>
                         </li>
                     </ol>
                 </div>
+
+                <section v-if="internacional && !pedido.publico && !pedido.cancelado" class="mt-4 rounded-2xl border border-store-border bg-store-bg-raised p-6">
+                    <p class="text-sm text-store-fg-muted">Viagem do pacote</p>
+                    <p class="mt-1 flex items-center gap-2 text-lg font-semibold" :class="internacional.entregue ? 'text-emerald-600' : ''">
+                        <i class="fa-solid" :class="internacional.entregue ? 'fa-house-circle-check' : 'fa-plane'" aria-hidden="true"></i>
+                        {{ internacional.titulo }}
+                    </p>
+                    <p v-if="!internacional.entregue" class="mt-1 text-xs text-store-fg-muted">
+                        Este produto vem de fora do Brasil. As atualizações aparecem aqui conforme o pacote avança.
+                    </p>
+                    <ol v-if="internacional.eventos.length" class="mt-4 flex flex-col gap-3">
+                        <li v-for="(evento, index) in internacional.eventos" :key="index" class="border-l-2 pl-3"
+                            :class="index === 0 ? 'border-emerald-500' : 'border-store-border'">
+                            <p class="text-sm" :class="index === 0 ? 'font-semibold' : 'text-store-fg-muted'">{{ evento.titulo }}</p>
+                            <p class="text-xs text-store-fg-faint">
+                                <span v-if="evento.quando">{{ formatDate(evento.quando) }}</span><span v-if="evento.quando && evento.local"> · </span><span v-if="evento.local">{{ evento.local }}</span>
+                            </p>
+                        </li>
+                    </ol>
+                </section>
 
                 <div v-if="pedido.codigo_rastreio && !pedido.publico" class="mt-4 rounded-2xl border border-store-border bg-store-bg-raised p-6">
                     <p class="text-sm text-store-fg-muted">
@@ -235,13 +274,13 @@ onBeforeUnmount(() => clearInterval(consulta));
                         <button type="button" class="rounded-lg border border-store-border-strong px-3 py-1.5 text-sm" @click="copiarCodigo">
                             <i class="fa-regular mr-1" :class="copiado ? 'fa-circle-check' : 'fa-copy'"></i>{{ copiado ? 'Copiado' : 'Copiar' }}
                         </button>
-                        <a :href="`https://rastreamento.correios.com.br/app/index.php?objetos=${pedido.codigo_rastreio}`" target="_blank" rel="noopener"
+                        <a v-if="pedido.rastreio_url" :href="pedido.rastreio_url" target="_blank" rel="noopener"
                             class="rounded-lg bg-store-accent px-3 py-1.5 text-sm font-semibold text-store-accent-contrast">
-                            <i class="fa-solid fa-truck-fast mr-1"></i> Ver nos Correios
+                            <i class="fa-solid fa-truck-fast mr-1"></i> {{ pedido.rastreio_correios ? 'Ver nos Correios' : 'Rastrear entrega' }}
                         </a>
                     </div>
                 </div>
-                <p v-else-if="!pedido.cancelado && !pedido.publico && !pix" class="mt-4 rounded-2xl border border-dashed border-store-border px-6 py-4 text-sm text-store-fg-muted">
+                <p v-else-if="!pedido.cancelado && !pedido.publico && !pix && !internacional" class="mt-4 rounded-2xl border border-dashed border-store-border px-6 py-4 text-sm text-store-fg-muted">
                     <i class="fa-regular fa-clock mr-1"></i> O código de rastreio aparece aqui assim que o pedido for despachado.
                 </p>
 

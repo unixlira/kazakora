@@ -82,7 +82,8 @@ Produto principal = o item de maior valor do carrinho.
   ou o lead do checkout virou "convertido". Se a pessoa abandonar outro
   carrinho depois de comprar, começa uma sequência nova.
 - `pediu_parar`: respondeu só "parar", "sair", "pare", "stop", "cancelar" ou
-  "não quero mais" no WhatsApp (webhook), ou clicou no descadastro do e-mail.
+  "não quero mais" no WhatsApp (webhook), tocou no botão "Sair", clicou no
+  descadastro do e-mail, ou está em `marketing_saidas` (ver abaixo).
   Vale para as duas lojas e não volta.
 - `sem_promocoes`: usuário com `recebe_promocoes = false`. Não volta.
 - `sem_contato`: nem e-mail nem celular.
@@ -187,6 +188,47 @@ valer é o que for posto no `.env`.
 
 Depois de aprovados: pôr os nomes no `.env` do servidor (avisar o Lira),
 rodar `php artisan loja:carrinho-abandonado-sequencia --simular` e conferir.
+
+## Botão "Sair" e saída de todo o marketing (28/11/2026)
+
+Pedido do Lira depois de uma cliente que já tinha comprado receber
+remarketing. Código em `App\Modules\Marketing\Support\ForaDoMarketing`.
+
+- Quem toca no botão **Sair** (resposta rápida dos modelos `*_v2`), digita só
+  "sair", "parar", "pare", "stop", "descadastrar" ou "não quero mais
+  receber", ou clica no "Sair: não quero mais receber" de qualquer e-mail de
+  marketing (carrinho, Caderno, newsletter) sai de TUDO: o e-mail e o
+  telefone vão para `marketing_saidas`, a sequência para em todas as lojas,
+  `recebe_promocoes = false` nas contas e o Caderno é descadastrado.
+- No WhatsApp a pessoa recebe UMA confirmação ("Pronto, você não vai mais
+  receber nossas mensagens de ofertas...") e a Manuela não responde em cima.
+  "Cancelar" e "para" sozinhos só param a sequência (podem ser sobre o
+  pedido) e a Manuela responde.
+- Consultam a saída antes de mandar: a sequência (paradas e disparador), o
+  botão do painel, o Caderno/newsletter, a inscrição automática de cliente na
+  newsletter, os cupons em lote, as campanhas manuais de WhatsApp e o
+  lembrete antigo de carrinho. Avisos do pedido (pagamento, envio, entrega,
+  retirada) NÃO consultam e continuam saindo.
+- Quem se reinscreve na newsletter com duplo opt-in volta a receber por
+  e-mail (o registro do e-mail sai de `marketing_saidas`).
+
+Modelos com o botão (criados na Meta em 28/11/2026, categoria MARKETING,
+mesmo texto dos atuais, rodapé `Toque em Sair para não receber mais mensagens
+de ofertas.`, botão URL no índice 0 e resposta rápida `Sair` depois):
+
+| Variável do `.env` | Modelo novo |
+| --- | --- |
+| `WHATSAPP_TEMPLATE_CARRINHO_LEMBRETE` | `carrinho_lembrete_kazakora_v2` |
+| `WHATSAPP_TEMPLATE_CARRINHO_LEMBRETE_IMAGEM` | `recuperacao_carrinho_kazakora_v2` |
+| `WHATSAPP_TEMPLATE_CARRINHO_NOVIDADE` | `carrinho_novidade_kazakora_v2` |
+| `WHATSAPP_FERRAKORA_TEMPLATE_CARRINHO_LEMBRETE` | `carrinho_lembrete_ferrakora_v2` |
+| `WHATSAPP_FERRAKORA_TEMPLATE_CARRINHO_NOVIDADE` | `carrinho_novidade_ferrakora_v2` |
+| `WHATSAPP_TEMPLATE_BLOG_MATERIA` (nova, informativa) | `blog_materia_sair` |
+
+Também foram criados `recuperacao_pix_kazakora_v2` e
+`recuperacao_pix_ferrakora_v2` (o código não manda esses; servem para envio
+manual). Trocar no `.env` só depois de APPROVED na Meta, e rodar
+`php artisan loja:carrinho-abandonado-sequencia --simular`.
 
 ## Como reverter
 

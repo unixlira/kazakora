@@ -115,16 +115,20 @@ class CheckoutBeautyKoraTest extends TestCase
     public function test_resumo_traz_avaliacoes_do_carrossel_com_avatar_e_sem_o_nome_da_kazakora(): void
     {
         $cliente = User::factory()->create(['name' => 'Carla Souza']);
-        Review::create(['user_id' => $cliente->id, 'product_id' => $this->produto->id, 'rating' => 5, 'comment' => 'Chegou rápido e funciona muito bem.']);
+        // Carrossel só com nota 5 e elogio claro (#1185): a mais recente vem primeiro.
         Review::create(['user_id' => User::factory()->create()->id, 'product_id' => $this->produto->id, 'rating' => 5, 'comment' => 'Gostei bastante, recomendo a todos.', 'ocultar_nome' => true]);
+        $this->travel(1)->minutes();
+        Review::create(['user_id' => $cliente->id, 'product_id' => $this->produto->id, 'rating' => 5, 'comment' => 'Chegou rápido e funciona muito bem, recomendo.']);
 
         $resposta = $this->postJson('/api/beautykora/checkout/resumo', ['itens' => $this->itens(), 'cep' => self::CEP_FORA])
             ->assertOk()
             ->assertJsonCount(2, 'avaliacoes')
-            ->assertJsonPath('avaliacoes.0.nome', 'Cliente')
-            ->assertJsonPath('avaliacoes.1.nome', 'Carla Souza');
+            ->assertJsonPath('avaliacoes.0.nome', 'Carla Souza')
+            ->assertJsonPath('avaliacoes.1.nome', 'Cliente');
 
-        $this->assertMatchesRegularExpression('#/images/avaliacoes/avatares/f\d{2}\.webp$#', $resposta->json('avaliacoes.1.avatar'));
+        // Sem rosto de banco (2026-11-23): o avatar é o círculo com as iniciais.
+        $this->assertStringStartsWith('data:image/svg+xml;base64,', $resposta->json('avaliacoes.0.avatar'));
+        $this->assertSame('CS', $resposta->json('avaliacoes.0.iniciais'));
     }
 
     public function test_resumo_so_traz_avaliacoes_do_produto_do_carrinho(): void
@@ -140,7 +144,7 @@ class CheckoutBeautyKoraTest extends TestCase
             ->assertOk()
             ->assertJsonCount(0, 'avaliacoes');
 
-        Review::create(['reviewer_name' => 'Ana Lima', 'uf' => 'RJ', 'product_id' => $this->produto->id, 'rating' => 5, 'comment' => 'Pele macia já no primeiro uso, amei.']);
+        Review::create(['reviewer_name' => 'Ana Lima', 'uf' => 'RJ', 'product_id' => $this->produto->id, 'rating' => 5, 'comment' => 'Pele macia já no primeiro uso, adorei.']);
 
         $this->postJson('/api/beautykora/checkout/resumo', ['itens' => $this->itens(), 'cep' => self::CEP_FORA])
             ->assertJsonCount(1, 'avaliacoes')

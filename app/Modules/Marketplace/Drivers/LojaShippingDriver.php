@@ -2,6 +2,7 @@
 
 namespace App\Modules\Marketplace\Drivers;
 
+use App\Modules\Catalog\Support\ComposicaoKit;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Fiscal\Models\Invoice;
@@ -9,7 +10,12 @@ use App\Modules\Marketplace\Models\ChannelShipment;
 use App\Modules\Marketplace\Models\ProductChannelListing;
 use App\Modules\Marketplace\Support\CorreiosAutoShipping;
 use App\Modules\Marketplace\Support\CorreiosLabelPdf;
+use App\Modules\Marketplace\Support\EtiquetaMelhorEnvioComMarca;
+use App\Modules\Marketplace\Support\EtiquetaOcr;
+use App\Modules\Admin\Support\AlertasAdmin;
+use App\Modules\Marketplace\Support\FreteMaisBarato;
 use App\Modules\Marketplace\Support\J3FlexLabel;
+use App\Modules\Marketplace\Support\LabelProcessingService;
 use App\Modules\Marketplace\Support\MelhorEnvioAutoShipping;
 use App\Modules\Marketplace\Support\PackageDataResolver;
 use App\Support\FreteProvedor;
@@ -120,8 +126,62 @@ class LojaShippingDriver implements MarketplaceChannelDriver
         if ($envio = app(MelhorEnvioAutoShipping::class)->geradaPara($order)) {
             $pdf = app(MelhorEnvioAutoShipping::class)->pdf($envio);
 
+            // ACHADO REAL 2026-11-09 (#3978): a etiqueta do Melhor Envio vem
+            // numa folha de 204 x 287 mm; a térmica 10x15 recebeu, marcou
+            // impresso e não saiu nada. Encaixa no papel como a do TikTok.
+            $original = $pdf;
+            if ($pdf) {
+                $pdf = app(EtiquetaMelhorEnvioComMarca::class)->aplicar(
+                    $pdf,
+                    $envio->servico,
+                    $order->id,
+                    $order->site_origem,
+                    // SKU e quantidade abaixo do remetente (pedido do Lira 14/11).
+                    // Kit (30/11/2026, #4731 separado errado): embaixo do SKU,
+                    // uma linha por produto que vai dentro, com a quantidade.
+                    $order->loadMissing('items.product')->items
+                        ->flatMap(fn ($i) => [
+                            ['sku' => $i->product?->sku, 'quantidade' => (int) $i->quantity],
+                            ...array_map(fn (array $c) => ['nome' => $c['nome'], 'quantidade' => $c['quantidade']], ComposicaoKit::itens($i->product, (int) $i->quantity)),
+                        ])
+                        ->values()
+                        ->all(),
+                );
+                // Conferência por OCR (pedido do Lira em 15/11/2026, #4198): se
+                // a marca do Melhor Envio ainda aparece, a etiqueta não vai
+                // para a impressora e o admin é avisado. Desde 21/11/2026
+                // (#4356 saiu com o logo do Melhor Envio: o OCR travou e a
+                // falta de conferência deixava imprimir): sem a conferência
+                // dizer "sem marca do Melhor Envio", NÃO imprime. Fica para a
+                // próxima rodada da busca de etiquetas, que tenta de novo.
+                $temMarca = app(EtiquetaOcr::class)->temMarcaDoMelhorEnvio($pdf);
+                if ($temMarca !== false) {
+                    Log::warning('melhorenvio.etiqueta_com_marca_me', ['order_id' => $order->id, 'servico' => $envio->servico, 'ocr' => $temMarca === null ? 'sem_conferencia' : 'marca_me']);
+                    app(AlertasAdmin::class)->disparar(
+                        AlertasAdmin::ETIQUETA_MARCA,
+                        'pedido-'.$order->id,
+                        $temMarca === null
+                            ? "Etiqueta do pedido #{$order->id} esperando a conferência do logo"
+                            : "Etiqueta do pedido #{$order->id} ainda com o Melhor Envio",
+                        $temMarca === null
+                            ? "Não deu para conferir o logo da loja na etiqueta {$envio->servico}. Ela não foi impressa e o sistema tenta de novo sozinho."
+                            : "A troca pelo logo da loja não pegou na etiqueta {$envio->servico}. Ela não foi impressa; a original está no pedido.",
+                        "/admin/pedidos/{$order->id}",
+                    );
+
+                    return ['ready' => false, 'contents' => null, 'content_type' => null];
+                }
+                app(AlertasAdmin::class)->resolver(AlertasAdmin::ETIQUETA_MARCA, 'pedido-'.$order->id);
+
+                try {
+                    $pdf = app(LabelProcessingService::class)->encaixarNaFolha($pdf);
+                } catch (\Throwable $e) {
+                    Log::warning('melhorenvio.etiqueta_encaixe_falhou', ['order_id' => $order->id, 'message' => $e->getMessage()]);
+                }
+            }
+
             return $pdf
-                ? ['ready' => true, 'contents' => $pdf, 'content_type' => 'application/pdf']
+                ? ['ready' => true, 'contents' => $pdf, 'content_type' => 'application/pdf', 'original' => $original]
                 : ['ready' => false, 'contents' => null, 'content_type' => null];
         }
 
@@ -156,8 +216,18 @@ class LojaShippingDriver implements MarketplaceChannelDriver
             return false;
         }
 
-        return FreteProvedor::doPedido($order->site_origem) === FreteProvedor::MELHOR_ENVIO
-            || $this->caixaForaDosCorreios($order);
+        // Caixa que os Correios recusam: só o Melhor Envio leva.
+        if ($this->caixaForaDosCorreios($order)) {
+            return true;
+        }
+
+        if (FreteProvedor::doPedido($order->site_origem) !== FreteProvedor::MELHOR_ENVIO) {
+            return false;
+        }
+
+        // 2026-11-14 (#4172): com o Melhor Envio conectado, o contrato dos
+        // Correios ainda leva a etiqueta quando cobra menos pelo mesmo pacote.
+        return ! app(FreteMaisBarato::class)->correiosGanha($order);
     }
 
     /**
@@ -170,7 +240,7 @@ class LojaShippingDriver implements MarketplaceChannelDriver
      */
     private function caixaForaDosCorreios(Order $order): bool
     {
-        if ($order->site_origem !== null && $order->site_origem !== SiteAtual::KAZAKORA) {
+        if ($order->site_origem !== null && ! in_array($order->site_origem, FreteProvedor::SITES_QUE_SEGUEM, true)) {
             return false;
         }
 

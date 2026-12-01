@@ -164,7 +164,7 @@ class LeadCheckoutTest extends TestCase
         $this->assertSame('12345678909', $lead->cpf);
     }
 
-    public function test_pedido_criado_converte_o_lead_e_liga_o_order_id(): void
+    public function test_pedido_criado_liga_o_order_id_e_so_converte_quando_pago(): void
     {
         Mail::fake();
         $this->noCarrinho(105);
@@ -192,9 +192,16 @@ class LeadCheckoutTest extends TestCase
 
         $order = Order::sole();
         $lead = LeadCheckout::sole();
-        $this->assertSame(LeadCheckout::STATUS_CONVERTIDO, $lead->status);
+        $this->assertSame(LeadCheckout::STATUS_ABERTO, $lead->status);
         $this->assertSame($order->id, $lead->order_id);
         $this->assertSame($order->user_id, $lead->user_id);
+        $this->assertNull($lead->convertido_em);
+
+        $order->update(['status' => Order::STATUS_PAID]);
+        app(LeadsDoCheckout::class)->converter($order);
+
+        $lead->refresh();
+        $this->assertSame(LeadCheckout::STATUS_CONVERTIDO, $lead->status);
         $this->assertNotNull($lead->convertido_em);
     }
 
@@ -230,11 +237,13 @@ class LeadCheckoutTest extends TestCase
 
         $this->get('/admin/carrinhos-abandonados')->assertRedirect();
 
+        // Desde 25/11/2026 os carrinhos aparecem na tela única de Leads, chip Abertos.
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
-        $this->actingAs($admin)->get('/admin/carrinhos-abandonados')
+        $this->actingAs($admin)->get('/admin/carrinhos-abandonados')->assertRedirect('/admin/leads?status=abertos');
+        $this->actingAs($admin)->get('/admin/leads?status=abertos')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->component('Admin/LeadsCheckout/Index', false)
+                ->component('Admin/LeadsUnicos/Index', false)
                 ->where('leads.data.0.email', 'maria@exemplo.com')
                 ->where('resumo.abertos', 1)
                 ->where('resumo.valor_aberto', 99.9));

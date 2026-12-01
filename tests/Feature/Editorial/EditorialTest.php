@@ -55,10 +55,17 @@ class EditorialTest extends TestCase
         }
         $this->editorial(['slug' => 'outra', 'category' => 'jardim']);
         $this->get('/blog?categoria=casa&tipo=recipe&utm_source=x')->assertInertia(fn ($p) => $p
-            ->has('posts', 16)->where('posts.0.interaction.canInteract', false)
+            ->has('posts', 9)->where('posts.0.interaction.canInteract', false)
             ->where('hasMore', true)->where('filters.categoria', 'casa')
-            ->where('nextPageUrl', '/blog?categoria=casa&tipo=recipe&page=2'));
-        $this->get('/blog?categoria=casa&tipo=recipe&page=2')->assertInertia(fn ($p) => $p->has('posts', 2)->where('hasMore', false));
+            ->where('nextPageUrl', '/blog?categoria=casa&tipo=recipe&page=2')
+            ->where('pagination.current', 1)->where('pagination.last', 3)
+            ->where('pagination.links.0.url', '/blog?categoria=casa&tipo=recipe')->where('pagination.links.0.current', true)
+            ->where('pagination.links.1.url', '/blog?categoria=casa&tipo=recipe&page=2'));
+        // Da 2ª página em diante são 6 (pedido do Lira 27/11/2026): 18 = 9 + 6 + 3.
+        $this->get('/blog?categoria=casa&tipo=recipe&page=2')->assertInertia(fn ($p) => $p->has('posts', 6)->where('hasMore', true)->where('pagination.current', 2)
+            ->where('posts.0.slug', 'receita-8'));
+        $this->get('/blog?categoria=casa&tipo=recipe&page=3')->assertInertia(fn ($p) => $p->has('posts', 3)->where('hasMore', false)->where('pagination.current', 3));
+        $this->get('/blog?categoria=casa&tipo=recipe&page=99')->assertInertia(fn ($p) => $p->has('posts', 3)->where('pagination.current', 3));
         $this->get('/blog?categoria=inexistente')->assertInertia(fn ($p) => $p->has('posts', 0));
         $this->get('/blog?categoria=&tipo=')->assertOk();
     }
@@ -128,6 +135,14 @@ class EditorialTest extends TestCase
         $this->actingAs($this->admin())->delete('/admin/editorial/posts/'.$post->id)->assertRedirect('/admin/editorial/posts');
         $this->assertDatabaseMissing('editorial_posts', ['id' => $post->id]);
         $this->assertDatabaseCount('editorial_likes', 0);
+    }
+
+    public function test_share_preview_uses_blog_image(): void
+    {
+        $this->get('/blog')->assertOk()->assertSee('/images/marca/og-blog-kazakora.jpg', false);
+        $this->editorial();
+        $this->get('/blog/teste')->assertOk()->assertSee('/images/marca/og-blog-kazakora.jpg', false);
+        $this->get('/')->assertDontSee('og-blog-kazakora', false);
     }
 
     public function test_feed_route_exists(): void
@@ -244,7 +259,9 @@ class EditorialTest extends TestCase
     public function test_seo_uses_clean_canonical_and_escaped_title(): void
     {
         $this->editorial(['title' => 'Notícia <especial>', 'excerpt' => 'Resumo seguro']);
-        $this->get('/blog/teste?utm_source=evil')->assertOk()->assertSee('property="og:type" content="article"', false)->assertSee('Notícia &lt;especial&gt;', false)->assertSee('http://localhost/blog/teste', false)->assertDontSee('content="http://localhost/blog/teste?utm_source', false);
+        // Canonical sai de APP_URL (no CI é http://localhost:8080, vindo do .env.example).
+        $canonical = rtrim(config('app.url'), '/').'/blog/teste';
+        $this->get('/blog/teste?utm_source=evil')->assertOk()->assertSee('property="og:type" content="article"', false)->assertSee('Notícia &lt;especial&gt;', false)->assertSee('href="'.$canonical.'"', false)->assertDontSee('content="'.$canonical.'?utm_source', false);
     }
 
     public function test_feed_and_post_expose_readable_category_counts_and_related(): void

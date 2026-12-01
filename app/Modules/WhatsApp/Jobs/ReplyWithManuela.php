@@ -12,10 +12,9 @@ use App\Modules\WhatsApp\Services\ManuelaProductSearch;
 use App\Modules\WhatsApp\Services\ManuelaVisao;
 use App\Modules\WhatsApp\Services\WhatsAppMediaDownloader;
 use App\Modules\WhatsApp\Services\WhatsAppOutbox;
-use App\Modules\WhatsApp\Support\ManuelaCancelamento;
+use App\Modules\WhatsApp\Support\ContextoDoCliente;
 use App\Modules\WhatsApp\Support\ManuelaEncerramento;
 use App\Notifications\ManuelaAlertaAtendimentoNotification;
-use App\Notifications\ManuelaFichaAtendimentoNotification;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Support\Facades\Cache;
@@ -100,6 +99,23 @@ class ReplyWithManuela
             return;
         }
 
+        // Botão "Sair" / "sair" digitado (28/11/2026): o webhook já mandou a
+        // confirmação; a Manuela não responde em cima.
+        if ($inbound->payload['saida_marketing'] ?? false) {
+            return;
+        }
+
+        // Resposta automática do outro lado (WhatsApp Business do cliente com
+        // "seja bem-vindo, deixe seu recado"): a Manuela não responde, senão vira
+        // robô conversando com robô (achado do Lira 2026-11-23). Sinais: texto de
+        // mensagem de ausência/saudação automática, ou o mesmo texto que o cliente
+        // já mandou antes nesta conversa.
+        if ($inbound->type === 'text' && self::pareceRespostaAutomatica((string) $inbound->body, $conversation, $inbound)) {
+            Log::info('whatsapp.manuela_ignorou_resposta_automatica', ['conversation_id' => $conversation->id, 'message_id' => $inbound->id]);
+
+            return;
+        }
+
         // Cliente mandou várias mensagens seguidas: só a última dispara
         // resposta (ela já leva o histórico inteiro pra Manuela). E se alguém
         // (Manuela ou pessoa) já respondeu depois dela, não responde de novo.
@@ -112,6 +128,12 @@ class ReplyWithManuela
             ->contains(fn (WhatsAppMessage $message) => $message->type !== 'reaction' && ! ($message->payload['interim'] ?? false));
 
         if ($alreadyHandled) {
+            return;
+        }
+
+        // Comprovante do Pix (foto) ou "Feito"/"paguei" logo depois de um pedido:
+        // agradece e confirma o pedido, sem pergunta (caso real 26/11/2026, conversa 70).
+        if ($this->confirmouPagamento($conversation, $inbound, $outbox)) {
             return;
         }
 
@@ -186,16 +208,6 @@ class ReplyWithManuela
             $this->alertarAtendimento($conversation, $text !== '' ? $text : $inbound->preview(), (string) ($reply['rascunho'] ?? ''));
         }
 
-        // Cancelamento (pedido do Lira 2026-11-14): a ficha que a Manuela preparou fica
-        // na conversa para o atendente; na primeira, o time é avisado no sino.
-        if (filled($reply['ficha'] ?? null)) {
-            $conversation->update(['needs_human' => true, 'status' => 'needs_human']);
-
-            if (ManuelaCancelamento::guardar($conversation->fresh(), (string) $reply['ficha'])) {
-                $this->avisarFicha($conversation->fresh(), (string) $reply['ficha']);
-            }
-        }
-
         // Resposta negativa ("não sei", "não tem"): nada vai ao cliente; o
         // time de Atendimento é alertado para assumir (pedido do Lira 2026-10-25).
         if ($reply['alerta_atendimento'] ?? false) {
@@ -212,6 +224,58 @@ class ReplyWithManuela
         $outbox->sendText($conversation->fresh(), $reply['reply'], 'manuela', null, ['manuela' => $reply]);
 
         $conversation->update(['last_auto_reply_at' => now()]);
+    }
+
+    /**
+     * Foto (comprovante) ou "feito"/"paguei" com pedido do cliente feito há
+     * poucas horas: resposta pronta confirmando o pedido. Uma vez por pedido
+     * (a segunda foto já vai para a Manuela, com o pedido no contexto), para
+     * não virar loop com resposta automática.
+     */
+    private function confirmouPagamento(WhatsAppConversation $conversation, WhatsAppMessage $inbound, WhatsAppOutbox $outbox): bool
+    {
+        $foto = $inbound->type === 'image';
+        if (! $foto && ! ($inbound->type === 'text' && ContextoDoCliente::avisoDePagamento((string) $inbound->body))) {
+            return false;
+        }
+
+        try {
+            $contexto = app(ContextoDoCliente::class)->montar($conversation);
+        } catch (Throwable $e) {
+            Log::warning('whatsapp.manuela_contexto_falhou', ['conversation_id' => $conversation->id, 'erro' => $e->getMessage()]);
+
+            return false;
+        }
+
+        $pedido = ContextoDoCliente::pedidoRecente($contexto);
+        if (! $pedido) {
+            return false;
+        }
+
+        $jaConfirmou = $conversation->messages()
+            ->where('direction', 'outbound')
+            ->where('created_at', '>=', now()->subDays(2))
+            ->get(['id', 'payload'])
+            ->contains(fn (WhatsAppMessage $m) => (int) ($m->payload['manuela_pedido_confirmado'] ?? 0) === (int) $pedido['id']);
+        if ($jaConfirmou) {
+            return false;
+        }
+
+        if (! $conversation->fresh()->ai_enabled) {
+            return true;
+        }
+
+        $nome = $pedido['nome'] ?? null;
+        $outbox->sendText($conversation->fresh(), ContextoDoCliente::respostaComprovante($pedido, $nome), 'manuela', null, [
+            'manuela' => ['intent' => 'comprovante_pedido', 'source' => 'contexto'],
+            'manuela_pedido_confirmado' => $pedido['id'],
+            'order_id' => $pedido['id'],
+        ]);
+        $conversation->update(['last_auto_reply_at' => now()]);
+
+        Log::info('whatsapp.manuela_confirmou_pagamento', ['conversation_id' => $conversation->id, 'order_id' => $pedido['id'], 'message_id' => $inbound->id]);
+
+        return true;
     }
 
     /** A nossa última mensagem antes da do cliente terminou em pergunta? */
@@ -240,15 +304,6 @@ class ReplyWithManuela
         }
 
         Log::info('whatsapp.manuela_encerrou', ['conversation_id' => $conversation->id, 'message_id' => $inbound->id]);
-    }
-
-    private function avisarFicha(WhatsAppConversation $conversation, string $ficha): void
-    {
-        $admins = User::query()->where('role', User::ROLE_ADMIN)->get();
-
-        if ($admins->isNotEmpty()) {
-            rescue(fn () => Notification::send($admins, new ManuelaFichaAtendimentoNotification($conversation, $ficha)), report: true);
-        }
     }
 
     private function alertarAtendimento(WhatsAppConversation $conversation, string $pergunta, string $rascunho): void
@@ -356,5 +411,37 @@ class ReplyWithManuela
         } catch (Throwable $exception) {
             Log::warning('whatsapp.audio_transcription_failed', ['message_id' => $inbound->id, 'error' => $exception->getMessage()]);
         }
+    }
+
+    /** Mensagem automática de outro WhatsApp Business (ausência, boas-vindas) ou repetida. */
+    public static function pareceRespostaAutomatica(string $texto, WhatsAppConversation $conversa, WhatsAppMessage $mensagem): bool
+    {
+        $t = mb_strtolower(trim($texto));
+        if ($t === '') {
+            return false;
+        }
+
+        $padroes = [
+            '/deixe (o )?seu recado|deixe se recado|deixe sua mensagem|deixe uma mensagem/u',
+            '/(responderemos|atenderemos|retornaremos|entraremos em contato).{0,40}(breve|logo|poss[ií]vel|retorno)/u',
+            '/(mensagem|resposta) autom[aá]tica/u',
+            '/no momento (n[aã]o (estamos|podemos)|estamos (ausentes|fora))/u',
+            '/(nosso|o) hor[aá]rio de atendimento [eé]/u',
+            '/(obrigad[oa] por (entrar em )?contat(o|ar)).{0,60}(em breve|logo|retornar)/u',
+            '/seja bem[- ]vind[oa] (a|à) (minha|nossa) (loja|empresa)/u',
+        ];
+        foreach ($padroes as $padrao) {
+            if (preg_match($padrao, $t)) {
+                return true;
+            }
+        }
+
+        // O mesmo texto (com mais de 20 letras) já veio do cliente antes: é robô repetindo.
+        return mb_strlen($t) > 20 && $conversa->messages()
+            ->where('direction', 'inbound')
+            ->where('id', '<', $mensagem->id)
+            ->where('created_at', '>=', now()->subDays(2))
+            ->pluck('body')
+            ->contains(fn ($b) => mb_strtolower(trim((string) $b)) === $t);
     }
 }

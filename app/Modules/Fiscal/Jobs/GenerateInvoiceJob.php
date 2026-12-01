@@ -119,7 +119,7 @@ class GenerateInvoiceJob implements ShouldQueue, ShouldBeUnique
         // antes de a nota sair continua precisando dela (emissão manual do
         // admin aceita esses status), e as notas técnicas (avulsa,
         // devolução de compra/venda) já nascem concluídas.
-        $origemTecnica = in_array($order->origin, [Order::ORIGIN_MANUAL_INVOICE, Order::ORIGIN_PURCHASE_RETURN_INVOICE, Order::ORIGIN_SALES_RETURN_INVOICE], true);
+        $origemTecnica = in_array($order->origin, [Order::ORIGIN_MANUAL_INVOICE, ...Order::ORIGENS_FISCAIS_TECNICAS], true);
 
         if (! $origemTecnica && in_array($order->status, [Order::STATUS_CANCELLED, Order::STATUS_PENDING, Order::STATUS_AWAITING_PAYMENT], true)) {
             Log::warning('nfe.emissao_ignorada_pedido_nao_pago', ['order_id' => $order->id, 'status' => $order->status, 'origin' => $order->origin]);
@@ -212,13 +212,7 @@ class GenerateInvoiceJob implements ShouldQueue, ShouldBeUnique
         // Endereço "XXXXXXX" do canal (ver Order::enderecoMascarado()): nota
         // com ele é recusada pelo ML e a etiqueta não sai. Não emite; o
         // refreshBuyerInfo() acima busca de novo a cada tentativa.
-        // No Mercado Livre também CEP vazio/"00000000" ou rua "Não informado"
-        // (o /shipments não respondeu na importação): a nota sairia sem o
-        // CEP da venda e o ML recusaria (pedido #3860, NF-e 2-3500).
-        $enderecoRuim = $order->enderecoMascarado()
-            || ($order->origin === Order::ORIGIN_MERCADO_LIVRE && $order->enderecoIncompletoParaNota());
-
-        if ($enderecoRuim) {
+        if ($order->enderecoMascarado()) {
             $this->aguardarEnderecoMascarado($order, $timeline);
 
             return;
@@ -322,9 +316,15 @@ class GenerateInvoiceJob implements ShouldQueue, ShouldBeUnique
             // envio/etiqueta daqui (isso já dispara direto na importação do
             // pedido, em paralelo, ver OrderImportService).
             if ($invoice->status === Invoice::STATUS_AUTHORIZED
-                && ! in_array($order->origin, [Order::ORIGIN_STORE, Order::ORIGIN_MANUAL_INVOICE, Order::ORIGIN_PURCHASE_RETURN_INVOICE, Order::ORIGIN_SALES_RETURN_INVOICE], true)) {
+                && ! in_array($order->origin, [Order::ORIGIN_STORE, Order::ORIGIN_MANUAL_INVOICE, ...Order::ORIGENS_FISCAIS_TECNICAS], true)) {
                 SubmitInvoiceToChannelJob::dispatch($order->id)->afterCommit();
             }
+
+            // Brinde físico da oferta (2026-11-21): nota de venda do site
+            // autorizada abre a nota de bonificação do brinde; a de
+            // bonificação autorizada manda as duas notas ao cliente, e a
+            // recusada por valor zerado sai de novo com R$ 0,01.
+            app(\App\Modules\Fiscal\Services\BonificacaoDoPedido::class)->depoisDaNota($order->fresh(), $invoice);
 
             // Pedido do site: a etiqueta dos Correios precisa da chave da
             // nota, então o envio nasce aqui (ver LojaShippingDriver).
@@ -376,7 +376,7 @@ class GenerateInvoiceJob implements ShouldQueue, ShouldBeUnique
             $travaDoCarrinho?->release();
         }
 
-        if (! in_array($order->origin, [Order::ORIGIN_PURCHASE_RETURN_INVOICE, Order::ORIGIN_SALES_RETURN_INVOICE], true)) {
+        if (! in_array($order->origin, Order::ORIGENS_FISCAIS_TECNICAS, true)) {
             SendOrderReceiptEmailJob::dispatch($order->id);
         }
     }
@@ -422,7 +422,7 @@ class GenerateInvoiceJob implements ShouldQueue, ShouldBeUnique
     {
         if ($order->created_at && $order->created_at->gt(now()->subHours(6))) {
             if (Cache::add("nfe:aguardando-endereco:{$order->id}", true, now()->addHours(7))) {
-                $timeline->record($order, OrderFulfillmentEvent::STEP_INVOICE_ISSUED, OrderFulfillmentEvent::STATUS_FAILED, 'Endereço do comprador ainda escondido pelo canal (XXXXXXX) ou sem CEP/rua. NF-e e etiqueta aguardando o endereço real; nova busca a cada 10 min.');
+                $timeline->record($order, OrderFulfillmentEvent::STEP_INVOICE_ISSUED, OrderFulfillmentEvent::STATUS_FAILED, 'Endereço do comprador ainda escondido pelo canal (XXXXXXX). NF-e e etiqueta aguardando o endereço real; nova busca a cada 10 min.');
             }
 
             $orderId = $order->id;
@@ -432,7 +432,7 @@ class GenerateInvoiceJob implements ShouldQueue, ShouldBeUnique
         }
 
         if (Cache::add("nfe:endereco-mascarado-avisado:{$order->id}", true, now()->addDay())) {
-            $motivo = 'o canal não liberou o endereço do comprador (veio XXXXXXX ou sem CEP/rua) em 6h. Corrija o endereço no pedido e emita a nota de novo; a etiqueta só sai depois.';
+            $motivo = 'o canal não liberou o endereço do comprador (veio XXXXXXX) em 6h. Corrija o endereço no pedido e emita a nota de novo; a etiqueta só sai depois.';
             $timeline->record($order, OrderFulfillmentEvent::STEP_INVOICE_ISSUED, OrderFulfillmentEvent::STATUS_FAILED, "NF-e não emitida: {$motivo}");
 
             $admins = User::query()->where('role', User::ROLE_ADMIN)->get();
@@ -461,7 +461,7 @@ class GenerateInvoiceJob implements ShouldQueue, ShouldBeUnique
             Notification::send($admins, new InvoiceIssuanceFailedNotification($order, $exception?->getMessage() ?? 'Erro desconhecido'));
         }
 
-        if (! in_array($order->origin, [Order::ORIGIN_PURCHASE_RETURN_INVOICE, Order::ORIGIN_SALES_RETURN_INVOICE], true)) {
+        if (! in_array($order->origin, Order::ORIGENS_FISCAIS_TECNICAS, true)) {
             SendOrderReceiptEmailJob::dispatch($order->id);
         }
     }

@@ -16,12 +16,6 @@
 return [
     'ativo' => env('FRETE_EMBUTIDO_ATIVO', true),
 
-    // Preço fixo no KazaKora (pedido 2026-10-25, clientes das campanhas viam
-    // um preço no card e outro no checkout): o frete somado ao preço é sempre
-    // o deste CEP de referência, igual para todo cliente. O CEP/IP do cliente
-    // só decide prazo e TURBO. Vazio = volta ao frete pela região do cliente.
-    'cep_fixo' => env('FRETE_EMBUTIDO_CEP_FIXO', '01310100'),
-
     // Sem região ou com a API dos Correios fora do ar.
     'fallback_pac' => 30.0,
     'fallback_sedex' => 60.0,
@@ -33,6 +27,25 @@ return [
     // TURBO acima disto não aparece no checkout (pedido do Lira em 2026-10-12).
     'turbo_max' => 60.0,
 
+    // Teto do frete somado ao preço (pedido do Lira em 2026-11-10): acima
+    // disto a loja paga a diferença, mas só até sobrar a margem mínima (% do
+    // preço, depois de imposto, taxa do pagamento, frete real e insumos).
+    // 0 desliga. teto_fora: categorias de caixa que não ganham teto.
+    'teto_embutido' => (float) env('FRETE_EMBUTIDO_TETO', 30),
+    'teto_margem_minima' => (float) env('FRETE_EMBUTIDO_TETO_MARGEM', 10),
+    'teto_taxa_pagamento' => 5.0,
+    'teto_insumos' => 2.0,
+    'teto_fora' => [],
+
+    // Piso (pedido do Lira em 2026-11-10): onde o frete real deixaria a venda
+    // no prejuízo, o frete somado sobe até a mesma margem mínima do teto.
+    'piso_margem' => (bool) env('FRETE_EMBUTIDO_PISO', true),
+
+    // Produto com cupom só dele valendo (BLACKFRIDAY30 do massageador, pedido do
+    // Lira em 2026-11-12): teto e piso fazem a conta no preço com o cupom, com
+    // esta margem mínima (% do preço). 0 = só onde daria prejuízo (Norte, MA, AL, TO).
+    'piso_margem_com_cupom' => (float) env('FRETE_EMBUTIDO_PISO_CUPOM', 0),
+
     // Trava do frete (pedido do Lira em 2026-10-24): depois que o visitante
     // calcula o frete de um produto (CEP na página do produto ou no checkout),
     // o valor fica guardado pelo IP e pela hash do aparelho. Voltando ao site
@@ -40,6 +53,12 @@ return [
     // (se cair, ele paga o menor). 0 desliga.
     'trava_dias' => (int) env('FRETE_TRAVA_DIAS', 30),
     'trava_cookie' => 'kz_aparelho',
+
+    // Preço fixo na navegação (pedido do Lira em 2026-10-25): o frete somado
+    // na primeira tela em que o visitante viu o produto (CEP digitado ou
+    // estado pelo IP) vale até o pagamento, mesmo trocando o CEP. A loja paga
+    // a diferença do frete real. false volta ao frete do CEP atual.
+    'fixo_na_navegacao' => (bool) env('FRETE_FIXO_NAVEGACAO', true),
 
     // Tabela de entrega da página do produto (pedido do Lira em 2026-10-23):
     // "em até (prazo dos Correios + folga) dias úteis (mas geralmente chega
@@ -64,9 +83,20 @@ return [
 
     // Produtos com preço fixo na tela (pedido do Lira em 2026-10-25): o card,
     // a página, o carrinho e o checkout mostram o preço do cadastro, sem frete
-    // somado, para qualquer CEP. A loja paga o frete da caixa. 262 =
-    // parafusadeira leve 18V (riscado 179,34, venda 143,47).
+    // somado, para qualquer CEP. A loja paga o frete da caixa. O 262
+    // (parafusadeira leve 18V) saiu em 2026-11-10, pedido do Lira: a R$ 108,75
+    // fixos ela perdia R$ 5,73 no CE e R$ 27,87 no AM; agora segue o frete da
+    // região com teto e piso de margem, como os outros.
     // 620 = Livro Falante e seus kits (variações 621 e 622), pedido do Lira
-    // 25/11/2026: preço fixo 167,99 / 229,99 / 301,99, sem frete por região.
-    'produtos_sem_frete' => [262, 620],
+    // 25/11/2026: preço fixo 167,99 / 229,99 / 301,99 para qualquer CEP.
+    // 653 = Blocos Magnéticos de Montar e seus kits (variações 654 e 655), pedido
+    // do Lira 28/11/2026: preço fixo para qualquer CEP (o fornecedor entrega de graça).
+    'produtos_sem_frete' => [620, 653],
+
+    // Preço fixo pelo SKU em todos os sites (KazaKora e FerraKora), pedido do Lira
+    // 26/11/2026: kits B e C da escada do Compressor 4 em 1 com o "de/por" aprovado
+    // (629,00/297,90 e 1.299,00/730,00) em qualquer CEP. A loja paga o frete da caixa.
+    // 344-BOMBAAR-4EM1 = o próprio Compressor 4 em 1 (413), pedido do Lira 26/11/2026 ao
+    // desfazer as 3 opções: "de R$ 435,52 por R$ 297,00" fixo em qualquer CEP, nas duas lojas.
+    'skus_preco_fixo' => ['FK-KIT-COMPRESSOR-REPARO-CATRACA', 'FK-KIT-MACACO-ELET-5T', '344-BOMBAAR-4EM1'],
 ];

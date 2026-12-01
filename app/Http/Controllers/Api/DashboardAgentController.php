@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Modules\Catalog\Support\ComposicaoKit;
 use Illuminate\Support\Facades\DB;
 use App\Modules\Marketplace\Support\ContributionMargin;
 use App\Http\Controllers\Controller;
@@ -253,18 +254,26 @@ class DashboardAgentController extends Controller
             ->whereNotIn('status', [Order::STATUS_AWAITING_PAYMENT, Order::STATUS_PENDING, Order::STATUS_CANCELLED])
             ->where(fn ($query) => $query
                 ->where('created_at', '>=', $desde)
+                // Pedido de marketplace entra com a data do canal: venda paga
+                // tarde (Shopee) ou trazida depois pela sincronização chegava com
+                // created_at velho e não tocava (Lira 28/11/2026). Conta também a
+                // hora em que o pedido entrou aqui (1º evento da linha do tempo).
+                ->orWhereRaw('(select min(e.created_at) from order_fulfillment_events e where e.order_id = orders.id) >= ?', [$desde])
                 ->orWhereHas('payments', fn ($pagamento) => $pagamento
                     ->whereIn('status', [Payment::STATUS_AUTHORIZED, Payment::STATUS_CAPTURED])
                     ->where('updated_at', '>=', $desde)))
             ->orderByDesc('id')
             ->limit(30)
-            ->get(['id', 'origin', 'created_at']);
+            ->get(['id', 'origin', 'site_origem', 'created_at']);
 
         return response()->json([
             'last_order_id' => (int) (Order::query()->nonPurchaseReturn()->max('id') ?? 0),
             'recent' => $recentes->map(fn (Order $order) => [
                 'id' => $order->id,
                 'channel' => $order->origin,
+                // Site do pedido da loja (2026-11-14): o KoraSync toca o som
+                // da FerraKora em vez do "KazaKora!"; channel segue 'loja'.
+                'site_origem' => $order->site_origem,
             ])->values(),
             'server_time' => now()->toIso8601String(),
         ]);
@@ -664,7 +673,7 @@ class DashboardAgentController extends Controller
         // junto, pro payload de shortage.
         // category_id e parent_product_id: regra de quais caixas gravam vídeo
         // (RegraVideoEmbalagem, 2026-10-13).
-        'items.product:id,sku,stock,color,category_id,parent_product_id',
+        'items.product:id,sku,stock,color,category_id,parent_product_id,kit_itens',
         // external_shipment_id a mais: é a prova de que 2 pedidos do
         // Mercado Livre vão na MESMA caixa (carrinho — ver
         // groupOrdersShippedTogether()). Sem ele no select, a coluna
@@ -1206,6 +1215,9 @@ class DashboardAgentController extends Controller
             'id' => $order->id,
             'external_order_id' => $order->external_order_id,
             'channel' => $order->origin,
+            // Site do pedido da loja (2026-11-09): o KoraSync separa a
+            // FerraKora do KazaKora no filtro e no logo; channel segue 'loja'.
+            'site_origem' => $order->site_origem,
             'shipping_method' => $order->channelShipment?->shipping_method,
             // Código de rastreio do envio (na Amazon, o código de postagem
             // dos Correios) — pedido de 2026-09-25: copiar direto do card
@@ -1267,6 +1279,9 @@ class DashboardAgentController extends Controller
                     ?: (in_array($item->product_name, $nomesRepetidos, true) ? $item->product?->sku : null),
                 'quantity' => $item->quantity,
                 'sku' => $item->product?->sku,
+                // O que vai dentro do kit, já vezes a quantidade (pedido do
+                // Lira 30/11/2026, kit separado errado no #4731). Vazio = não é kit.
+                'kit' => ComposicaoKit::itens($item->product, (int) $item->quantity),
             ]),
             // Pedido parado por logística incompleta (produto sem peso/
             // medida, sem vínculo, ou pré-postagem que não bate mais com o

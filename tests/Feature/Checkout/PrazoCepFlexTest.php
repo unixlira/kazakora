@@ -60,7 +60,7 @@ class PrazoCepFlexTest extends TestCase
         // Correios ou transportadora por último, depois do Turbo.
         $this->assertSame(['turbo', 'padrao'], array_column(\App\Modules\Checkout\Support\PrazoPorCep::opcoes(['entrega_expressa' => null, 'prazo_dias' => 6], ['prazo' => 7, 'turbo' => ['preco' => 28.9, 'prazo' => 3, 'dias_a_menos' => 4]]), 'tipo'));
         $this->assertSame(
-            [['tipo' => 'padrao', 'ate' => 7, 'geralmente' => null, 'preco' => 0.0]],
+            [['tipo' => 'padrao', 'ate' => 7, 'geralmente' => null, 'de' => 3, 'preco' => 0.0]],
             \App\Modules\Checkout\Support\PrazoPorCep::opcoes(['entrega_expressa' => null, 'prazo_dias' => null], null),
         );
     }
@@ -82,14 +82,14 @@ class PrazoCepFlexTest extends TestCase
         // Maranhão: grátis pelo PAC com o prazo real do CEP (pedido do Lira 2026-10-24).
         $this->correios([8]);
         $this->getJson("/frete/prazo?cep=65010-000&produto={$product->id}")
-            ->assertOk()->assertJsonPath('pac.ate', 10)->assertJsonPath('pac.mensagem', 'Receba em até 10 dias úteis');
+            ->assertOk()->assertJsonPath('pac.ate', 10)->assertJsonPath('pac.mensagem', 'Receba de 8 a 10 dias úteis');
 
         // Grande SP (Guarulhos) segue no Flex, sem PAC.
         $this->correios([1]);
         $this->getJson("/frete/prazo?cep=07010-000&produto={$product->id}")->assertOk()->assertJsonPath('pac', null);
     }
 
-    public function test_motoboy_so_junto_do_full(): void
+    public function test_motoboy_em_toda_a_grande_sp(): void
     {
         $product = Product::factory()->create(['is_active' => true]);
         config([
@@ -99,8 +99,10 @@ class PrazoCepFlexTest extends TestCase
         ]);
         $this->correios([1]);
 
-        $this->getJson("/frete/prazo?cep=01310-100&produto={$product->id}")->assertOk()->assertJsonPath('motoboy.preco', 39);
-        // Mauá: Flex grátis sem o motoboy junto (pedido do Lira 2026-10-24).
-        $this->getJson("/frete/prazo?cep=09310-000&produto={$product->id}")->assertOk()->assertJsonPath('motoboy', null);
+        $this->getJson("/frete/prazo?cep=01310-100&produto={$product->id}")->assertOk()->assertJsonPath('motoboy.valor', 39);
+        // Entrega Expressa por motoboy em toda a Grande SP (pedido do Lira 2026-11-24),
+        // também fora da área do antigo Full (Mauá), e nada fora dela.
+        $this->getJson("/frete/prazo?cep=09310-000&produto={$product->id}")->assertOk()->assertJsonPath('motoboy.valor', 39);
+        $this->getJson("/frete/prazo?cep=20040-020&produto={$product->id}")->assertOk()->assertJsonPath('motoboy', null);
     }
 }

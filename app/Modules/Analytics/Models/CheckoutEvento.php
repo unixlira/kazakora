@@ -30,33 +30,80 @@ class CheckoutEvento extends Model
     public const MARCOS_ROLAGEM = [25, 50, 75, 100];
 
     /**
+     * Motivo do erro no cartão (pedido do Lira 2026-11-24, lead 21 viu só
+     * "Confira os dados do cartão."): lista FECHADA de códigos, aceita em
+     * `valor` só no evento `erro` com `campo` = cartao e gravada na coluna
+     * `motivo`. Nunca o que foi digitado. Mesma lista do navegador
+     * (resources/js/Shared/useMercadoPagoSdk.js, MOTIVOS_CARTAO).
+     */
+    public const MOTIVOS_CARTAO = ['numero', 'validade', 'cvv', 'nome', 'documento', 'bin', 'parcelas', 'nao_carregou', 'sem_token', 'outro'];
+
+    /** Texto do motivo no passo a passo do admin (FluxoDoCheckout). */
+    public const TEXTO_MOTIVO_CARTAO = [
+        'numero' => 'número do cartão incompleto ou inválido',
+        'validade' => 'validade inválida',
+        'cvv' => 'código de segurança (CVV) incompleto',
+        'nome' => 'nome do titular em branco',
+        'documento' => 'CPF do titular inválido',
+        'bin' => 'cartão não aceito como crédito',
+        'parcelas' => 'parcelas não escolhidas',
+        'nao_carregou' => 'o formulário do cartão não carregou',
+        'sem_token' => 'o Mercado Pago não validou o cartão (sem token)',
+        'outro' => 'outro erro do formulário do cartão',
+    ];
+
+    /**
      * Eventos aceitos do navegador (lista fechada) e o que cada um pode
      * trazer. pedido_criado só o servidor grava (CheckoutController).
      */
     public const EVENTOS_DO_NAVEGADOR = [
         'abriu', 'viu_formulario', 'rolagem', 'foco', 'preencheu', 'cep_respondido',
-        'pagamento', 'finalizar', 'erro', 'saiu', self::PRODUTO_ROLAGEM,
+        'pagamento', 'finalizar', 'erro', 'saiu',
+        ...self::EVENTOS_CUPOM,
+        ...self::EVENTOS_WHATSAPP,
     ];
 
     /**
-     * Medição da página do produto (Botrel, 2026-11-02): até onde rolou, se usou
-     * a calculadora de CEP e se clicou em COMPRAR AGORA. `campo` guarda o id do
-     * produto. Leitura em `produto:funil`.
+     * Botão do cupom (pedido do Lira 2026-11-23): clicou em "Aplicar cupom" (ou
+     * Enter no campo), deu certo, deu erro. `campo` = "cupom" e só isso: o
+     * código digitado nunca vem.
      */
-    public const PRODUTO_ROLAGEM = 'produto_rolagem';
+    public const EVENTOS_CUPOM = ['cupom_clicou', 'cupom_aplicado', 'cupom_erro'];
 
-    public const PRODUTO_CEP = 'produto_cep';
+    /**
+     * "Confira seu WhatsApp" (pedido do Lira 2026-11-23): celular com DDD 55 e
+     * CEP fora da área do DDD 55 (AlertaWhatsappDdd55). `campo` = "celular" e
+     * só isso: o número nunca vem.
+     */
+    public const EVENTOS_WHATSAPP = ['whatsapp_alerta_ddd55', 'whatsapp_confirmou', 'whatsapp_corrigiu'];
 
-    public const PRODUTO_COMPRAR = 'produto_comprar';
-
-    /** Adicionar ao carrinho na loja (servidor, 2026-11-20): `campo` = id do produto. Tela Comportamento. */
+    /** Adicionar ao carrinho ou COMPRAR AGORA na loja (servidor, 2026-11-20): `campo` = id do produto. Tela Comportamento. */
     public const PRODUTO_CARRINHO = 'produto_carrinho';
 
     public const PEDIDO_CRIADO = 'pedido_criado';
 
-    protected $fillable = ['site', 'visitor_id', 'user_id', 'pagina_id', 'evento', 'campo', 'valor', 'rolagem', 'dispositivo', 'origem', 'jornada_chave', 'jornada'];
+    protected $fillable = ['site', 'visitor_id', 'user_id', 'pagina_id', 'evento', 'campo', 'valor', 'motivo', 'rolagem', 'dispositivo', 'origem'];
 
-    protected $casts = ['jornada' => 'array'];
+    /**
+     * Colunas de um evento do navegador já validado (CheckoutEventosController::validar).
+     * O motivo do erro no cartão chega em `valor` (texto da lista fechada) e
+     * vai para a coluna `motivo`; `valor` (número) fica para rolagem e segundos.
+     *
+     * @param  array<string, mixed>  $evento
+     * @return array<string, mixed>
+     */
+    public static function colunasDoNavegador(array $evento): array
+    {
+        $motivo = $evento['evento'] === 'erro' && is_string($evento['valor'] ?? null) ? $evento['valor'] : null;
+
+        return [
+            'evento' => $evento['evento'],
+            'campo' => $evento['campo'] ?? null,
+            'valor' => $motivo !== null ? null : ($evento['valor'] ?? $evento['segundos'] ?? null),
+            'motivo' => $motivo,
+            'rolagem' => $evento['rolagem'] ?? null,
+        ];
+    }
 
     /**
      * Mesmo visitante do log de visitas (TrackSiteVisit, Cookies::visitante):
@@ -81,24 +128,6 @@ class CheckoutEvento extends Model
 
         return (clone $visitas)->whereNotIn('origem', ['interno'])->whereNotNull('origem')->latest('id')->value('origem')
             ?? $visitas->latest('id')->value('origem');
-    }
-
-    /** CEP consultado ou COMPRAR AGORA na página do produto (servidor). Nunca guarda o CEP. */
-    public static function naPaginaDoProduto(Request $request, string $evento, int $produtoId): void
-    {
-        rescue(function () use ($request, $evento, $produtoId) {
-            if (! TrackSiteVisit::dominioDaLoja($request) || TrackSiteVisit::naoENavegador($request)) {
-                return;
-            }
-
-            self::create([
-                'visitor_id' => self::visitante($request),
-                'user_id' => $request->user()?->id,
-                'evento' => $evento,
-                'campo' => (string) $produtoId,
-                'dispositivo' => TrackSiteVisit::dispositivo((string) $request->userAgent()),
-            ]);
-        }, null, false);
     }
 
     /**

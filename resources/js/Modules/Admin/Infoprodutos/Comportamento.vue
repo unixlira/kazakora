@@ -22,6 +22,10 @@
  * infoprodutos (PaginasDoSite), com nome, visitas, carrinho e checkout, numa
  * lista com busca na coluna da esquerda; embaixo, o funil da loja no período
  * (visitas → carrinho → checkout → pedido).
+ *
+ * Todas as páginas na lista (de novo em 2026-11-26, com as abas medidas no mapa ao lado das visitas); embaixo dos números da página,
+ * o funil COMPLETO dela até o pedido pago, cruzando o que a mesma pessoa
+ * preencheu no checkout (FunilDoProduto), com a maior queda em destaque.
  */
 import AdminLayout from '@/Shared/Layouts/AdminLayout.vue';
 import { Deferred, Head, router } from '@inertiajs/vue3';
@@ -34,10 +38,26 @@ const props = defineProps({
     loja: { type: String, default: 'kazakora' },
     paginas: { type: Array, default: () => [] },
     totais: { type: Object, default: () => ({}) },
+    // Corte da página ("Zerar a partir de agora", 2026-11-26): { desde, motivo, quem, ativo }.
+    corte: { type: Object, default: null },
     robos: { type: Boolean, default: false },
     pagina: { type: Object, default: null },
     print: { type: Object, default: null },
     dados: { type: Object, default: null },
+    funilProduto: { type: Object, default: null },
+});
+
+// Funil da página escolhida (FunilDoProduto): largura pela 1ª etapa.
+const ESCOPOS = {
+    pessoa: 'mesma pessoa',
+    aba: 'por aba (medição de cliques)',
+    produto: 'todas as vendas do produto',
+    loja: 'todas as páginas',
+};
+const etapasDoFunil = computed(() => {
+    const etapas = props.funilProduto?.etapas ?? [];
+    const topo = Math.max(1, etapas[0]?.pessoas || 0);
+    return etapas.map((e) => ({ ...e, largura: Math.max(2, Math.round((e.pessoas / topo) * 100)) }));
 });
 
 const LOJAS = { kazakora: 'KazaKora', ferrakora: 'FerraKora', infoprodutos: 'Infoprodutos' };
@@ -70,6 +90,19 @@ const funil = computed(() => {
 const ir = (mudanca) => router.get('/admin/publicidade/comportamento', {
     loja: props.loja, produto: props.pagina?.produto, pagina: props.pagina?.pagina, aparelho: props.aparelho, periodo: props.periodo, robos: props.robos ? 1 : undefined, ...mudanca,
 }, { preserveScroll: true });
+// Começar do zero (pedido do Lira 2026-11-26): a página mudou de layout e os pontos antigos
+// enganam. Não apaga nada: grava o corte (quem e quando) e a tela passa a ler só dali em diante.
+const zerando = ref(false);
+const zerarPagina = () => {
+    if (!props.pagina || zerando.value) return;
+    const motivo = window.prompt(`Zerar o comportamento de "${props.pagina.rotulo}" a partir de agora?\n\nMapa de cliques, rolagem, sequências e contagens desta página passam a contar só daqui para frente. Os dados antigos ficam guardados.\n\nMotivo (opcional):`, 'Layout novo');
+    if (motivo === null) return;
+    zerando.value = true;
+    router.post('/admin/publicidade/comportamento/zerar', { produto: props.pagina.produto, pagina: props.pagina.pagina, motivo }, {
+        preserveScroll: true,
+        onFinish: () => { zerando.value = false; },
+    });
+};
 const escolherPagina = (valor) => {
     const [produto, pagina] = valor.split('|');
     ir({ produto, pagina });
@@ -338,6 +371,17 @@ onBeforeUnmount(() => { clearTimeout(relogio); clearTimeout(consulta); });
             Onde as pessoas clicam, até onde rolam e como navegam. Anônimo: sem cookie, sem IP, só um código aleatório por aba.
         </p>
 
+        <div v-if="pagina" class="mb-4 flex flex-wrap items-center gap-2 rounded-lg border px-3 py-2 text-sm"
+            :class="corte?.ativo ? 'border-amber-300 bg-amber-50 dark:border-amber-700 dark:bg-amber-900/20' : 'border-slate-200 dark:border-slate-700'">
+            <span v-if="corte?.ativo" class="min-w-0 flex-1">
+                <i class="fas fa-rotate-left mr-1 text-amber-600"></i>
+                <b>{{ pagina.rotulo }}</b>: medindo desde <b>{{ hora(corte.desde) }}</b> ({{ corte.motivo || 'layout novo' }}<template v-if="corte.quem">, zerado por {{ corte.quem }}</template>). Antes disso fica guardado, fora da tela.
+            </span>
+            <span v-else class="min-w-0 flex-1 text-slate-500">Mudou o layout de <b>{{ pagina.rotulo }}</b>? Zere para o mapa não misturar cliques da tela antiga.</span>
+            <button type="button" class="shrink-0 rounded border border-amber-500 px-3 py-1 font-semibold text-amber-700 hover:bg-amber-100 disabled:opacity-50 dark:text-amber-300 dark:hover:bg-amber-900/40"
+                :disabled="zerando" @click="zerarPagina">{{ zerando ? 'Zerando…' : 'Zerar a partir de agora' }}</button>
+        </div>
+
         <div class="grid min-w-0 gap-5 lg:grid-cols-3">
             <!-- Coluna 1: filtros -->
             <div class="min-w-0 space-y-3 text-sm">
@@ -348,7 +392,7 @@ onBeforeUnmount(() => { clearTimeout(relogio); clearTimeout(consulta); });
                 <div>
                     <div class="mb-1 flex items-baseline justify-between text-xs text-slate-500">
                         <span>Páginas ({{ n(paginasDaLoja.length) }})</span>
-                        <span>visitas · carrinho · checkout</span>
+                        <span title="Visitas do site (pessoas) · abas medidas no mapa de cliques · carrinho · checkout">visitas · mapa · carr. · check.</span>
                     </div>
                     <input v-model="buscaPagina" type="search" placeholder="Buscar página ou produto" class="mb-1 w-full rounded border-slate-300 px-2 py-1 text-sm dark:border-slate-600 dark:bg-slate-800">
                     <div class="max-h-64 overflow-y-auto rounded border border-slate-200 dark:border-slate-700">
@@ -357,6 +401,7 @@ onBeforeUnmount(() => { clearTimeout(relogio); clearTimeout(consulta); });
                             :class="ehEscolhida(p) ? 'bg-indigo-50 font-semibold dark:bg-indigo-900/30' : ''" @click="escolherPagina(`${p.produto}|${p.pagina}`)">
                             <span class="min-w-0 flex-1 truncate">{{ p.rotulo }}</span>
                             <span class="shrink-0 tabular-nums">{{ n(p.visitas) }}</span>
+                            <span class="w-6 shrink-0 text-right tabular-nums text-indigo-600 dark:text-indigo-400" title="Abas medidas no mapa de cliques">{{ n(p.medidas) }}</span>
                             <span class="w-14 shrink-0 text-right tabular-nums text-slate-500">{{ n(p.carrinho) }} · {{ n(p.checkout) }}</span>
                         </button>
                         <p v-if="!paginasFiltradas.length" class="px-2 py-2 text-xs text-slate-500">{{ paginasDaLoja.length ? 'Nenhuma página com esse nome.' : 'Sem visitas no período.' }}</p>
@@ -389,7 +434,8 @@ onBeforeUnmount(() => { clearTimeout(relogio); clearTimeout(consulta); });
                 <!-- Funil da loja no período (todas as páginas) -->
                 <section v-if="funil.length" class="rounded-lg border border-slate-200 bg-white p-3 dark:border-slate-700 dark:bg-slate-900">
                     <h2 class="text-sm font-semibold">Funil · {{ LOJAS[loja] }} · {{ periodos[periodo] || periodo }}</h2>
-                    <p class="mb-2 text-xs text-slate-500">Pessoas diferentes, sem robôs e sem a equipe. {{ n(totais[loja]?.paginas) }} páginas acessadas.</p>
+                    <p class="mb-2 text-xs text-slate-500">Todas as páginas da loja (início, checkout, entrar...). Pessoas diferentes, sem robôs, sem a equipe e sem IP de fora do Brasil. {{ n(totais[loja]?.paginas) }} páginas acessadas.</p>
+                    <p v-if="totais[loja]?.medidas != null" class="mb-2 text-xs text-slate-600 dark:text-slate-300">Medidas no mapa de cliques: <b class="tabular-nums">{{ n(totais[loja].medidas) }}</b> abas · visitas do site: <b class="tabular-nums">{{ n(totais[loja].visitas) }}</b> pessoas (o checkout tem medição própria).</p>
                     <ol class="space-y-1.5">
                         <li v-for="d in funil" :key="d.nome">
                             <div class="flex items-baseline justify-between text-xs">
@@ -461,20 +507,43 @@ onBeforeUnmount(() => { clearTimeout(relogio); clearTimeout(consulta); });
 
             <!-- Coluna 3: dados compactos -->
             <div class="min-w-0">
-                <Deferred data="dados">
+                <Deferred :data="['dados', 'funilProduto']">
                     <template #fallback><p class="py-10 text-center text-sm text-slate-500">Lendo os cliques…</p></template>
                     <div v-if="dados" class="space-y-2.5 text-xs">
-                        <div v-if="pagina" class="grid grid-cols-4 gap-2">
+                        <div v-if="pagina" class="grid grid-cols-5 gap-2">
                             <div><div class="text-slate-500">Visitas</div><div class="text-lg font-bold tabular-nums">{{ n(pagina.visitas) }}</div></div>
                             <div><div class="text-slate-500">{{ loja === 'ferrakora' ? 'Comprar' : 'Carrinho' }}</div><div class="text-lg font-bold tabular-nums">{{ n(pagina.carrinho) }}</div></div>
                             <div><div class="text-slate-500">Checkout</div><div class="text-lg font-bold tabular-nums">{{ n(pagina.checkout) }}</div></div>
                             <div><div class="text-slate-500">{{ loja === 'infoprodutos' ? 'Vendas' : 'Pedidos' }}</div><div class="text-lg font-bold tabular-nums">{{ n(pagina.pedidos) }}</div></div>
+                            <!-- Vendidos (2026-11-21): só pedidos pagos; Pedidos conta até Pix não pago. -->
+                            <div title="Pedidos pagos (pago, enviado ou entregue) no período"><div class="text-slate-500">Vendidos</div><div class="text-lg font-bold tabular-nums text-emerald-700 dark:text-emerald-400">{{ n(pagina.vendidos) }}</div><div v-if="pagina.vendidos_total != null" class="text-[11px] text-slate-500">{{ n(pagina.vendidos_total) }} desde o início</div></div>
                         </div>
+                        <!-- Funil até o pedido, cruzando o checkout (2026-11-23) -->
+                        <section v-if="funilProduto?.etapas?.length" class="rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-900">
+                            <h2 class="text-sm font-semibold">Funil desta página até o pedido</h2>
+                            <p class="mb-1.5 text-slate-500">Pessoas diferentes, {{ celular ? 'no celular' : 'no computador' }}, sem robôs e sem a equipe. % = de quem passou da etapa anterior.</p>
+                            <ol class="space-y-1">
+                                <li v-for="e in etapasDoFunil" :key="e.chave" class="rounded px-1 py-0.5" :class="funilProduto.maior_queda === e.chave ? 'bg-rose-50 ring-1 ring-rose-300 dark:bg-rose-900/20 dark:ring-rose-700' : ''">
+                                    <div class="flex items-baseline justify-between gap-2">
+                                        <span class="min-w-0">{{ e.nome }}<span v-if="e.escopo !== 'pessoa'" class="ml-1 text-[10px] text-amber-600 dark:text-amber-400">({{ ESCOPOS[e.escopo] }})</span></span>
+                                        <span class="shrink-0"><b class="tabular-nums">{{ n(e.pessoas) }}</b><span v-if="e.taxa !== null" class="ml-1 text-slate-500">({{ pct(e.taxa) }})</span></span>
+                                    </div>
+                                    <div class="h-1.5 rounded bg-slate-100 dark:bg-slate-800"><div class="h-1.5 rounded" :class="funilProduto.maior_queda === e.chave ? 'bg-rose-500' : 'bg-indigo-500'" :style="{ width: `${e.largura}%` }"></div></div>
+                                    <p v-if="funilProduto.maior_queda === e.chave" class="mt-0.5 text-[11px] font-semibold text-rose-600 dark:text-rose-400">Maior queda: {{ n(e.perdeu) }} pessoas pararam aqui</p>
+                                </li>
+                            </ol>
+                            <div v-if="funilProduto.erros?.length" class="mt-2">
+                                <div class="text-slate-500">Erros vistos no checkout (quem estava com o produto)</div>
+                                <ul class="space-y-0.5"><li v-for="er in funilProduto.erros" :key="er.nome" class="flex justify-between"><span>{{ er.nome }}</span><span class="tabular-nums">{{ n(er.pessoas) }}</span></li></ul>
+                            </div>
+                            <p class="mt-1.5 text-[11px] text-slate-400">{{ funilProduto.nota }}</p>
+                        </section>
+
                         <div class="flex gap-4">
                             <div><div class="text-slate-500">Medidas no mapa</div><div class="text-base font-bold tabular-nums">{{ n(dados.visitas) }}</div></div>
                             <div><div class="text-slate-500">Tempo médio</div><div class="text-base font-bold">{{ dados.tempo_medio !== null ? `${dados.tempo_medio} s` : '-' }}</div></div>
                         </div>
-                        <p v-if="!dados.visitas" class="text-slate-500">Esta página ainda não tem medição de cliques (o mapa só aparece onde a tag de medição roda). As visitas vêm do registro de acessos.</p>
+                        <p v-if="!dados.visitas" class="text-slate-500">Nenhuma visita medida no mapa nesta página e aparelho no período. Desde 26/11 toda página da loja é medida (menos o checkout, que tem medição própria); visitas antigas de páginas que não eram produto não têm cliques.</p>
 
                         <section class="rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-900">
                             <h2 class="mb-1.5 text-sm font-semibold">Onde clicam</h2>

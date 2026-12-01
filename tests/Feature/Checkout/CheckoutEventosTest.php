@@ -153,4 +153,102 @@ class CheckoutEventosTest extends TestCase
             ])
             ->assertSuccessful();
     }
+
+    public function test_eventos_do_botao_do_cupom_sao_gravados_sem_o_codigo(): void
+    {
+        $this->enviar(['pagina' => 'abc123def456', 'eventos' => [
+            ['evento' => 'cupom_clicou', 'campo' => 'cupom'],
+            ['evento' => 'cupom_erro', 'campo' => 'cupom'],
+            ['evento' => 'cupom_clicou', 'campo' => 'cupom'],
+            ['evento' => 'cupom_aplicado', 'campo' => 'cupom'],
+        ]])->assertNoContent();
+
+        $this->assertSame(
+            ['cupom_clicou', 'cupom_erro', 'cupom_clicou', 'cupom_aplicado'],
+            CheckoutEvento::orderBy('id')->pluck('evento')->all(),
+        );
+        foreach (CheckoutEvento::all() as $evento) {
+            $linha = $evento->getAttributes();
+            $this->assertSame('cupom', $linha['campo']);
+            $this->assertNull($linha['valor']);
+            $this->assertNull($linha['rolagem']);
+        }
+    }
+
+    public function test_evento_do_cupom_com_o_codigo_digitado_e_recusado(): void
+    {
+        // O código no lugar do campo, numa chave a mais ou sem o campo: lote recusado inteiro.
+        foreach ([
+            ['evento' => 'cupom_clicou', 'campo' => 'BLACKFRIDAY'],
+            ['evento' => 'cupom_aplicado', 'campo' => 'cupom', 'codigo' => 'BLACKFRIDAY'],
+            ['evento' => 'cupom_erro', 'campo' => 'cupom', 'valor' => 10],
+            ['evento' => 'cupom_erro'],
+            ['evento' => 'cupom_aplicado', 'campo' => 'nome'],
+        ] as $evento) {
+            $this->enviar(['pagina' => 'abc123def456', 'eventos' => [['evento' => 'abriu'], $evento]])->assertStatus(422);
+        }
+
+        $this->assertSame(0, CheckoutEvento::count());
+    }
+
+    public function test_eventos_do_alerta_do_whatsapp_sao_gravados_sem_o_numero(): void
+    {
+        $this->enviar(['pagina' => 'abc123def456', 'eventos' => [
+            ['evento' => 'whatsapp_alerta_ddd55', 'campo' => 'celular'],
+            ['evento' => 'whatsapp_corrigiu', 'campo' => 'celular'],
+            ['evento' => 'whatsapp_confirmou', 'campo' => 'celular'],
+        ]])->assertNoContent();
+
+        $this->assertSame(3, CheckoutEvento::where('campo', 'celular')->whereNull('valor')->count());
+
+        foreach ([
+            ['evento' => 'whatsapp_corrigiu', 'campo' => '11987654321'],
+            ['evento' => 'whatsapp_corrigiu', 'campo' => 'celular', 'numero' => '11987654321'],
+            ['evento' => 'whatsapp_alerta_ddd55', 'campo' => 'cupom'],
+        ] as $evento) {
+            $this->enviar(['pagina' => 'abc123def456', 'eventos' => [$evento]])->assertStatus(422);
+        }
+        $this->assertSame(3, CheckoutEvento::count());
+    }
+
+    public function test_motivo_do_erro_no_cartao_da_lista_fechada_e_gravado(): void
+    {
+        // Pedido 2026-11-24: o motivo vem em "valor" só no erro do cartão e vai para a coluna motivo.
+        $this->enviar(['pagina' => 'abc123def456', 'eventos' => [
+            ['evento' => 'finalizar'],
+            ['evento' => 'erro', 'campo' => 'cartao', 'valor' => 'validade'],
+            ['evento' => 'erro', 'campo' => 'cartao', 'valor' => 'nao_carregou'],
+            ['evento' => 'erro', 'campo' => 'cartao'],
+        ]])->assertNoContent();
+
+        $this->assertSame(['validade', 'nao_carregou', null], CheckoutEvento::where('evento', 'erro')->orderBy('id')->pluck('motivo')->all());
+        $this->assertSame(3, CheckoutEvento::where('evento', 'erro')->whereNull('valor')->count());
+
+        foreach (CheckoutEvento::MOTIVOS_CARTAO as $motivo) {
+            $this->enviar(['pagina' => 'abc123def456', 'eventos' => [['evento' => 'erro', 'campo' => 'cartao', 'valor' => $motivo]]])->assertNoContent();
+        }
+        $this->assertSame(3 + count(CheckoutEvento::MOTIVOS_CARTAO), CheckoutEvento::where('evento', 'erro')->count());
+    }
+
+    public function test_motivo_fora_da_lista_ou_fora_do_cartao_recusa_o_lote(): void
+    {
+        foreach ([
+            // Texto livre / número do cartão no lugar do código.
+            ['evento' => 'erro', 'campo' => 'cartao', 'valor' => 'expirou em 12/29'],
+            ['evento' => 'erro', 'campo' => 'cartao', 'valor' => '4111111111111111'],
+            ['evento' => 'erro', 'campo' => 'cartao', 'valor' => 4111],
+            ['evento' => 'erro', 'campo' => 'cartao', 'valor' => null],
+            ['evento' => 'erro', 'campo' => 'cartao', 'valor' => ['validade']],
+            // Motivo só no cartão.
+            ['evento' => 'erro', 'campo' => 'cpf', 'valor' => 'documento'],
+            ['evento' => 'erro', 'campo' => 'pagamento', 'valor' => 'outro'],
+            // Motivo em outro evento.
+            ['evento' => 'foco', 'campo' => 'cartao', 'valor' => 'cvv'],
+            ['evento' => 'erro', 'campo' => 'cartao', 'motivo' => 'cvv'],
+        ] as $evento) {
+            $this->enviar(['pagina' => 'abc123def456', 'eventos' => [['evento' => 'finalizar'], $evento]])->assertStatus(422);
+        }
+
+        $this->assertSame(0, CheckoutEvento::count());
+    }
 }

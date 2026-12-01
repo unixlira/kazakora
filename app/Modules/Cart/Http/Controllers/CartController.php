@@ -2,15 +2,19 @@
 
 namespace App\Modules\Cart\Http\Controllers;
 
-use App\Modules\Analytics\Models\CheckoutEvento;
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\TrackSiteVisit;
+use App\Modules\Analytics\Models\CheckoutEvento;
 use App\Modules\Cart\Models\CarrinhoAbandonadoSequencia;
 use App\Modules\Cart\Models\CartSnapshot;
-use App\Modules\Cart\Support\Sequencia\ParadasSequencia;
+use App\Modules\Marketing\Support\ForaDoMarketing;
 use App\Modules\WhatsApp\Support\WhatsAppNumeros;
 use App\Support\SiteAtual;
 use App\Modules\Cart\Support\CartManager;
 use App\Modules\Catalog\Models\Product;
+use App\Modules\Checkout\Http\Controllers\CheckoutController;
+use App\Modules\Checkout\Models\Coupon;
+use App\Modules\Checkout\Support\BlackFriday;
 use App\Modules\Checkout\Jobs\EnviarEventoMetaJob;
 use App\Services\Meta\ConversoesMeta;
 use Illuminate\Http\RedirectResponse;
@@ -25,16 +29,40 @@ class CartController extends Controller
     {
     }
 
-    public function index(): Response
+    public function index(Request $request): Response
     {
         // Abriu o carrinho no meio de uma compra direta ("Alterar itens do
         // carrinho"): o item dela vai para o carrinho normal, não some.
         $this->cart->levarCompraDiretaParaCarrinho();
 
+        $items = $this->cart->items();
+        // Black Friday automática (2026-11-24): carrinho recuperado ou aberto já leva o BLACKFRIDAY.
+        BlackFriday::aplicarNoRascunho($request->session(), $items, $request->user());
+
         return Inertia::render('Cart/Index', [
-            'items' => $this->cart->items(),
+            'items' => $items,
             'total' => $this->cart->total(),
+            'cupomBlackFriday' => $this->cupomBlackFriday($request, $items),
         ]);
+    }
+
+    /**
+     * Linha "Cupom BLACKFRIDAY -R$ X" do carrinho, com a conta do checkout
+     * (base sem Oferta do Dia/Relâmpago). Null quando o cupom do rascunho não
+     * é o da Black Friday automática.
+     *
+     * @return array{code: string, valor: float}|null
+     */
+    private function cupomBlackFriday(Request $request, $items): ?array
+    {
+        $cupom = BlackFriday::cupom();
+        $codigo = Coupon::normalizar($request->session()->get(CheckoutController::SESSION_KEY.'.coupon_code') ?? '');
+        if (! $cupom || $codigo !== $cupom->code) {
+            return null;
+        }
+        $valor = $cupom->discountFor(Coupon::baseDosItens($items, $cupom));
+
+        return $valor > 0 ? ['code' => $cupom->code, 'valor' => $valor] : null;
     }
 
     public function store(Request $request): RedirectResponse
@@ -52,8 +80,10 @@ class CartController extends Controller
 
         $quantidade = min($data['quantity'], $product->stock);
         $this->cart->add($product->id, $quantidade);
+        // Black Friday automática (2026-11-24): o BLACKFRIDAY entra junto com o produto.
+        BlackFriday::aplicarNoRascunho($request->session(), $this->cart->items(), $request->user());
         $this->addToCartNaMeta($request, $product, $quantidade);
-        CheckoutEvento::naPaginaDoProduto($request, CheckoutEvento::PRODUTO_CARRINHO, $product->id);
+        $this->registrarNoFunil($request, $product->id);
 
         return back()->with('success', 'Produto adicionado ao carrinho.');
     }
@@ -100,15 +130,17 @@ class CartController extends Controller
 
     /**
      * "Não quero mais receber" do e-mail da sequência de carrinho abandonado
-     * (2026-11-21): para a sequência dessa pessoa em todas as lojas.
+     * (2026-11-21): tira o e-mail do marketing por e-mail (carrinho, Caderno,
+     * cupons). O WhatsApp tem o próprio botão Sair.
      */
-    public function pararSequencia(int $registro, ParadasSequencia $paradas): RedirectResponse
+    public function pararSequencia(int $registro, ForaDoMarketing $foraDoMarketing): RedirectResponse
     {
         $carrinho = CarrinhoAbandonadoSequencia::find($registro);
 
         if ($carrinho) {
-            $paradas->pediuParar($carrinho->email);
-            if (! $carrinho->fresh()->parado) {
+            // Link do e-mail: sai só do marketing por e-mail; o WhatsApp segue (28/11/2026).
+            $foraDoMarketing->sairDoEmail($carrinho->email, ForaDoMarketing::ORIGEM_EMAIL_CARRINHO);
+            if (! $carrinho->fresh()->parado && $foraDoMarketing->saiuDeTodosOsCanais($carrinho->email, $carrinho->telefone)) {
                 $carrinho->parar(CarrinhoAbandonadoSequencia::PAROU_PEDIU);
             }
         }
@@ -117,7 +149,7 @@ class CartController extends Controller
             return redirect()->away(WhatsAppNumeros::site(WhatsAppNumeros::FERRAKORA));
         }
 
-        return redirect()->route('catalogo.inicio')->with('success', 'Pronto! Não vamos mais mandar mensagens sobre esse carrinho.');
+        return redirect()->route('catalogo.inicio')->with('success', 'Pronto! Você não vai mais receber nossas mensagens de ofertas.');
     }
 
     /**
@@ -140,9 +172,30 @@ class CartController extends Controller
         $quantidade = min($data['quantity'], $product->stock);
         $this->cart->iniciarCompraDireta($product->id, $quantidade);
         $this->addToCartNaMeta($request, $product, $quantidade);
-        CheckoutEvento::naPaginaDoProduto($request, CheckoutEvento::PRODUTO_COMPRAR, $product->id);
+        $this->registrarNoFunil($request, $product->id);
 
         return redirect()->route('finalizacao.entrega');
+    }
+
+    /**
+     * Funil da tela Comportamento (2026-11-20): quem pôs o produto no carrinho
+     * ou clicou em COMPRAR AGORA. Só o visitante, o aparelho e o id do
+     * produto (docs/privacidade-e-cookies.md); nunca quebra a compra.
+     */
+    private function registrarNoFunil(Request $request, int $produtoId): void
+    {
+        rescue(function () use ($request, $produtoId) {
+            if (! TrackSiteVisit::dominioDaLoja($request) || TrackSiteVisit::naoENavegador($request)) {
+                return;
+            }
+            CheckoutEvento::create([
+                'visitor_id' => CheckoutEvento::visitante($request),
+                'user_id' => $request->user()?->id,
+                'evento' => CheckoutEvento::PRODUTO_CARRINHO,
+                'campo' => (string) $produtoId,
+                'dispositivo' => TrackSiteVisit::dispositivo((string) $request->userAgent()),
+            ]);
+        }, null, false);
     }
 
     /**

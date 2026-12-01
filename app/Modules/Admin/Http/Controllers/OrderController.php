@@ -15,6 +15,7 @@ use App\Modules\Checkout\Support\EnderecoDoPedido;
 use App\Modules\Checkout\Support\FreteEmbutido;
 use App\Modules\Checkout\Support\MotivoRecusaMercadoPago;
 use App\Modules\Checkout\Support\SituacaoDoPagamento;
+use App\Modules\Financeiro\Support\GruposDeCanais;
 use App\Modules\Fiscal\Models\Invoice;
 use App\Modules\Inventory\Models\StockMovement;
 use App\Modules\Inventory\Support\StockManager;
@@ -83,6 +84,9 @@ class OrderController extends Controller
             $marketplace = '';
         }
 
+        $grupo = (string) $request->query('grupo', '');
+        $grupo = array_key_exists($grupo, GruposDeCanais::SLUGS) ? $grupo : '';
+
         $de = $this->dataDoFiltro($request->query('de'));
         $ate = $this->dataDoFiltro($request->query('ate'));
         $busca = BuscaDePedidos::normalizar(is_string($request->query('search')) ? $request->query('search') : '');
@@ -111,6 +115,9 @@ class OrderController extends Controller
             // 'loja' = só kazakora.com; FerraKora/Beauty Kora pelo site_origem;
             // marketplaces pelo origin (TikTok Shop e Amazon via Bling inclusive).
             ->when($marketplace !== '', fn ($query) => Order::filtrarCanal($query, $marketplace))
+            // "Ver todos" do card de últimos pedidos (25/11/2026): o grupo
+            // inteiro (ex.: ?grupo=ecommerces = os três sites).
+            ->when($marketplace === '' && $grupo !== '', fn ($query) => Order::filtrarCanal($query, GruposDeCanais::canais($grupo)))
             ->when(in_array($request->query('status'), self::STATUSES, true), fn ($query) => $query->whereIn('status', self::statusDoFiltro($request->query('status'))))
             ->when($de, fn ($query) => $query->where('created_at', '>=', $de->copy()->startOfDay()))
             ->when($ate, fn ($query) => $query->where('created_at', '<=', $ate->copy()->endOfDay()))
@@ -145,6 +152,7 @@ class OrderController extends Controller
                 'search' => $busca,
                 'de' => $de?->toDateString(),
                 'ate' => $ate?->toDateString(),
+                'grupo' => $grupo,
             ],
         ]);
     }
@@ -204,6 +212,9 @@ class OrderController extends Controller
             'operationStatement' => $this->operationStatement($order),
             'detalhe' => $this->detalheCompleto($order),
             'cancelamento' => $cancelamento->previa($order),
+            // Rastreio internacional completo (dropshipping, 28/11/2026).
+            'rastreioInternacional' => \App\Modules\Checkout\Rastreio\TraducaoDoRastreio::paraAdmin($order->rastreioInternacional),
+            'rastreioInternacionalLigado' => app(\App\Modules\Checkout\Rastreio\RastreiosInternacionais::class)->ligado(),
             'auditLogs' => AuditLog::query()
                 ->where('entity', class_basename(Order::class))
                 ->where('entity_id', $order->id)
@@ -584,11 +595,37 @@ class OrderController extends Controller
             return back()->with('error', 'TikTok Shop: etiqueta é tratada manualmente direto no painel do TikTok (geração automática via Bling exige plano pago). Esse botão fica desligado pra esse canal pra não duplicar etiqueta.');
         }
 
+        // Venda do site (pedido do Lira 25/11/2026): a etiqueta não vem de marketplace, é comprada
+        // pela loja no Melhor Envio. Se a compra falhou antes (ex.: sem saldo na carteira), o botão
+        // tenta comprar de novo agora, em vez de só procurar uma etiqueta que ainda não existe.
+        if ($shipment->channel === Order::ORIGIN_STORE) {
+            $melhorEnvio = app(\App\Modules\Marketplace\Support\MelhorEnvioAutoShipping::class);
+            $envio = $melhorEnvio->doPedido($order);
+            if ($envio && ! $melhorEnvio->geradaPara($order)) {
+                try {
+                    $melhorEnvio->confirm($order);
+                } catch (\Throwable $e) {
+                    return back()->with('error', 'Melhor Envio recusou a compra da etiqueta: '.\Illuminate\Support\Str::limit($e->getMessage(), 200).' O sistema continua tentando sozinho.');
+                }
+            }
+        }
+
         $ready = app(LabelFetchService::class)->attempt($shipment);
 
-        return $ready
-            ? back()->with('success', 'Etiqueta ficou pronta agora e está guardada — imprime quando a separação for concluída no KoraSync.')
-            : back()->with('error', "O {$shipment->channel} ainda não liberou a etiqueta desse envio. Isso é decidido do lado do canal (Shopee/Mercado Livre), não é algo que dá pra forçar — o sistema continua tentando sozinho automaticamente.");
+        if ($ready) {
+            return back()->with('success', 'Etiqueta ficou pronta agora e está guardada — imprime quando a separação for concluída no KoraSync.');
+        }
+
+        if ($shipment->channel === Order::ORIGIN_STORE) {
+            return back()->with('error', 'A etiqueta desta venda do site ainda não ficou pronta (Melhor Envio, Correios ou J3, conforme o envio do pedido). O sistema continua tentando sozinho a cada poucos minutos.');
+        }
+
+        $canal = [
+            MarketplaceAccount::CHANNEL_SHOPEE => 'Shopee',
+            MarketplaceAccount::CHANNEL_MERCADO_LIVRE => 'Mercado Livre',
+        ][$shipment->channel] ?? ucfirst(str_replace('_', ' ', $shipment->channel));
+
+        return back()->with('error', "A {$canal} ainda não liberou a etiqueta desse envio. Isso é decidido do lado do canal, não dá pra forçar — o sistema continua tentando sozinho automaticamente.");
     }
 
     /**
@@ -622,6 +659,10 @@ class OrderController extends Controller
 
             if ($alternativo !== $caminho && Storage::disk('local')->exists($alternativo)) {
                 $caminho = $alternativo;
+            } elseif (str_ends_with((string) $shipment->raw_label_path, '.pdf') && Storage::disk('local')->exists($shipment->raw_label_path)) {
+                // Melhor Envio (2026-11-14): a etiqueta como veio dele, sem o
+                // logo da loja, fica no arquivo bruto do envio.
+                $caminho = $shipment->raw_label_path;
             }
         }
 
@@ -811,6 +852,13 @@ class OrderController extends Controller
                 'preco' => (float) $item->product_price,
                 'subtotal' => (float) $item->subtotal,
                 'tipo' => $item->item_type,
+                // "Compre 1, o 2º sai por R$ X" (LeveDois, 27/11/2026): registro da 2ª unidade.
+                'leve2' => $item->leve2_unidades ? [
+                    'unidades' => (int) $item->leve2_unidades,
+                    'preco_normal' => (float) $item->leve2_preco_normal,
+                    'preco' => (float) $item->leve2_preco,
+                    'desconto' => (float) $item->leve2_desconto,
+                ] : null,
             ])->values(),
             'valores' => [
                 'subtotal' => (float) $order->subtotal,
@@ -822,6 +870,10 @@ class OrderController extends Controller
                 'frete' => (float) $order->shipping_cost,
                 // Quanto a loja paga de frete (2026-11-14): frete grátis para o cliente tem custo para a loja.
                 'frete_custo' => CustoDoFrete::doPedido($order),
+                // Etiqueta do Melhor Envio guardada como veio dele (2026-11-14): botão "Etiqueta original".
+                'etiqueta_original' => $order->origin === Order::ORIGIN_STORE
+                    && $order->melhorEnvioEnvio !== null
+                    && str_ends_with((string) $order->channelShipment?->raw_label_path, '.pdf'),
                 'cupom' => $order->coupon_code,
                 // discount_amount já soma Pix e desconto da plataforma (mesma
                 // conta da área do cliente, CheckoutController::showOrder).
@@ -917,9 +969,7 @@ class OrderController extends Controller
                 'servico' => $pre?->service_label,
                 'metodo_no_canal' => $shipment?->shipping_method,
                 'rastreio' => $rastreio,
-                'rastreio_url' => $rastreio && preg_match('/^[A-Z]{2}\d{9}[A-Z]{2}$/', $rastreio)
-                    ? 'https://rastreamento.correios.com.br/app/index.php?objetos='.$rastreio
-                    : null,
+                'rastreio_url' => \App\Support\LinkRastreio::url($rastreio),
                 'rastreio_cliente_url' => route('rastreio.ver', $order->trackingRef()),
                 'canal' => $shipment ? [
                     'id_no_canal' => $shipment->external_shipment_id,

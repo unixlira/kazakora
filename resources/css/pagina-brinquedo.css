@@ -59,6 +59,16 @@
 .pd2.pg-brinquedo .compra > .pb-escolha, .pd2.pg-brinquedo .compra > .preco { order: 5; }
 .pd2.pg-brinquedo .compra > .acao { order: 6; }
 .pd2.pg-brinquedo .compra > .pb-selos { order: 7; }
+.pd2.pg-brinquedo .compra > .pb-aviso { order: 6; }
+/* Cupom do dia depois dos cartões de garantia, discreto (pedido do Lira 29/11/2026). */
+.pd2.pg-brinquedo .compra > .leve-dois { margin: 12px 0 0; font-size: 12.5px; padding: 8px 10px; }
+.pd2.pg-brinquedo .kb-nota { margin: 2px 2px 0; font: 600 11.5px/1.35 var(--corpo); color: var(--muted); }
+.pd2.pg-brinquedo .kb-nota-grade { text-align: center; max-width: 720px; margin: 14px auto 0; font-size: 12.5px; }
+/* Black Friday real na caixa de kits e aviso de entrega (29/11/2026) */
+.pd2.pg-brinquedo .pb-aviso { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: center; gap: 10px; margin: 14px 0 0; padding: 10px 12px; border: 2px solid #21a346; border-radius: 14px; background: #eefaf1; color: var(--ink); }
+.pd2.pg-brinquedo .pb-aviso-ico { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; background: #21a346; color: #fff; }
+.pd2.pg-brinquedo .pb-aviso p { margin: 0; font: 500 13.5px/1.35 var(--corpo); }
+.pd2.pg-brinquedo .pb-aviso b { font-family: var(--display); font-weight: 700; color: #157a33; }
 .pd2.pg-brinquedo .compra > .prazo-cep { display: none !important; }
 .pd2.pg-brinquedo .compra .estrelas { color: #f5a623; }
 
@@ -73,16 +83,24 @@
 
 /* card de campanha (527 x 90 no computador, 342 x 90 no celular; faixa de 6 px no topo; selo 10 px
    girado; título 19 Fredoka; linha 11,5; cronômetro 36 x 38 com 5 px entre as caixinhas) */
-.pd2.pg-brinquedo .pb-bf { order: 4; position: relative; overflow: hidden; display: flex; align-items: center; gap: 10px; background: var(--ink); color: #fff; border-radius: 18px; padding: 18px 12px 12px; margin: 6px 0 16px; box-shadow: 0 5px 0 #000; }
-.pd2.pg-brinquedo .pb-bf::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: repeating-linear-gradient(90deg, #ef4136 0 22px, #ffc21a 22px 44px, #2f80ed 44px 66px, #21a346 66px 88px); }
+.pd2.pg-brinquedo .pb-bf { order: 4; position: relative; overflow: hidden; display: flex; align-items: center; gap: 10px; background: var(--ink); color: #fff; border-radius: 18px; padding: 14px 12px 12px; margin: 6px 0 16px; box-shadow: 0 5px 0 #000; }
+.pd2.pg-brinquedo .pb-bf::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 5px; background: repeating-linear-gradient(90deg, #ef4136 0 22px, #ffc21a 22px 44px, #2f80ed 44px 66px, #21a346 66px 88px); }
 .pd2.pg-brinquedo .pb-bf-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
 .pd2.pg-brinquedo .pb-bf-tag { display: inline-block; background: var(--amarelo); color: var(--ink); font: 800 10px/1 var(--corpo); letter-spacing: .14em; text-transform: uppercase; padding: 4px 6px; border-radius: 5px; margin-bottom: 5px; transform: rotate(-4deg); animation: pbwiggle 2.5s ease-in-out infinite; }
 .pd2.pg-brinquedo .pb-bf-txt b { font: 600 19px/1.1 var(--display); color: #fff; white-space: nowrap; }
 .pd2.pg-brinquedo .pb-bf-txt small { font: 700 11.5px/1.3 var(--corpo); color: rgba(255, 255, 255, .7); margin-top: 2px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
-.pd2.pg-brinquedo .pb-bf-timer { flex: 0 0 auto; display: flex; gap: 5px; }
-.pd2.pg-brinquedo .pb-bf-timer span { width: 36px; background: #fff; color: var(--ink); border-radius: 9px; padding: 6px 0 5px; text-align: center; font: 800 8px/1 var(--corpo); text-transform: uppercase; letter-spacing: .04em; }
-.pd2.pg-brinquedo .pb-bf-timer b { display: block; font: 600 16px/1 var(--display); margin-bottom: 3px; }
-@media (max-width: 767px) { .pd2.pg-brinquedo .pb-bf-timer span { width: 33px; } }
+.pd2.pg-brinquedo .pb-bf-timer { flex: 0 0 auto; display: flex; gap: 4px; }
+.pd2.pg-brinquedo .pb-bf-timer span { width: 36px; background: #fff; color: var(--ink); border-radius: 9px; padding: 6px 0 5px; text-align: center; font: 800 8px/1 var(--corpo); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+.pd2.pg-brinquedo .pb-bf-timer b { display: block; font: 600 16px/1 var(--display); margin-bottom: 3px; color: var(--ink); }
+/* Card de Natal (01/12/2026): listra de bengala doce no topo, fundo noturno com neve e presente à direita. */
+.pd2.pg-brinquedo .pb-natal { background-color: #161a2c; background-image: radial-gradient(rgba(255, 255, 255, .13) 1.2px, transparent 1.6px); background-size: 16px 16px; padding: 16px 14px 12px; }
+.pd2.pg-brinquedo .pb-natal::before { height: 6px; background: repeating-linear-gradient(-45deg, #ef4136 0 8px, #fff 8px 16px, #21a346 16px 24px, #fff 24px 32px); }
+.pd2.pg-brinquedo .pb-natal-tag { display: inline-flex; align-items: center; gap: 5px; background: #ef4136; color: #fff; font: 800 11px/1 var(--corpo); padding: 5px 8px; border-radius: 6px; margin-bottom: 6px; }
+.pd2.pg-brinquedo .pb-natal-tag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: pbpisca 1.2s ease-in-out infinite; }
+.pd2.pg-brinquedo .pb-natal .pb-bf-txt b { white-space: normal; }
+.pd2.pg-brinquedo .pb-natal-presente { flex: 0 0 auto; width: 44px; height: 44px; animation: pbwiggle 2.5s ease-in-out infinite; }
+@keyframes pbpisca { 50% { opacity: .25; } }
+/* Medidas da referência (29/11/2026): caixinhas de 36 px também no celular. */
 
 /* "Escolha seu kit": cartões 527 x 104 */
 .pd2.pg-brinquedo .pb-escolha { margin: 0 0 16px; }
@@ -105,7 +123,7 @@
 .pd2.pg-brinquedo .kb-pilula { font: 800 11.5px/1 var(--corpo); padding: 6px 8px; border-radius: 8px; white-space: nowrap; }
 .pd2.pg-brinquedo .kb-pilula.azul { background: #e3eefd; color: #1f5fbf; }
 .pd2.pg-brinquedo .kb-pilula.verde { background: #e4f6e9; color: var(--verde-d); }
-.pd2.pg-brinquedo .kb-selo { position: absolute; top: -12px; right: 14px; display: inline-flex; gap: 4px; align-items: center; font: 800 10.5px/1 var(--corpo); letter-spacing: .07em; text-transform: uppercase; padding: 6px 10px; border-radius: 8px; box-shadow: 0 2px 0 rgba(0, 0, 0, .25); }
+.pd2.pg-brinquedo .kb-selo { position: absolute; top: -12px; left: 50%; transform: translateX(-50%); white-space: nowrap; display: inline-flex; gap: 4px; align-items: center; font: 800 10.5px/1 var(--corpo); letter-spacing: .07em; text-transform: uppercase; padding: 6px 10px; border-radius: 8px; box-shadow: 0 2px 0 rgba(0, 0, 0, .25); }
 .pd2.pg-brinquedo .tom-escuro { background: var(--ink); color: #fff; }
 .pd2.pg-brinquedo .tom-amarelo { background: var(--amarelo); color: var(--ink); }
 .pd2.pg-brinquedo .tom-verde { background: var(--verde); color: #fff; }
@@ -356,6 +374,8 @@
 .pd2.pg-brinquedo .pb-faq-toggle::-webkit-details-marker { display: none; }
 .pd2.pg-brinquedo .pb-faq-seta { flex: 0 0 28px; height: 28px; border-radius: 9px; background: var(--amarelo); color: var(--ink); display: grid; place-items: center; transition: transform .25s; }
 .pd2.pg-brinquedo .pb-faq-item.aberto .pb-faq-seta, .pd2.pg-brinquedo .pb-detalhes[open] .pb-faq-seta { transform: rotate(180deg); }
+.pd2.pg-brinquedo .pb-bonus-pdf { margin-top: 18px; }
+.pd2.pg-brinquedo .pb-bonus-pdf img { display: block; width: 100%; max-width: 900px; height: auto; margin: 10px auto; border-radius: 14px; }
 .pd2.pg-brinquedo .pb-faq-body { padding: 0 20px 18px; font: 400 15.5px/1.6 var(--corpo); color: var(--muted); animation: pbpop .3s both; }
 .pd2.pg-brinquedo .pb-faq-body h3 { font-size: 16px; margin: 12px 0 4px; color: var(--ink); }
 .pd2.pg-brinquedo .pb-faq-body ul { margin: 0 0 8px; padding-left: 18px; }

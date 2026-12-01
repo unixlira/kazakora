@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\User;
 use App\Modules\Cart\Mail\CarrinhoAbandonado;
+use App\Modules\Marketing\Support\ForaDoMarketing;
 use App\Modules\Cart\Models\CartSnapshot;
 use App\Modules\Cart\Support\LembreteCarrinho;
 use App\Modules\Checkout\Models\Order;
@@ -51,7 +52,8 @@ class LembrarCarrinhosAbandonados extends Command
         $cliente = $carrinho->user ?? User::where('email', $email)->first();
 
         if (! $email || empty($carrinho->itens) || $this->jaComprou($carrinho, $cliente, $email)
-            || ($cliente && $cliente->recebe_promocoes === false)) {
+            || ($cliente && $cliente->recebe_promocoes === false)
+            || app(ForaDoMarketing::class)->saiuDoEmail($email)) {
             $carrinho->forceFill(['lembretes_parados' => true])->save();
 
             return false;

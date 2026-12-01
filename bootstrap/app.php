@@ -102,6 +102,9 @@ return Application::configure(basePath: dirname(__DIR__))
             'abilities' => CheckAbilities::class,
             'ability' => CheckForAnyAbility::class,
             'api.partner.active' => EnsureApiPartnerIsActive::class,
+            // Um contador por rota (27/11/2026): o padrão do Laravel somava todas as
+            // rotas do mesmo IP e o "Finalizar" do checkout voltava 429. Ver LimitePorRota.
+            'throttle' => \App\Http\Middleware\LimitePorRota::class,
         ]);
 
         // log.api precisa rodar POR FORA do auth pra registrar os 401/403
@@ -124,19 +127,21 @@ return Application::configure(basePath: dirname(__DIR__))
             'api/mercadopago/webhook',
             'api/shopee/webhook',
             'api/webhooks/whatsapp',
+            'api/webhooks/17track',
             'api/whatsapp/webhook',
             'api/bling/webhook',
             // sendBeacon não manda o X-XSRF-TOKEN; a rota só grava contagem
             // anônima, confere Origin/Sec-Fetch-Site e tem limite por minuto
             // (CheckoutEventosController, 2026-10-23).
             'finalizacao/eventos',
-            // Cliques nos selos do rodapé, mesmo motivo (SeloCliqueController, 2026-10-25).
-            'selos/clique',
+            // Saída da newsletter com 1 clique (RFC 8058): o Gmail/Yahoo manda
+            // POST sem token; a rota só descadastra o dono do token.
+            'newsletter/sair/*',
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(
-            fn (Request $request) => $request->is('api/*') || ($request->expectsJson() && ($request->is('blog/*') || $request->is('admin/editorial/*'))),
+            fn (Request $request) => $request->is('api/*') || ($request->expectsJson() && ($request->is('blog/*') || $request->is('admin/editorial/*') || $request->is('newsletter'))),
         );
 
         // Pedido 2026-10-18: visitante deslogado que bate numa página restrita

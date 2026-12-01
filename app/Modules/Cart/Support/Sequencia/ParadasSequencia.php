@@ -6,28 +6,48 @@ use App\Models\User;
 use App\Modules\Cart\Models\CarrinhoAbandonadoSequencia as Registro;
 use App\Modules\Checkout\Models\LeadCheckout;
 use App\Modules\Checkout\Models\Order;
+use App\Modules\Marketing\Support\ForaDoMarketing;
 use App\Modules\WhatsApp\Support\WhatsAppPhone;
 
 /**
  * Quando a sequência de carrinho abandonado para (pedido do Lira 21/11/2026):
- * - comprou: pedido do mesmo e-mail, telefone ou usuário depois do abandono,
- *   ou o lead do checkout virou "convertido";
- * - pediu_parar: respondeu "parar"/"sair" no WhatsApp ou clicou no
- *   descadastro do e-mail;
+ * - comprou: QUALQUER pedido PAGO (pago, enviado ou entregue) do mesmo e-mail,
+ *   telefone ou usuário, de qualquer data, ou o lead do checkout virou
+ *   "convertido". Antes valia só pedido feito depois do abandono, e a cliente
+ *   que comprou em 24/11 e abriu outro checkout em 25/11 recebeu remarketing
+ *   com o pedido já enviado (Lira, 28/11/2026: quem já comprou não recebe).
+ *   Pedido só gerado (Pix/boleto esperando) ou cancelado não para: a sequência
+ *   segue até o pagamento (decisão do Lira em 25/11/2026);
+ * - pediu_parar: respondeu "parar"/"sair" ou tocou no botão "Sair" no
+ *   WhatsApp, clicou no descadastro do e-mail, ou está em marketing_saidas
+ *   (ForaDoMarketing, 28/11/2026);
  * - sem_promocoes: o cliente desmarcou receber promoções (`recebe_promocoes`);
  * - sem_contato: nem e-mail nem celular;
- * - fim: mandou os 6 disparos, ou a sequência passou do D+30 sem conseguir.
+ * - fim: mandou os 4 disparos (D+1, D+3, D+5, D+7), ou passou do D+7 (com
+ *   2 dias de folga para a janela das 9h–20h) sem conseguir.
+ *
+ * Compra (26/11/2026, pedido 4562 com o telefone gravado errado): além do
+ * e-mail, telefone e usuário do carrinho, vale o pedido do usuário cujo
+ * e-mail ou celular é o do carrinho e o e-mail do usuário do carrinho.
  */
 class ParadasSequencia
 {
     /** Dias depois do início em que a sequência acaba mesmo sem ter mandado tudo. */
-    public const DIAS_VALIDADE = 32;
+    public const DIAS_VALIDADE = 9;
+
+    /** Pedido que conta como compra para parar a sequência (o mesmo de LeadsDigitados::pago). */
+    public const STATUS_PAGOS = [Order::STATUS_PAID, Order::STATUS_SHIPPED, Order::STATUS_COMPLETED];
 
     /** Motivo de parada, ou null quando a sequência segue. */
     public function motivo(Registro $registro): ?string
     {
         if ($this->comprou($registro)) {
             return Registro::PAROU_COMPROU;
+        }
+
+        // Saiu do marketing (botão "Sair" do WhatsApp ou link do e-mail, 28/11/2026).
+        if (app(ForaDoMarketing::class)->saiuDeTodosOsCanais($registro->email, $registro->telefone)) {
+            return Registro::PAROU_PEDIU;
         }
 
         $cliente = $this->cliente($registro);
@@ -106,15 +126,13 @@ class ParadasSequencia
             }
         }
 
-        $desde = $registro->abandonado_em ?? $registro->created_at;
-        $email = $registro->email;
-        $userId = $registro->user_id;
+        [$emails, $userIds] = $this->identidades($registro);
 
-        if (($email || $userId) && Order::query()
-            ->where('created_at', '>=', $desde)
+        if (($emails || $userIds) && Order::query()
+            ->whereIn('status', self::STATUS_PAGOS)
             ->where(fn ($q) => $q
-                ->when($email, fn ($q) => $q->orWhere('shipping_email', $email))
-                ->when($userId, fn ($q) => $q->orWhere('user_id', $userId)))
+                ->when($emails, fn ($q) => $q->orWhereIn('shipping_email', $emails))
+                ->when($userIds, fn ($q) => $q->orWhereIn('user_id', $userIds)))
             ->exists()) {
             return true;
         }
@@ -127,11 +145,49 @@ class ParadasSequencia
         }
 
         return Order::query()
-            ->where('created_at', '>=', $desde)
+            ->whereIn('status', self::STATUS_PAGOS)
             ->where(fn ($q) => $q->where('shipping_phone', 'like', '%'.$final)->orWhere('shipping_whatsapp', 'like', '%'.$final))
             ->limit(50)
             ->get(['shipping_phone', 'shipping_whatsapp'])
             ->contains(fn (Order $o) => WhatsAppPhone::mesmoNumero($registro->telefone, [$o->shipping_phone, $o->shipping_whatsapp]));
+    }
+
+    /**
+     * E-mails e usuários da pessoa do carrinho: os do registro, o usuário com
+     * esse e-mail, o e-mail do usuário e o usuário cujo celular é o do carrinho.
+     *
+     * @return array{0: list<string>, 1: list<int>}
+     */
+    private function identidades(Registro $registro): array
+    {
+        $emails = array_filter([$registro->email ? mb_strtolower($registro->email) : null]);
+        $userIds = array_filter([(int) $registro->user_id]);
+
+        $usuarios = User::query()
+            ->where(fn ($q) => $q
+                ->when($userIds, fn ($q) => $q->orWhereIn('id', $userIds))
+                ->when($emails, fn ($q) => $q->orWhereIn('email', $emails)))
+            ->when(! $userIds && ! $emails, fn ($q) => $q->whereRaw('1 = 0'))
+            ->limit(5)
+            ->get(['id', 'email']);
+
+        $final = substr((string) preg_replace('/\D/', '', (string) $registro->telefone), -8);
+        if (strlen($final) === 8) {
+            $usuarios = $usuarios->merge(User::query()
+                ->where('phone', 'like', '%'.substr($final, 0, 4).'%'.substr($final, 4))
+                ->limit(20)
+                ->get(['id', 'email', 'phone'])
+                ->filter(fn (User $u) => WhatsAppPhone::mesmoNumero($registro->telefone, [$u->phone])));
+        }
+
+        foreach ($usuarios as $usuario) {
+            $userIds[] = (int) $usuario->id;
+            if ($usuario->email) {
+                $emails[] = mb_strtolower($usuario->email);
+            }
+        }
+
+        return [array_values(array_unique($emails)), array_values(array_unique(array_filter($userIds)))];
     }
 
     private function cliente(Registro $registro): ?User

@@ -31,14 +31,7 @@ class WhatsAppOutbox
         string $sentBy,
         ?int $userId = null,
         array $extraPayload = [],
-        ?string $replyToWaId = null,
     ): WhatsAppMessage {
-        // Responder (pedido do Lira 04/11): guarda o wamid citado para a tela
-        // mostrar a citação no balão; a Meta recebe como "context".
-        if (filled($replyToWaId)) {
-            $extraPayload['responde_a'] = $replyToWaId;
-        }
-
         $message = WhatsAppMessage::query()->create([
             'conversation_id' => $conversation->id,
             'direction' => 'outbound',
@@ -60,7 +53,7 @@ class WhatsAppOutbox
         }
 
         try {
-            $response = $this->client->paraLoja($conversation->loja)->sendText($conversation->wa_id, $body, $replyToWaId);
+            $response = $this->client->paraLoja($conversation->loja)->sendText($conversation->wa_id, $body);
 
             $message->update([
                 'wa_message_id' => $response['messages'][0]['id'] ?? null,
@@ -73,63 +66,6 @@ class WhatsAppOutbox
             $message->update([
                 'status' => 'failed',
                 'payload' => array_merge($extraPayload, ['error' => $exception->getMessage()]),
-            ]);
-        }
-
-        return $message;
-    }
-
-    /**
-     * Reação do atendente a uma mensagem do cliente (pedido do Lira 04/11).
-     * Fica gravada como mensagem do tipo "reaction" (igual à que chega pelo
-     * webhook); a tela junta no balão da mensagem reagida. Emoji vazio = tirou.
-     */
-    public function sendReaction(
-        WhatsAppConversation $conversation,
-        WhatsAppMessage $target,
-        string $emoji,
-        string $sentBy,
-        ?int $userId = null,
-    ): WhatsAppMessage {
-        $basePayload = ['reaction' => ['message_id' => $target->wa_message_id, 'emoji' => $emoji]];
-
-        $message = WhatsAppMessage::query()->create([
-            'conversation_id' => $conversation->id,
-            'direction' => 'outbound',
-            'type' => 'reaction',
-            'body' => null,
-            'status' => 'pending',
-            'sent_by' => $sentBy,
-            'user_id' => $userId,
-            'payload' => $basePayload,
-            'sent_at' => now(),
-        ]);
-
-        // Tirar a reação não muda a prévia da lista (o WhatsApp também não mostra).
-        if ($emoji !== '') {
-            $conversation->registerMessage($message);
-        }
-
-        if (! $this->settings->isReadyToSend($conversation->loja)) {
-            $message->update(['status' => 'draft_no_token']);
-
-            return $message;
-        }
-
-        try {
-            $response = $this->client->paraLoja($conversation->loja)->sendReaction($conversation->wa_id, (string) $target->wa_message_id, $emoji);
-
-            $message->update([
-                'wa_message_id' => $response['messages'][0]['id'] ?? null,
-                'status' => 'sent',
-                'payload' => array_merge($basePayload, ['meta_response' => $response]),
-            ]);
-        } catch (Throwable $exception) {
-            Log::warning('whatsapp_reaction_failed', ['conversation_id' => $conversation->id, 'error' => $exception->getMessage()]);
-
-            $message->update([
-                'status' => 'failed',
-                'payload' => array_merge($basePayload, ['error' => $exception->getMessage()]),
             ]);
         }
 
@@ -222,9 +158,10 @@ class WhatsAppOutbox
         string $sentBy,
         ?int $userId = null,
     ): WhatsAppMessage {
-        $basePayload = ['template' => $modelo['nome'], 'idioma' => $modelo['idioma'], 'variaveis' => $valores];
         $formato = $modelo['cabecalho']['formato'] ?? null;
         $tipoCabecalho = in_array($formato, ['IMAGE', 'VIDEO', 'DOCUMENT'], true) ? strtolower($formato) : null;
+        // Tudo o que a tela de Conversas precisa para redesenhar o balão do modelo.
+        $basePayload = WhatsAppModelos::payloadDoEnvio($modelo['nome'], $modelo['idioma'], $valores, $tipoCabecalho ? $cabecalhoLink : null, $botoes);
 
         $message = WhatsAppMessage::query()->create([
             'conversation_id' => $conversation->id,

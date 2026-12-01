@@ -784,6 +784,87 @@ class LabelProcessingService
         }
     }
 
+    /**
+     * Etiqueta da Amazon DBA (Easy Ship) em folha A4 -> só o quadro 4x6.
+     *
+     * Motivo real (30/11/2026, pedidos #4645, #4767 e #4781): o PDF que a
+     * Amazon devolve é uma folha A4 (595 x 842 pt) com a etiqueta 4x6 no
+     * canto de baixo à esquerda. A térmica 10x15 imprimia o topo da folha,
+     * em branco, e o KoraSync marcava "impressa" - 5 impressões em branco no
+     * mesmo dia. Aqui a folha vira uma página 4x6 com só a etiqueta, sem
+     * redimensionar (os códigos de barras continuam no tamanho original).
+     * PDF que não é A4 (já veio 4x6) sai igual.
+     */
+    public function recortarEtiquetaAmazonA4(string $pdfBytes): string
+    {
+        $arquivo = tempnam(sys_get_temp_dir(), 'label_amazon_').'.pdf';
+        file_put_contents($arquivo, $pdfBytes);
+
+        try {
+            try {
+                return $this->recortarAmazonComFpdi($arquivo, $pdfBytes);
+            } catch (\setasign\Fpdi\PdfParser\PdfParserException) {
+                return $this->recortarAmazonComGhostscript($arquivo, $pdfBytes);
+            }
+        } finally {
+            @unlink($arquivo);
+        }
+    }
+
+    private static function ehA4(float $largura, float $altura): bool
+    {
+        return abs($largura - 210) < 3 && abs($altura - 297) < 3;
+    }
+
+    private function recortarAmazonComFpdi(string $arquivo, string $pdfBytes): string
+    {
+        $final = new Fpdi();
+        $final->SetAutoPageBreak(false);
+        $paginas = $final->setSourceFile($arquivo);
+        $mudou = false;
+
+        for ($pagina = 1; $pagina <= $paginas; $pagina++) {
+            $modelo = $final->importPage($pagina);
+            $tamanho = $final->getTemplateSize($modelo);
+
+            if (! self::ehA4($tamanho['width'], $tamanho['height'])) {
+                $final->AddPage($tamanho['orientation'], [$tamanho['width'], $tamanho['height']]);
+                $final->useTemplate($modelo, 0, 0, $tamanho['width'], $tamanho['height']);
+
+                continue;
+            }
+
+            // Folha inteira posta com o canto de baixo à esquerda no canto da página 4x6:
+            // o resto da folha (em branco) fica fora da página e não imprime.
+            $mudou = true;
+            $final->AddPage('P', [101.6, 152.4]);
+            $final->useTemplate($modelo, 0, 152.4 - $tamanho['height'], $tamanho['width'], $tamanho['height']);
+        }
+
+        return $mudou ? $final->Output('S') : $pdfBytes;
+    }
+
+    private function recortarAmazonComGhostscript(string $arquivo, string $pdfBytes): string
+    {
+        $saida = $arquivo.'.gs.pdf';
+
+        try {
+            $resultado = \Illuminate\Support\Facades\Process::timeout(30)->run([
+                is_executable('/usr/bin/gs') ? '/usr/bin/gs' : 'gs', '-q', '-dNOPAUSE', '-dBATCH', '-dSAFER', '-sDEVICE=pdfwrite',
+                '-dCompatibilityLevel=1.4', '-dFIXEDMEDIA', '-dDEVICEWIDTHPOINTS=288', '-dDEVICEHEIGHTPOINTS=432',
+                '-o', $saida, $arquivo,
+            ]);
+
+            if ($resultado->failed() || ! is_file($saida) || ! str_starts_with((string) file_get_contents($saida, false, null, 0, 5), '%PDF-')) {
+                return $pdfBytes;
+            }
+
+            return (string) file_get_contents($saida);
+        } finally {
+            @unlink($saida);
+        }
+    }
+
     private function encaixarComGhostscript(string $arquivo, float $largura, float $altura): string
     {
         $saida = $arquivo.'.gs.pdf';

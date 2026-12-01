@@ -1,5 +1,4 @@
 <script setup>
-import { snapshot, registrarJornada } from '@/Shared/jornadaCarrinho.mjs';
 import { rastrearPurchase } from '@/Shared/pixelMeta';
 import { rastrearCompraGoogle } from '@/Shared/tagGoogle';
 // Checkout v2 (pedido 2026-10-10): uma tela só, sem topo e rodapé da loja,
@@ -11,11 +10,18 @@ import { rastrearCompraGoogle } from '@/Shared/tagGoogle';
 // confirmação do cartão chegam nas props desta mesma página.
 import CheckoutLayout from '@/Shared/Layouts/CheckoutLayout.vue';
 import PaymentProcessingModal from '@/Shared/Components/PaymentProcessingModal.vue';
+import ConfirmarWhatsappModal from '@/Shared/Components/ConfirmarWhatsappModal.vue';
+import { deveAlertarDdd55, sugestaoSem55 } from './alertaWhatsapp';
 import { maskCep, useCep } from '@/Shared/useCep';
 import { campoDoErro, useMedicaoCheckout } from './medicaoCheckout';
 import { maskCnpj, maskCpf, maskPhone } from '@/Shared/useMasks';
-import CarrosselAvaliacoes from '@/Shared/Components/CarrosselAvaliacoes.vue';
-import { loadMercadoPagoSdk, mensagemErroCartao } from '@/Shared/useMercadoPagoSdk';
+// Depoimentos de volta (pedido do Lira 2026-11-23, à noite): carrossel parado, com bullets e
+// no máximo 4. A nota com estrelas e o total de avaliações continuam ocultos.
+// Depoimentos comentados no template (2026-11-24).
+// import CarrosselAvaliacoes from '@/Shared/Components/CarrosselAvaliacoes.vue';
+import CardConfianca from './Partes/CardConfianca.vue';
+import CartaoPrevia from './Partes/CartaoPrevia.vue';
+import { loadMercadoPagoSdk, mensagemDoMotivoCartao, mensagemErroCartao, motivoDoErroCartao, motivoNaTelaDoCartao } from '@/Shared/useMercadoPagoSdk';
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue';
 
@@ -26,11 +32,13 @@ const props = defineProps({
     // Livros de brinde dos produtos do carrinho: { imagem, quantidade, titulos } ou null.
     livrosBrinde: { type: Object, default: null },
     subtotal: { type: Number, default: 0 },
-    // UF da região em que o cliente navegou (CEP ou IP); base do aviso de entrega em outra região.
+    // UF da região em que o cliente navegou (CEP ou IP). O aviso de outra região agora sai pela diferença de frete (2026-11-24).
     ufReferencia: { type: String, default: null },
     productsDiscount: { type: Number, default: 0 },
     couponCode: { type: String, default: null },
     discountAmount: { type: Number, default: 0 },
+    // Cupom da 2ª unidade (LeveDois, 27/11/2026): o Pix vale sobre o que sobra depois do cupom.
+    couponPixDepois: { type: Boolean, default: false },
     pixDiscountPercentage: { type: Number, default: 0 },
     addresses: { type: Array, default: () => [] },
     shippingMethods: { type: Array, default: () => [] },
@@ -50,10 +58,14 @@ const props = defineProps({
     avaliacoesCarrossel: { type: Array, default: () => [] },
     // Cupom da faixa do topo (BLACKFRIDAY, 2026-11-06): { code, descricao } ou null.
     cupomFaixa: { type: Object, default: null },
+    // "Compre 1, o 2º sai por R$ X" no resumo (pedido do Lira 28/11/2026): {produto_id, nome, preco, code} ou null.
+    leveDoisOferta: { type: Object, default: null },
 });
 
 // Desconto Checkout em R$ fixo vira % com casas a mais: mostra no máximo 2 (2026-10-18).
 const pixPercentualTexto = computed(() => Number(Number(props.pixDiscountPercentage).toFixed(2)).toLocaleString('pt-BR'));
+// Saída pelo Pix nas mensagens de erro do cartão (2026-11-24).
+const saidaPix = computed(() => (props.pixDiscountPercentage > 0 ? `pague no Pix com ${pixPercentualTexto.value}% de desconto` : 'pague no Pix'));
 
 const page = usePage();
 const serverErrors = computed(() => page.props.errors ?? {});
@@ -72,7 +84,8 @@ const pessoa = reactive({
     name: props.customer?.name ?? draftGuest.name ?? '',
     email: props.customer?.email ?? draftGuest.email ?? '',
     cpf: props.customer?.cpf ? maskCpf(props.customer.cpf) : (draftGuest.cpf ?? ''),
-    phone: props.customer?.phone ? maskPhone(props.customer.phone) : (draftGuest.phone ?? props.draft?.new_address?.phone ?? ''),
+    // Rascunho/recuperação do carrinho também passa pela máscara (tira o 55 do país, 26/11/2026).
+    phone: maskPhone(props.customer?.phone || draftGuest.phone || props.draft?.new_address?.phone || ''),
 });
 
 // Pessoa física ou jurídica (pedido 2026-10-24, modelo Mavo). PROTÓTIPO: a
@@ -124,26 +137,70 @@ const onCep = async (event) => {
     }
     await nextTick();
     (result?.street ? numeroInput : ruaInput).value?.focus();
+    conferirWhatsapp();
+};
+
+// ---------- Alerta do WhatsApp com DDD 55 (pedido do Lira 2026-11-23) ----------
+// Depois que o CEP responde: celular com DDD 55 e CEP fora da área do DDD 55
+// (alertaWhatsapp.js) abre o "Confira seu WhatsApp". Confirmado ou corrigido,
+// não volta mais para aquele número. Medição só com campo = celular, nunca o número.
+// celularDigitado guarda os dígitos como a pessoa digitou (até 13), antes da
+// máscara cortar em 11, para sugerir o número sem o 55 do país.
+const celularDigitado = ref(String(pessoa.phone ?? '').replace(/\D/g, ''));
+const aoDigitarCelular = (valor) => {
+    celularDigitado.value = String(valor ?? '').replace(/\D/g, '').slice(0, 13);
+    pessoa.phone = maskPhone(valor);
+};
+const whatsappConferidos = new Set();
+const alertaWhatsapp = reactive({ aberto: false, atual: '', sugestao: '' });
+const conferirWhatsapp = () => {
+    const numero = String(pessoa.phone ?? '').replace(/\D/g, '');
+    if (props.order || alertaWhatsapp.aberto || whatsappConferidos.has(numero)) return;
+    if (!deveAlertarDdd55(pessoa.phone, endereco.zip)) return;
+    const sugestao = sugestaoSem55(celularDigitado.value);
+    Object.assign(alertaWhatsapp, { aberto: true, atual: pessoa.phone, sugestao: sugestao ? maskPhone(sugestao) : '' });
+    medicao.registrar('whatsapp_alerta_ddd55', { campo: 'celular' }, null, true);
+};
+const fecharAlertaWhatsapp = (numero) => {
+    const antes = String(alertaWhatsapp.atual ?? '').replace(/\D/g, '');
+    const depois = String(numero ?? '').replace(/\D/g, '');
+    whatsappConferidos.add(antes);
+    whatsappConferidos.add(depois);
+    const corrigiu = depois.length >= 10 && depois !== antes;
+    if (corrigiu) {
+        pessoa.phone = maskPhone(depois);
+        celularDigitado.value = depois;
+    }
+    medicao.registrar(corrigiu ? 'whatsapp_corrigiu' : 'whatsapp_confirmou', { campo: 'celular' }, null, true);
+    alertaWhatsapp.aberto = false;
 };
 
 const enderecoSelecionado = computed(() => props.addresses.find((address) => address.id === addressId.value) ?? null);
 const cepEfetivo = computed(() => (usarNovoEndereco.value ? endereco.zip : (enderecoSelecionado.value?.zip ?? '')));
 
-// Aviso (pedido 2026-10-25): entrega em outro estado que não o da região do cliente.
-const ufEntrega = computed(() => (usarNovoEndereco.value ? endereco.state : (enderecoSelecionado.value?.state ?? '')).toUpperCase().trim());
-const entregaOutraRegiao = computed(() => !!props.ufReferencia && ufEntrega.value.length === 2 && ufEntrega.value !== props.ufReferencia.toUpperCase());
+// Aviso de outra região (pedido do Lira 2026-11-24): só quando o frete do CEP
+// passa do que já está no preço (diferencaFrete, conta do servidor). Antes o
+// aviso saía só por trocar de estado, mesmo sem nada a pagar a mais.
 
 // ---------- 3. Entrega ----------
 // Frete grátis com o frete embutido (pedido 2026-10-12): o preço dos produtos
 // já tem o frete da região. Quando o CEP muda, o servidor devolve itens e
-// subtotal com o frete exato desse CEP, a entrega FULL (Grande SP) ou a opção
-// TURBO (SEDEX pagando só a diferença).
+// subtotal com o frete exato desse CEP e as opções de entrega com os nomes que o
+// cliente vê (pedido do Lira 2026-11-24, EntregasDaLoja): "Entrega Rápida" ou
+// "Entrega Normal" grátis e "Entrega Expressa" paga (motoboy em até 4 horas na
+// Grande SP ou SEDEX pagando só a diferença), cada uma com o "Chega ...".
 const freteCarregando = ref(false);
-const entregaExpressa = ref(null);
-const prazoGratis = ref(null);
-const turbo = ref(null);
+const entregas = ref([]);
+const opcaoGratis = computed(() => entregas.value.find((opcao) => opcao.id === 'gratis') ?? null);
+const expressa = computed(() => entregas.value.find((opcao) => opcao.id === 'expressa') ?? null);
+// Só o excedente (o que passa do frete que já está no preço); zero = grátis.
+const precoExpressa = computed(() => {
+    const preco = Number(expressa.value?.preco ?? 0);
+    if (preco <= 0) return 'Grátis';
+    return `${expressa.value?.excedente ? '+ ' : ''}${formatPrice(preco)}`;
+});
 // A tela nasce sempre no frete grátis (pedido 2026-10-12).
-const turboEscolhido = ref(false);
+const expressaEscolhida = ref(false);
 const itens = ref(props.items);
 // Estrelas do resumo (pedido 2026-10-21): cada estrela preenche a fração da
 // média que cabe nela (4,8 = 4 cheias e 80% da 5ª), como no StarRating.
@@ -155,6 +212,9 @@ const subtotalAtual = ref(Number(props.subtotal) || 0);
 // Vários itens numa caixa só (2026-10-12): o frete real sai menor que o
 // somado no preço de cada item; a diferença entra como "Desconto da plataforma".
 const descontoPlataforma = ref(0);
+// Frete do CEP acima do embutido no preço (pedido do Lira 2026-11-24): o preço
+// dos produtos não muda; a diferença entra como linha "Frete" e no total.
+const diferencaFrete = ref(0);
 const opcoesEntrega = computed(() => props.shippingMethods);
 const shippingMethodId = ref(props.shippingMethods[0]?.id ?? null);
 
@@ -176,9 +236,7 @@ const mostrarOpcoesFrete = async () => {
 const atualizarFrete = async (zip) => {
     const cep = (zip ?? '').replace(/\D/g, '');
     if (cep.length !== 8) {
-        entregaExpressa.value = null;
-        turbo.value = null;
-        prazoGratis.value = null;
+        entregas.value = [];
         return;
     }
     freteCarregando.value = true;
@@ -186,23 +244,25 @@ const atualizarFrete = async (zip) => {
         const response = await fetch(`/finalizacao/entrega-gratis?cep=${cep}`, { headers: { Accept: 'application/json' }, credentials: 'same-origin' });
         if (!response.ok) throw new Error();
         const data = await response.json();
-        entregaExpressa.value = data.entrega_expressa ?? null;
-        prazoGratis.value = data.prazo ?? null;
-        turbo.value = data.turbo ?? null;
+        entregas.value = Array.isArray(data.entregas) ? data.entregas : [];
         descontoPlataforma.value = Number(data.desconto_plataforma) || 0;
+        diferencaFrete.value = round2(Number(data.diferenca_frete) || 0);
         medicao.registrar('cep_respondido', {}, 'cep_respondido');
-        if (!turbo.value) turboEscolhido.value = false;
+        if (!expressa.value) expressaEscolhida.value = false;
         itens.value = data.items ?? itens.value;
         subtotalAtual.value = Number(data.subtotal ?? subtotalAtual.value);
-        if (cupomAplicado.value) descontoCupom.value = Number(data.discount_amount) || 0;
+        if (cupomAplicado.value) {
+            descontoCupom.value = Number(data.discount_amount) || 0;
+            pixDepoisDoCupom.value = !!data.pix_depois_do_cupom;
+        }
         if (rolarAteFrete) {
             rolarAteFrete = false;
             mostrarOpcoesFrete();
         }
     } catch {
-        entregaExpressa.value = null;
-        turbo.value = null;
+        entregas.value = [];
         descontoPlataforma.value = 0;
+        diferencaFrete.value = 0;
     } finally {
         freteCarregando.value = false;
     }
@@ -228,7 +288,7 @@ const alterarQuantidade = async (item, delta) => {
         });
         if (!resposta.ok) throw new Error();
         await new Promise((resolve) => router.reload({
-            only: ['items', 'subtotal', 'productsDiscount', 'couponCode', 'discountAmount', 'pixDiscountPercentage', 'avaliacaoItens', 'livrosBrinde'],
+            only: ['items', 'subtotal', 'productsDiscount', 'couponCode', 'discountAmount', 'couponPixDepois', 'pixDiscountPercentage', 'avaliacaoItens', 'livrosBrinde', 'leveDoisOferta'],
             preserveScroll: true,
             preserveState: true,
             onFinish: resolve,
@@ -242,23 +302,29 @@ const alterarQuantidade = async (item, delta) => {
 };
 
 const entregaEscolhida = computed(() => opcoesEntrega.value.find((option) => option.id === shippingMethodId.value) ?? null);
-const valorFrete = computed(() => (turboEscolhido.value && turbo.value ? Number(turbo.value.preco) : Number(entregaEscolhida.value?.price ?? 0)));
-const diasUteis = (dias) => `${dias} ${dias === 1 ? 'dia útil' : 'dias úteis'}`;
+const valorFrete = computed(() => (expressaEscolhida.value && expressa.value
+    ? Number(expressa.value.preco)
+    : round2(Number(entregaEscolhida.value?.price ?? 0) + diferencaFrete.value)));
 
 // ---------- Cupom (pedido 2026-10-10) ----------
 // Aplica por JSON: busca o cupom na base, confere as regras e o desconto
 // entra no total na hora, sem recarregar a tela.
 const cupomAplicado = ref(props.couponCode);
 const descontoCupom = ref(Number(props.discountAmount) || 0);
+const pixDepoisDoCupom = ref(!!props.couponPixDepois);
 const cupomDescricao = ref(null);
 const cupom = ref('');
 const cupomCarregando = ref(false);
 const cupomErro = ref(page.props.errors?.code ?? null);
+// Motivo do servidor (mínimo, limite de usos...) embaixo do "Cupom inválido ou vencido" (2026-11-23).
+const cupomErroDetalhe = ref(null);
+const CUPOM_INVALIDO = 'Cupom inválido ou vencido';
 
 // Se o servidor tirar o cupom (expirou entre aplicar e pagar), a tela acompanha.
-watch(() => [props.couponCode, props.discountAmount], ([codigo, valor]) => {
+watch(() => [props.couponCode, props.discountAmount, props.couponPixDepois], ([codigo, valor, pixDepois]) => {
     cupomAplicado.value = codigo;
     descontoCupom.value = Number(valor) || 0;
+    pixDepoisDoCupom.value = !!pixDepois;
 });
 watch(() => page.props.errors?.code, (mensagem) => {
     if (mensagem) cupomErro.value = mensagem;
@@ -279,15 +345,25 @@ const chamarCupom = (method, body) => fetch('/finalizacao/cupom', {
 // some até tirar no X; dois cliques seguidos não mandam dois pedidos. O
 // servidor confere de novo e troca o do rascunho, nunca soma.
 const normalizarCupom = (codigo) => String(codigo ?? '').replace(/\s+/g, '').toUpperCase();
+// Medição do cupom (pedido do Lira 2026-11-23): clique no "Aplicar cupom" (ou
+// Enter no campo), deu certo ou deu erro. Só o nome do campo ("cupom"), NUNCA
+// o código digitado.
+const medirCupom = (evento) => medicao.registrar(evento, { campo: 'cupom' }, null, true);
 const aplicarCupom = async () => {
     if (cupomCarregando.value) return;
+    medirCupom('cupom_clicou');
     const codigo = normalizarCupom(cupom.value);
+    cupomErroDetalhe.value = null;
     if (cupomAplicado.value) {
-        if (codigo && codigo !== normalizarCupom(cupomAplicado.value)) cupomErro.value = `Só um cupom por compra. Tire o ${cupomAplicado.value} no X para usar outro.`;
+        if (codigo && codigo !== normalizarCupom(cupomAplicado.value)) {
+            cupomErro.value = `Só um cupom por compra. Tire o ${cupomAplicado.value} no X para usar outro.`;
+            medirCupom('cupom_erro');
+        }
         return;
     }
     if (!codigo) {
         cupomErro.value = 'Digite o código do cupom.';
+        medirCupom('cupom_erro');
         return;
     }
     cupomCarregando.value = true;
@@ -296,15 +372,25 @@ const aplicarCupom = async () => {
         const response = await chamarCupom('POST', { code: codigo });
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
-            cupomErro.value = data.errors?.code?.[0] ?? data.message ?? 'Não foi possível aplicar o cupom agora.';
+            const motivo = data.errors?.code?.[0] ?? data.message ?? null;
+            if (response.status === 422) {
+                cupomErro.value = CUPOM_INVALIDO;
+                cupomErroDetalhe.value = motivo;
+            } else {
+                cupomErro.value = motivo ?? 'Não foi possível aplicar o cupom agora.';
+            }
+            medirCupom('cupom_erro');
             return;
         }
         cupomAplicado.value = data.code;
         descontoCupom.value = Number(data.discount_amount) || 0;
+        pixDepoisDoCupom.value = !!data.pix_depois_do_cupom;
         cupomDescricao.value = data.descricao;
         cupom.value = '';
+        medirCupom('cupom_aplicado');
     } catch {
         cupomErro.value = 'Sem conexão. Tente de novo.';
+        medirCupom('cupom_erro');
     } finally {
         cupomCarregando.value = false;
     }
@@ -312,11 +398,44 @@ const aplicarCupom = async () => {
 
 const campoCupom = ref(null);
 
+// ---------- "Compre 1, o 2º sai por R$ X" (pedido do Lira 28/11/2026) ----------
+// Opção no resumo, embaixo dos itens (depois do PDF). O clique põe a 2ª unidade
+// e aplica o cupom do dia pelo mesmo caminho do campo. Um cupom por compra: se
+// houver outro, sai para o do Leve 2 entrar (o cliente escolheu a oferta).
+const leveDoisItem = computed(() => (props.leveDoisOferta ? itens.value.find((i) => i.product?.id === props.leveDoisOferta.produto_id) ?? null : null));
+const leveDoisVisivel = computed(() => !!props.leveDoisOferta && !!leveDoisItem.value && !props.order
+    && normalizarCupom(cupomAplicado.value) !== normalizarCupom(props.leveDoisOferta.code));
+const leveDoisCarregando = ref(false);
+const leveDoisErro = ref(null);
+const pegarLeveDois = async () => {
+    const oferta = props.leveDoisOferta;
+    const item = leveDoisItem.value;
+    if (!oferta || !item || leveDoisCarregando.value || alterandoItem.value || cupomCarregando.value) return;
+    leveDoisCarregando.value = true;
+    leveDoisErro.value = null;
+    try {
+        if (item.quantity < 2) {
+            await alterarQuantidade(item, 2 - item.quantity);
+            if ((leveDoisItem.value?.quantity ?? 0) < 2) throw new Error();
+        }
+        if (cupomAplicado.value) await removerCupom();
+        cupom.value = oferta.code;
+        await aplicarCupom();
+        if (normalizarCupom(cupomAplicado.value) !== normalizarCupom(oferta.code)) throw new Error();
+        await new Promise((resolve) => router.reload({ only: ['items', 'subtotal', 'couponCode', 'discountAmount', 'couponPixDepois', 'leveDoisOferta'], preserveScroll: true, preserveState: true, onFinish: resolve }));
+    } catch {
+        leveDoisErro.value = 'Não deu para aplicar a oferta agora. Tente de novo.';
+    } finally {
+        leveDoisCarregando.value = false;
+    }
+};
+
 // X dentro do campo: tira o cupom, esvazia o campo e deixa pronto para digitar outro.
 const limparCupom = async () => {
     await removerCupom();
     cupom.value = '';
     cupomErro.value = null;
+    cupomErroDetalhe.value = null;
     await nextTick();
     campoCupom.value?.focus();
 };
@@ -328,6 +447,7 @@ const removerCupom = async () => {
         if (!response.ok) throw new Error();
         cupomAplicado.value = null;
         descontoCupom.value = 0;
+        pixDepoisDoCupom.value = false;
         cupomDescricao.value = null;
     } catch {
         cupomErro.value = 'Não foi possível tirar o cupom agora. Tente de novo.';
@@ -347,7 +467,8 @@ const cupomEstado = computed(() => {
 // No lugar do pop-up do BEMVINDO: faixa compacta com o código e "Aplicar"
 // (antes "Copiar cupom", troca pedida pelo Lira em 2026-11-06). O clique põe
 // o código no campo do cupom e aplica pelo mesmo caminho do campo, com as
-// mesmas regras (um cupom por vez, servidor confere). Nunca aplica sozinho.
+// mesmas regras (um cupom por vez, servidor confere). Desde 2026-11-24, na Black
+// Friday automática (cupomFaixa.auto) o servidor já aplica sozinho e o botão vira "Aplicar de novo".
 const faixaTentou = ref(false);
 const faixaAplicada = computed(() => !!props.cupomFaixa && normalizarCupom(cupomAplicado.value) === normalizarCupom(props.cupomFaixa.code));
 const aplicarCupomFaixa = async () => {
@@ -370,8 +491,12 @@ onUnmounted(() => consultaComputador?.removeEventListener('change', acompanharTe
 const metodo = ref('pix');
 // Pix desde 2026-10-24: o % sobre os produtos ANTES do cupom (3% do BEMVINDO
 // + 2% do Pix = 5%), sem passar do que sobrou depois do cupom. Mesma conta do
-// DescontoPix::descontoSobreCupom.
+// DescontoPix::descontoSobreCupom. Cupom da 2ª unidade: o % vale sobre o que sobra depois do cupom.
 const descontoPixCalculado = computed(() => {
+    if (pixDepoisDoCupom.value) {
+        const sobra = round2(Math.max(0, subtotalAtual.value - descontoPlataforma.value - descontoCupom.value));
+        return Math.min(round2(sobra * props.pixDiscountPercentage / 100), sobra);
+    }
     const base = Math.max(0, subtotalAtual.value - descontoPlataforma.value);
     return Math.min(round2(base * props.pixDiscountPercentage / 100), round2(Math.max(0, base - descontoCupom.value)));
 });
@@ -386,22 +511,11 @@ let brick = null;
 let brickTimer = null;
 const brickPronto = ref(false);
 const brickErro = ref(null);
+// Último erro do Brick como veio (onError/criação), para saber o motivo
+// quando o Finalizar falhar (2026-11-24). Nunca sai da página.
+let brickErroBruto = null;
 
 const cartaoBin = ref('');
-const BANDEIRAS_BIN = [
-    ['elo', /^(4011(78|79)|43(1274|8935)|45(1416|7393|763(1|2))|50(4175|6699|67[0-7][0-9]|9000)|627780|63(6297|6368)|650(03([^4])|04([0-9])|05(0|1)|4(0[5-9]|3[0-9]|8[5-9]|9[0-9])|5([0-2][0-9]|3[0-8])|9([2-6][0-9]|7[0-8])|541|700|720|901)|651652|655000|655021)/],
-    ['hipercard', /^(606282|3841)/],
-    ['amex', /^3[47]/],
-    ['diners', /^3(0[0-5]|[68])/],
-    ['visa', /^4/],
-    ['mastercard', /^(5[1-5]|2(2[2-9]|[3-6]|7[01]|720))/],
-];
-const cartaoBandeira = computed(() => BANDEIRAS_BIN.find(([, regra]) => regra.test(cartaoBin.value))?.[0] ?? null);
-const cartaoNumeroPrevia = computed(() => {
-    const digitos = cartaoBin.value.padEnd(16, '•');
-    return digitos.replace(/(.{4})/g, '$1 ').trim();
-});
-
 // E-mail que o Brick recebe. Sem e-mail válido ainda (Identificação vazia),
 // vai um endereço neutro só para o Brick não abrir o campo dele: esse valor
 // nunca chega ao pagamento, que usa o e-mail da Identificação no servidor.
@@ -422,6 +536,7 @@ const desmontarBrick = () => {
 const montarBrick = async () => {
     desmontarBrick();
     brickErro.value = null;
+    brickErroBruto = null;
     if (!props.mercadoPagoPublicKey || totalCartao.value <= 0) return;
 
     try {
@@ -450,20 +565,38 @@ const montarBrick = async () => {
                 onBinChange: (bin) => {
                     cartaoBin.value = String(bin ?? '').replace(/\D/g, '').slice(0, 8);
                     brickErro.value = null;
+                    brickErroBruto = null;
                 },
-                onError: (error) => { brickErro.value = mensagemErroCartao(error); },
+                onError: (error) => {
+                    brickErroBruto = error;
+                    brickErro.value = mensagemErroCartao(error);
+                },
                 onSubmit: () => Promise.resolve(),
             },
         });
     } catch (error) {
+        brickErroBruto = error ?? 'nao_carregou';
         brickErro.value = mensagemErroCartao(error);
     }
 };
 
-watch([metodo, totalCartao], ([novoMetodo]) => {
+watch([metodo, totalCartao], ([novoMetodo], [metodoAntes]) => {
     clearTimeout(brickTimer);
     if (novoMetodo !== 'card' || props.order) {
         desmontarBrick();
+        return;
+    }
+    // Só o valor mudou (frete, cupom) com o cartão já aberto: atualiza o valor
+    // no Brick sem remontar, para não apagar o que o cliente já digitou
+    // (2026-11-24). Remonta só se o Brick não tiver update().
+    if (metodoAntes === 'card' && brick && brickPronto.value && typeof brick.update === 'function') {
+        brickTimer = setTimeout(() => {
+            try {
+                if (brick?.update({ amount: totalCartao.value }) === false) montarBrick();
+            } catch {
+                montarBrick();
+            }
+        }, 400);
         return;
     }
     brickTimer = setTimeout(montarBrick, 400);
@@ -491,12 +624,56 @@ const SELOS_VERIFICADOS = [
     ['Loja verificada', 'Empresa com CNPJ ativo e selo RA Verificada no Reclame Aqui'],
     ['Compra segura', 'Pagamento processado com segurança; não guardamos dados do cartão'],
 ];
-const CHECKS_LOJA = ['Frete grátis para a sua casa', 'Nota fiscal em todo pedido', 'Estorno de 100% do seu dinheiro 30 dias após o recebimento do produto'];
+// Nota fiscal (pedido do Lira 2026-11-23): diz que vai por e-mail assim que o pagamento é
+// confirmado, com os livros digitais quando o pedido ganha o brinde.
+// Só esta frase fica (pedido do Lira 2026-11-23, à noite). Os selos Loja verificada e Compra
+// segura e os checks de frete grátis e devolução ficam comentados no template, sem apagar:
+//   'Frete grátis para todo o Brasil',
+//   'Devolução grátis em até 7 dias após o recebimento',
+// 26/11/2026 (pedido do Lira): a nota sai depois que o cliente confirma o endereço no WhatsApp
+// (SendOrderApprovedWhatsAppJob segura a NF-e até o "Tudo certo" ou 30 min). Os livros digitais
+// já aparecem como linha própria "de presente / GRÁTIS" no resumo do pedido.
+const CHECKS_LOJA = computed(() => [
+    'Nota fiscal enviada para o seu e-mail assim que você confirmar o endereço na mensagem de WhatsApp que vamos te enviar',
+]);
 
 // ---------- Finalizar ----------
 const erros = ref({});
 const processando = ref(false);
 const erroGeral = ref(null);
+
+// Repetição automática (pedido do Lira em 27/11/2026, depois da cliente
+// Bernardete: o "Finalizar" voltou 429 e a venda se perdeu). Falha de rede ou
+// do servidor não pode virar venda perdida: a tela tenta de novo sozinha até
+// 6 vezes, com aviso amigável, sempre com a mesma chave de tentativa (o
+// servidor nunca cobra duas vezes a mesma). Só 422 (dado errado), recusa do
+// cartão e sessão expirada (419) aparecem direto para o cliente.
+const ESPERAS_DA_REPETICAO = [2000, 4000, 6000, 10000, 15000, 20000];
+const reenvio = ref(null);
+const esperar = (ms) => new Promise((resolver) => { setTimeout(resolver, ms); });
+const novaTentativa = () => (window.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`);
+const avisarFalhaDePagamento = (etapaQueFalhou, status, tentativas) => {
+    try {
+        fetch('/finalizacao/pagamento-falhou', {
+            method: 'POST',
+            credentials: 'same-origin',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-XSRF-TOKEN': xsrf() },
+            body: JSON.stringify({ status, tentativas, metodo: metodo.value, etapa: etapaQueFalhou }),
+        }).catch(() => {});
+    } catch {
+        // Aviso é bônus: nunca atrapalha o cliente.
+    }
+};
+const desistirDaRepeticao = (etapaQueFalhou, status, tentativas) => {
+    reenvio.value = null;
+    processando.value = false;
+    erroGeral.value = status === 419
+        ? 'Sua sessão expirou. Atualize a página (seus dados continuam salvos) e toque em "Finalizar pedido" de novo.'
+        : `Não conseguimos falar com o banco agora e o seu pedido não foi cobrado. Toque em "Finalizar pedido" para tentar de novo${metodo.value === 'pix' ? '' : ' ou pague no Pix'}.`;
+    medicao.erro('pagamento', `sem_resposta_${status}`);
+    if (status !== 419) avisarFalhaDePagamento(etapaQueFalhou, status, tentativas);
+};
 // Depois de uma tentativa nesta tela, valem só os erros dela (nada de erro
 // antigo guardado na sessão aparecendo de novo — BUG REAL 2026-10-10).
 const tentouAqui = ref(false);
@@ -507,7 +684,9 @@ const errosEndereco = computed(() => [...new Set(CAMPOS_ENDERECO.map((campo) => 
 const xsrf = () => decodeURIComponent((document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/) ?? [])[1] ?? '');
 
 const payloadEntrega = () => {
-    const data = { shipping_method_id: shippingMethodId.value, turbo: Boolean(turboEscolhido.value && turbo.value) };
+    // Entrega Expressa: motoboy (Grande SP) ou SEDEX pela diferença (o antigo turbo).
+    const escolheuExpressa = Boolean(expressaEscolhida.value && expressa.value);
+    const data = { shipping_method_id: shippingMethodId.value, turbo: escolheuExpressa && expressa.value.tipo === 'sedex', motoboy: escolheuExpressa && expressa.value.tipo === 'motoboy' };
 
     if (!usarNovoEndereco.value && addressId.value) {
         data.address_id = addressId.value;
@@ -723,34 +902,59 @@ const irParaEntrega = () => {
 
 // Grava dados + entrega no servidor (JSON). Erro 422 reabre a etapa do campo.
 const salvarEntrega = async () => {
-    try {
-        const resposta = await fetch('/finalizacao/entrega', {
-            method: 'POST',
-            credentials: 'same-origin',
-            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-XSRF-TOKEN': xsrf() },
-            body: JSON.stringify(payloadEntrega()),
-        });
+    // Rede ou servidor falhando: tenta de novo sozinho (mesma regra do pagamento).
+    for (let n = 0; ; n++) {
+        let status = 0;
+        try {
+            const resposta = await fetch('/finalizacao/entrega', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-XSRF-TOKEN': xsrf() },
+                body: JSON.stringify(payloadEntrega()),
+            });
 
-        if (resposta.status === 422) {
-            const corpo = await resposta.json();
-            erros.value = corpo.errors ?? {};
-            erroGeral.value = corpo.message ?? 'Confira os campos destacados.';
-            etapa.value = etapaDosErros(erros.value) ?? etapa.value;
-            irParaErro();
-            return false;
+            if (resposta.status === 422) {
+                const corpo = await resposta.json();
+                reenvio.value = null;
+                erros.value = corpo.errors ?? {};
+                erroGeral.value = corpo.message ?? 'Confira os campos destacados.';
+                etapa.value = etapaDosErros(erros.value) ?? etapa.value;
+                irParaErro();
+                return false;
+            }
+
+            if (resposta.ok) {
+                return true;
+            }
+            status = resposta.status;
+        } catch {
+            status = 0;
         }
 
-        if (!resposta.ok) throw new Error();
-        return true;
-    } catch {
-        erroGeral.value = 'Não foi possível salvar seus dados agora. Confira sua conexão e tente de novo.';
-        return false;
+        if (status === 419 || n >= ESPERAS_DA_REPETICAO.length) {
+            desistirDaRepeticao('entrega', status, n);
+            return false;
+        }
+        reenvio.value = { n: n + 1, total: ESPERAS_DA_REPETICAO.length };
+        await esperar(ESPERAS_DA_REPETICAO[n]);
     }
 };
 
 // A frase do aceite fica debaixo do "Ir para Pagamento" (modelo Mavo,
 // 2026-10-24); quem caiu direto no pagamento sem passar por ele a vê no
 // Finalizar pedido.
+// Device ID do Mercado Pago (2026-11-24): o security.js gera window.MP_DEVICE_SESSION_ID, que vai junto
+// do pagamento; sem ele o antifraude recusava cartão bom como "high_risk".
+onMounted(() => {
+    if (typeof window === 'undefined' || window.MP_DEVICE_SESSION_ID || document.getElementById('mp-security-js')) return;
+    const script = document.createElement('script');
+    script.id = 'mp-security-js';
+    script.src = 'https://www.mercadopago.com/v2/security.js';
+    script.setAttribute('view', 'checkout');
+    script.async = true;
+    document.head.appendChild(script);
+});
+
 const aceiteMostrado = ref(false);
 const irParaPagamento = async () => {
     if (freteCarregando.value || salvandoEntrega.value) return;
@@ -806,38 +1010,84 @@ const finalizar = async () => {
         return;
     }
 
-    const pagamento = { payment_method: metodo.value, split: false, terms_accepted: true };
+    const pagamento = { payment_method: metodo.value, split: false, terms_accepted: true, mp_device_id: window.MP_DEVICE_SESSION_ID ?? null };
 
     if (metodo.value === 'card') {
-        try {
-            const dados = await brick?.getFormData();
-            if (!dados?.token) throw new Error();
-            if (!Number(dados.installments)) {
-                erroGeral.value = 'Escolha em quantas parcelas pagar.';
-                processando.value = false;
-                document.getElementById('cartao-brick-v2')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                return;
-            }
-            Object.assign(pagamento, {
-                mp_card_token: dados.token,
-                mp_card_installments: dados.installments,
-                mp_payment_method_id: dados.payment_method_id,
-                mp_issuer_id: dados.issuer_id ?? null,
-            });
-        } catch {
-            erroGeral.value = 'Confira os dados do cartão.';
-            medicao.erro('cartao');
+        // Motivo específico na tela e na medição (2026-11-24): antes era só
+        // "Confira os dados do cartão." e o cliente não sabia o que corrigir.
+        // Nada é desmontado aqui: o que foi digitado continua no Brick.
+        const falhaNoCartao = (motivo) => {
+            erroGeral.value = mensagemDoMotivoCartao(motivo, saidaPix.value);
+            brickErro.value = erroGeral.value;
+            medicao.erro('cartao', motivo);
             processando.value = false;
             document.getElementById('cartao-brick-v2')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+
+        // Formulário do cartão nem carregou (SDK bloqueado, rede, erro do Brick).
+        if (!brick || !brickPronto.value || typeof brick.getFormData !== 'function') {
+            falhaNoCartao('nao_carregou');
             return;
         }
+
+        let dados = null;
+        let erroDoBrick = null;
+        try {
+            // getFormData pode não responder se o campo seguro travar: 20 s e desiste.
+            dados = await Promise.race([
+                brick.getFormData(),
+                new Promise((_, rejeitar) => { setTimeout(() => rejeitar(new Error('sem_token: tempo esgotado')), 20000); }),
+            ]);
+        } catch (error) {
+            erroDoBrick = error ?? null;
+        }
+
+        if (!dados?.token) {
+            const motivo = motivoDoErroCartao(erroDoBrick)
+                ?? motivoDoErroCartao(brickErroBruto)
+                ?? motivoNaTelaDoCartao(document.getElementById('cartao-brick-v2'))
+                ?? (erroDoBrick ? 'outro' : 'sem_token');
+            falhaNoCartao(motivo);
+            return;
+        }
+
+        if (!Number(dados.installments)) {
+            falhaNoCartao('parcelas');
+            return;
+        }
+        Object.assign(pagamento, {
+            mp_card_token: dados.token,
+            mp_card_installments: dados.installments,
+            mp_payment_method_id: dados.payment_method_id,
+            mp_issuer_id: dados.issuer_id ?? null,
+        });
     }
+
+    enviarPagamento({ ...pagamento, tentativa: novaTentativa() }, 0);
+};
+
+// Manda o pagamento; falha de rede/servidor repete sozinha com a MESMA tentativa.
+const enviarPagamento = (pagamento, n) => {
+    let repetir = null;
+    const agendar = (status) => {
+        repetir = status;
+        if (status === 419 || n >= ESPERAS_DA_REPETICAO.length) {
+            desistirDaRepeticao('pagamento', status, n);
+            return;
+        }
+        reenvio.value = { n: n + 1, total: ESPERAS_DA_REPETICAO.length };
+        setTimeout(() => enviarPagamento(pagamento, n + 1), ESPERAS_DA_REPETICAO[n]);
+    };
 
     router.post('/finalizacao/pagamento', pagamento, {
         preserveScroll: true,
         preserveState: true,
-        onError: (e) => { erros.value = e; erroGeral.value = e.payment ?? e.cart ?? e['guest.email'] ?? e['guest.cpf'] ?? e.cpf ?? e.mp_card_installments ?? e.mp_card_token ?? e.mp_payment_method_id ?? 'Não foi possível concluir. Confira os dados.'; },
-        onFinish: () => { processando.value = false; },
+        onSuccess: () => { reenvio.value = null; },
+        onError: (e) => { reenvio.value = null; erros.value = e; erroGeral.value = e.payment ?? e.cart ?? e['guest.email'] ?? e['guest.cpf'] ?? e.cpf ?? e.mp_card_installments ?? e.mp_card_token ?? e.mp_payment_method_id ?? 'Não foi possível concluir. Confira os dados.'; },
+        // Nunca a caixa de erro do servidor (em inglês) por cima do checkout.
+        onHttpException: (resposta) => { agendar(resposta?.status ?? 0); return false; },
+        onNetworkError: () => { agendar(0); return false; },
+        onFinish: () => { if (repetir === null) processando.value = false; },
     });
 };
 
@@ -939,28 +1189,14 @@ const tentarDeNovo = () => router.visit('/finalizacao');
 // ---------- Medição ----------
 // Só na tela de preencher: com o pedido já criado (QR do Pix, cartão) não mede.
 const NOME_PAGAMENTO = { pix: 'pix', card: 'cartao', boleto: 'boleto' };
-const snapshotCheckout = () => snapshot({ items: itens.value, subtotal: subtotalAtual.value,
-    discountAmount: descontoCupom.value + descontoPix.value + descontoPlataforma.value,
-    shipping: entregaEscolhida.value && !freteCarregando.value ? valorFrete.value : null,
-    total: metodo.value === 'pix' ? totalAPagar.value : null });
-let ultimoSnapshotCheckout;
-onMounted(() => { ultimoSnapshotCheckout = snapshotCheckout(); registrarJornada('preco_exibido', ultimoSnapshotCheckout); });
-watch(() => [subtotalAtual.value, descontoCupom.value, descontoPix.value, valorFrete.value], () => {
-    const depois = snapshotCheckout();
-    registrarJornada('preco_exibido', ultimoSnapshotCheckout ?? depois, depois, 'observado', 'desconhecido');
-    ultimoSnapshotCheckout = depois;
-});
-watch(metodo, (novo) => {
-    medicao.registrar('pagamento', { campo: NOME_PAGAMENTO[novo] ?? 'pix' }, `pagamento:${novo}`);
-    const depois = snapshotCheckout();
-    const forma = NOME_PAGAMENTO[novo];
-    if (['pix', 'cartao', 'boleto'].includes(forma)) registrarJornada('pagamento_intencao', ultimoSnapshotCheckout ?? depois, depois, 'intent', forma);
-    ultimoSnapshotCheckout = depois;
-});
+watch(metodo, (novo) => medicao.registrar('pagamento', { campo: NOME_PAGAMENTO[novo] ?? 'pix' }, `pagamento:${novo}`));
 watch(erros, (lista) => Object.keys(lista ?? {}).forEach((chave) => medicao.erro(campoDoErro(chave))));
 watch(serverErrors, (lista) => Object.keys(lista ?? {}).forEach((chave) => medicao.erro(campoDoErro(chave))));
 watch(cepError, (mensagem) => { if (mensagem) medicao.erro('cep'); });
-onMounted(() => { if (!props.order) medicao.iniciar(secaoDados.value); });
+// "Viu o formulário" (2026-11-10): observa a etapa que abriu, não só a Identificação.
+// Quem volta com os dados já preenchidos cai na Entrega ou no Pagamento, a
+// Identificação fica escondida e a medição contava essa pessoa como "não viu".
+onMounted(() => { if (!props.order) medicao.iniciar(document.getElementById(`etapa-${etapa.value}`) ?? secaoDados.value); });
 onUnmounted(() => medicao.parar());
 
 // ---------- Resumo ----------
@@ -974,9 +1210,10 @@ const fotoDoItem = (item) => {
     return (imagens.find((imagem) => imagem.is_primary) ?? imagens[0])?.thumb_url ?? (imagens.find((imagem) => imagem.is_primary) ?? imagens[0])?.url ?? null;
 };
 const totalItens = computed(() => itens.value.reduce((soma, item) => soma + item.quantity, 0));
-// Contador do resumo (pedido do Lira 2026-10-24): o combo de livros digitais
-// conta como um item a mais. O aviso de "itens na mesma caixa" segue só com os físicos.
-const totalProdutosResumo = computed(() => totalItens.value + (props.livrosBrinde ? 1 : 0));
+// Contador do resumo: só os itens pagos (pedido do Lira 2026-11-24; antes, desde 2026-10-24,
+// o brinde digital contava como um a mais e 1 travesseiro virava "Produtos (2)"). O brinde
+// continua listado como GRÁTIS, fora da contagem.
+const totalProdutosResumo = computed(() => totalItens.value);
 const precoUnitario = (item) => (item.quantity > 0 ? item.subtotal / item.quantity : item.subtotal);
 // Selo do item só com oferta de verdade: Oferta Relâmpago
 // (fim vindo do servidor) ou Oferta do Dia (vale até 23:59:59 de hoje em SP).
@@ -990,6 +1227,19 @@ const ofertaDoItem = (item) => {
 const totalNoPix = computed(() => (props.pixDiscountPercentage > 0
     ? round2(totalCartao.value - descontoPixCalculado.value)
     : totalCartao.value));
+
+// Cards da etapa Pagamento (2026-11-24): nome, uma linha curta e o selo do desconto, que é o
+// "Desconto Checkout" dos produtos (DescontoPix no servidor), nunca um número fixo aqui.
+const opcoesPagamento = computed(() => [
+    {
+        id: 'pix', nome: 'Pix', icone: 'fa-brands fa-pix text-[#32BCAD]',
+        linha: props.pixDiscountPercentage > 0 ? formatPrice(totalNoPix.value) : 'aprovação imediata',
+        destaque: props.pixDiscountPercentage > 0,
+        selo: props.pixDiscountPercentage > 0 ? `-${pixPercentualTexto.value}%` : null,
+    },
+    { id: 'card', nome: 'Cartão de Crédito', icone: 'fa-solid fa-credit-card text-slate-700', linha: 'até 12x', destaque: false, selo: null },
+    { id: 'boleto', nome: 'Boleto Bancário', icone: 'fa-solid fa-barcode text-slate-700', linha: `vence em ${props.boletoDiasVencimento} dias`, destaque: false, selo: null },
+]);
 
 // Campos em pílula com fundo cinza claro (modelo Yampi).
 const inputClass = 'mt-1 w-full rounded-full border border-transparent bg-[#F1F2F4] px-5 py-3 text-[15px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:ring-2 focus:ring-emerald-100';
@@ -1014,21 +1264,52 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
         <!-- Faixa do cupom (BLACKFRIDAY, pedido 2026-11-06), no celular e no computador, no lugar do
              pop-up do BEMVINDO. "Aplicar" põe o código no campo do cupom e aplica. -->
         <div v-if="cupomFaixa && !order" data-faixa-cupom class="bg-[#141414] text-white">
-            <div class="mx-auto flex w-full max-w-[1320px] items-center justify-between gap-3 px-4 py-2 md:px-6 lg:justify-center lg:gap-5">
+            <!-- Black Friday automática (pedido do Lira 2026-11-24): o servidor já aplicou o cupom.
+                 Aplicado: só o aviso. Cliente tirou: botão para aplicar de novo com um clique.
+                 Outro cupom no lugar: regra do cupom único (não acumula), sem botão. -->
+            <div v-if="cupomFaixa.auto" class="mx-auto flex w-full max-w-[1320px] items-center justify-between gap-3 px-4 py-2 md:px-6 lg:justify-center lg:gap-5" data-faixa-blackfriday-auto>
+                <p v-if="faixaAplicada" class="flex min-w-0 items-center gap-1.5 whitespace-nowrap text-[13px] font-bold leading-snug sm:text-sm">
+                    <span class="inline-flex h-[18px] w-[18px] shrink-0 items-center justify-center rounded-full bg-[#00a650] text-[10px] text-white" aria-hidden="true"><i class="fa-solid fa-check"></i></span>
+                    <span>Cupom</span>
+                    <span class="rounded-[4px] border border-dashed border-[#FFD400] px-1.5 py-px font-extrabold tracking-wide text-[#FFD400]">{{ cupomFaixa.code }}</span>
+                    <span>aplicado: {{ cupomFaixa.rotulo }}</span>
+                </p>
+                <p v-else-if="cupomAplicado" class="min-w-0 text-[13px] leading-snug sm:text-sm">
+                    <strong class="font-extrabold uppercase tracking-wide text-[#FF7A33]">Cyber Monday:</strong>
+                    o {{ cupomFaixa.code }} dá {{ cupomFaixa.rotulo }}. Só um cupom por compra: tire o {{ cupomAplicado }} para usar o {{ cupomFaixa.code }}.
+                </p>
+                <template v-else>
+                    <p class="min-w-0 text-[13px] leading-snug sm:text-sm">
+                        <strong class="font-extrabold uppercase tracking-wide text-[#FF7A33]">Cyber Monday:</strong>
+                        {{ cupomFaixa.rotulo }} com o cupom <span class="whitespace-nowrap font-mono font-bold tracking-wider">{{ cupomFaixa.code }}</span>
+                    </p>
+                    <button type="button" data-reaplicar-blackfriday :disabled="cupomCarregando"
+                        class="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-slate-900 transition hover:bg-slate-100 disabled:opacity-70"
+                        @click="aplicarCupomFaixa">
+                        <i :class="cupomCarregando && faixaTentou ? 'fa-solid fa-spinner animate-spin' : 'fa-solid fa-tag'" aria-hidden="true"></i>
+                        {{ cupomCarregando && faixaTentou ? 'Aplicando' : 'Aplicar de novo' }}
+                    </button>
+                </template>
+            </div>
+            <div v-else class="mx-auto flex w-full max-w-[1320px] items-center justify-between gap-3 px-4 py-2 md:px-6 lg:justify-center lg:gap-5">
+                <!-- Escrito, sem botão (pedido do Lira 2026-11-24: ninguém usava o "Aplicar"). -->
                 <p class="min-w-0 text-[13px] leading-snug sm:text-sm">
-                    <strong class="font-extrabold uppercase tracking-wide text-[#FF7A33]">Black Friday:</strong>
-                    {{ cupomFaixa.descricao }} com o cupom
+                    <strong class="font-extrabold uppercase tracking-wide text-[#FF7A33]">Cyber Monday:</strong>
+                    digite o cupom
                     <span class="select-all whitespace-nowrap rounded-md border border-dashed border-white/60 px-1.5 py-px font-mono font-bold tracking-wider">{{ cupomFaixa.code }}</span>
+                    no campo <strong>Cupom de desconto</strong> para ganhar {{ cupomFaixa.descricao }}
                 </p>
                 <span v-if="faixaAplicada" class="inline-flex shrink-0 items-center gap-1.5 rounded-full bg-[#00843f] px-3 py-1.5 text-xs font-bold">
                     <i class="fa-solid fa-circle-check" aria-hidden="true"></i>Aplicado
                 </span>
+                <!-- Botão "Aplicar" da faixa oculto a pedido do Lira em 2026-11-24 (não apagar).
                 <button v-else type="button" data-aplicar-cupom-faixa :disabled="cupomCarregando"
                     class="inline-flex min-h-9 shrink-0 items-center gap-1.5 rounded-full bg-white px-3.5 py-1.5 text-xs font-bold text-slate-900 transition hover:bg-slate-100 disabled:opacity-70"
                     @click="aplicarCupomFaixa">
                     <i :class="cupomCarregando && faixaTentou ? 'fa-solid fa-spinner animate-spin' : 'fa-solid fa-tag'" aria-hidden="true"></i>
                     {{ cupomCarregando && faixaTentou ? 'Aplicando' : 'Aplicar' }}
                 </button>
+                -->
             </div>
             <p v-if="faixaTentou && cupomErro && !faixaAplicada" class="pb-2 text-center text-[11px] text-white/80" aria-live="polite">
                 {{ cupomErro }}
@@ -1060,26 +1341,36 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                 <label class="relative min-w-0 flex-1">
                     <span class="sr-only">Cupom de desconto</span>
                     <input :value="cupomAplicado || cupom" data-medir="cupom" type="text" placeholder="Cupom de desconto" autocapitalize="characters" enterkeyhint="go"
-                        :readonly="!!cupomAplicado" :disabled="cupomCarregando && !cupomAplicado" :aria-invalid="cupomEstado === 'erro'" aria-describedby="cupom-status"
+                        :readonly="!!cupomAplicado" :disabled="cupomCarregando && !cupomAplicado" :aria-invalid="cupomEstado === 'erro'" aria-describedby="cupom-dica cupom-status"
                         ref="campoCupom"
                         class="w-full rounded-full border px-5 py-2.5 text-sm uppercase outline-none placeholder:normal-case"
                         :class="cupomAplicado ? 'border-2 border-[#00843f] bg-white pr-11 font-semibold text-slate-900' : [cupomErro ? 'border-red-400' : 'border-transparent', 'bg-[#F1F2F4] focus:border-slate-300 focus:bg-white']"
-                        @input="cupom = $event.target.value; cupomErro = null">
+                        @input="cupom = $event.target.value; cupomErro = null; cupomErroDetalhe = null">
                     <button v-if="cupomAplicado" type="button" data-limpar-cupom :disabled="cupomCarregando || !!order" aria-label="Tirar o cupom"
                         class="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-full text-slate-500 hover:bg-slate-100 hover:text-red-600 disabled:opacity-50"
                         @click="limparCupom">
                         <i class="fa-solid" :class="cupomCarregando ? 'fa-spinner animate-spin' : 'fa-xmark'"></i>
                     </button>
                 </label>
-                <button v-if="!cupomAplicado" type="submit" :disabled="cupomCarregando || !!order"
-                    class="inline-flex min-w-[100px] items-center justify-center gap-1.5 rounded-full bg-[#00843f] px-4 py-2.5 text-sm font-bold text-white hover:brightness-105 disabled:opacity-50">
-                    <i v-if="cupomCarregando" class="fa-solid fa-spinner animate-spin"></i>
-                    {{ cupomCarregando ? 'Aplicando' : 'Aplicar' }}
+                <!-- Botão com cara de botão (pedido do Lira 2026-11-23): as pessoas focavam no campo e não
+                     viam o "Aplicar". Laranja de destaque, texto "Aplicar cupom", mão no hover, foco visível
+                     e "Aplicando…" enquanto confere. Enter no campo aplica também (submit do form). -->
+                <button v-if="!cupomAplicado" type="submit" data-aplicar-cupom :disabled="cupomCarregando || !!order" :aria-busy="cupomCarregando"
+                    class="inline-flex shrink-0 cursor-pointer items-center justify-center gap-1.5 whitespace-nowrap rounded-full bg-[#C2410C] px-4 py-2.5 text-sm font-bold text-white shadow-[0_3px_10px_rgba(194,65,12,0.30)] transition hover:bg-[#9A3412] active:translate-y-px focus:outline-none focus-visible:ring-2 focus-visible:ring-[#C2410C] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-60">
+                    <i class="fa-solid" :class="cupomCarregando ? 'fa-spinner animate-spin' : 'fa-tag'" aria-hidden="true"></i>
+                    {{ cupomCarregando ? 'Aplicando…' : 'Aplicar cupom' }}
                 </button>
             </form>
+            <!-- Dica enquanto digita (2026-11-23). -->
+            <p id="cupom-dica" class="ml-4 mt-1 text-[11px] text-slate-600" :class="{ 'sr-only': !(cupom.trim() && !cupomAplicado && !cupomCarregando && !cupomErro) }">
+                <template v-if="cupom.trim() && !cupomAplicado && !cupomCarregando && !cupomErro"><i class="fa-solid fa-hand-pointer mr-1 text-[#C2410C]" aria-hidden="true"></i>Toque em <strong>Aplicar cupom</strong> para usar o desconto</template>
+            </p>
             <p id="cupom-status" aria-live="polite" class="text-xs" :class="cupomEstado === 'erro' ? 'mt-1 text-red-600' : 'text-[#00843f]'">
-                <template v-if="cupomEstado === 'erro'"><i class="fa-solid fa-circle-exclamation mr-1"></i>{{ cupomErro }}</template>
-                <template v-else-if="cupomEstado === 'aplicado' && descontoCupom > 0"><span class="mt-1 block font-semibold"><i class="fa-solid fa-circle-check mr-1"></i>Cupom {{ cupomAplicado }} aplicado: -{{ formatPrice(descontoCupom) }}</span></template>
+                <template v-if="cupomEstado === 'erro'">
+                    <span class="block font-semibold"><i class="fa-solid fa-circle-exclamation mr-1"></i>{{ cupomErro }}</span>
+                    <span v-if="cupomErroDetalhe && cupomErroDetalhe !== cupomErro" class="block text-[11px] text-red-500">{{ cupomErroDetalhe }}</span>
+                </template>
+                <template v-else-if="cupomEstado === 'aplicado'"><span class="mt-1 block font-semibold"><i class="fa-solid fa-circle-check mr-1"></i>Cupom {{ cupomAplicado }} aplicado!<template v-if="descontoCupom > 0"> Desconto de {{ formatPrice(descontoCupom) }}</template></span></template>
                 <template v-else-if="cupomEstado === 'removendo'"><span class="mt-1 block text-slate-500">Tirando o cupom…</span></template>
             </p>
         </Teleport>
@@ -1093,8 +1384,15 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
             <!-- A linha do aviso de erro só entra na grade com erro, senão sobra o espaço dela no topo. -->
             <!-- Com as duas etapas fechadas (no Pagamento), Identificação e Entrega esticam até a mesma altura. -->
             <main class="order-2 min-w-0 lg:order-1 lg:grid lg:grid-cols-2 lg:gap-6"
-                :class="[erroGeral || serverErrors.payment || serverErrors.cart ? areasComErro : areasSemErro, etapa === 3 ? 'lg:items-stretch' : 'lg:items-start']">
-                <div v-if="erroGeral || serverErrors.payment || serverErrors.cart" role="alert" class="mb-4 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 lg:mb-0 lg:[grid-area:erro]">
+                :class="[reenvio || erroGeral || serverErrors.payment || serverErrors.cart ? areasComErro : areasSemErro, etapa === 3 ? 'lg:items-stretch' : 'lg:items-start']">
+                <div v-if="reenvio" role="status" aria-live="polite" class="mb-4 flex items-start gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800 lg:mb-0 lg:[grid-area:erro]">
+                    <i class="fa-solid fa-spinner mt-0.5 animate-spin"></i>
+                    <div>
+                        <strong>O sistema do banco está instável neste momento.</strong>
+                        Estamos tentando de novo automaticamente (tentativa {{ reenvio.n }} de {{ reenvio.total }}). Não feche esta página: seu pedido não será cobrado duas vezes.
+                    </div>
+                </div>
+                <div v-else-if="erroGeral || serverErrors.payment || serverErrors.cart" role="alert" class="mb-4 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700 lg:mb-0 lg:[grid-area:erro]">
                     <i class="fa-solid fa-circle-exclamation mt-0.5"></i>
                     <div>
                         {{ erroGeral || serverErrors.payment || serverErrors.cart }}
@@ -1155,7 +1453,7 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                                     </label>
                                     <label class="block" :data-erro="erro('new_address.phone') ? 1 : 0">
                                         <span class="sr-only">WhatsApp ou celular com DDD</span>
-                                        <input :value="pessoa.phone" data-medir="celular" type="tel" inputmode="numeric" autocomplete="tel" :class="[inputClass, erro('new_address.phone') && inputErroClass]" placeholder="WhatsApp/Celular" @input="pessoa.phone = maskPhone($event.target.value)">
+                                        <input :value="pessoa.phone" data-medir="celular" type="tel" inputmode="numeric" autocomplete="tel" :class="[inputClass, erro('new_address.phone') && inputErroClass]" placeholder="WhatsApp/Celular" @input="aoDigitarCelular($event.target.value)">
                                         <small v-if="erro('new_address.phone')" class="ml-4 text-xs text-red-600">{{ erro('new_address.phone') }}</small>
                                     </label>
                                 </div>
@@ -1164,6 +1462,7 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                             <p class="mt-3 text-center text-xs text-slate-500">
                                 Ao prosseguir com a compra, você concorda com as
                                 <Link href="/politica-de-privacidade" target="_blank" class="font-bold text-slate-700 hover:underline">Políticas de Privacidade</Link>
+                                e passa a receber o <Link href="/termos-de-uso#newsletter" target="_blank" class="font-bold text-slate-700 hover:underline">Caderno KazaKora</Link> por e-mail (sai quando quiser)
                             </p>
                         </template>
 
@@ -1263,9 +1562,6 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                             <!-- Endereço novo: as opções aparecem depois da consulta do CEP (modelo Mavo, 2026-10-24). -->
                             <div v-if="!usarNovoEndereco || cepConsultado || erro('shipping_method_id')" ref="opcoesFreteEl" class="mt-5 scroll-mb-4">
                                 <p class="mb-2 text-sm font-bold text-slate-900"><i class="fa-solid fa-house mr-1 text-slate-500"></i>Receba em casa</p>
-                                <p v-if="entregaExpressa" class="mb-3 flex items-center gap-2 rounded-2xl bg-emerald-50 px-4 py-2 text-sm font-semibold text-emerald-700">
-                                    <span class="font-extrabold"><i class="fa-solid fa-bolt"></i> Full</span> {{ entregaExpressa.mensagem }}
-                                </p>
 
                                 <!-- Vários itens: recalcula com todos na mesma caixa antes de pagar (2026-10-12). -->
                                 <div v-if="freteCarregando && totalItens > 1" role="status" class="mb-3 flex items-center gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-sm text-sky-900">
@@ -1277,35 +1573,32 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                                     <span>Seus {{ totalItens }} itens vão na mesma caixa e o frete ficou mais barato: <strong>{{ formatPrice(descontoPlataforma) }} de desconto</strong> já aplicado no total.</span>
                                 </div>
 
-                                <div v-if="entregaOutraRegiao" role="alert" data-testid="aviso-frete-outra-regiao" class="mb-3 flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
+                                <div v-if="diferencaFrete > 0 && !freteCarregando" role="alert" data-testid="aviso-frete-outra-regiao" class="mb-3 flex items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900">
                                     <i class="fa-solid fa-triangle-exclamation mt-0.5 text-lg text-amber-600"></i>
-                                    <span>A disponibilidade do frete grátis atende somente a sua região. Tem certeza que você vai enviar para outra? Nesse caso, você terá que pagar uma taxa.</span>
+                                    <span>O frete grátis cobre a região em que você navegou. Para este CEP há <strong>{{ formatPrice(diferencaFrete) }}</strong> de diferença no frete, já somada no total.</span>
                                 </div>
 
-                                <!-- Frete grátis (já no preço) ou TURBO (2026-10-12): uma exclui a outra; a tela nasce no grátis. -->
+                                <!-- Grátis (já no preço) ou Entrega Expressa (2026-10-12; nomes de 2026-11-24): uma exclui a outra; a tela nasce no grátis. -->
                                 <label class="flex cursor-pointer items-center gap-3 rounded-2xl border p-3.5 transition"
-                                    :class="!turboEscolhido || !turbo ? 'border-emerald-500 bg-emerald-50/60 ring-1 ring-emerald-500' : 'border-slate-200 bg-white hover:border-slate-300'">
-                                    <input type="checkbox" class="h-4 w-4 accent-emerald-600" :checked="!turboEscolhido || !turbo" @change="$event.target.checked = true; turboEscolhido = false">
+                                    :class="!expressaEscolhida || !expressa ? 'border-emerald-500 bg-emerald-50/60 ring-1 ring-emerald-500' : 'border-slate-200 bg-white hover:border-slate-300'">
+                                    <input type="checkbox" class="h-4 w-4 accent-emerald-600" :checked="!expressaEscolhida || !expressa" @change="$event.target.checked = true; expressaEscolhida = false">
                                     <span class="flex-1 text-sm text-slate-700">
-                                        <strong class="text-slate-900"><i class="fa-solid fa-truck-fast text-emerald-700"></i> Frete Grátis</strong> <span v-if="entregaExpressa" class="selo-full"><i class="fa-solid fa-bolt"></i>FULL</span>
-                                        <span v-if="!entregaExpressa" class="ml-1 text-slate-500">· PAC ({{ prazoGratis ? `até ${diasUteis(prazoGratis)}` : '1 à 7 dias úteis' }})</span>
+                                        <strong class="text-slate-900"><i class="fa-solid fa-truck-fast text-emerald-700"></i> {{ opcaoGratis?.nome ?? 'Frete Grátis' }}</strong>
+                                        <span v-if="opcaoGratis?.chega" class="ml-1 text-slate-500">· {{ opcaoGratis.chega }}</span>
                                     </span>
-                                    <span class="text-sm font-bold text-emerald-700">Grátis</span>
+                                    <span class="text-sm font-bold" :class="diferencaFrete > 0 ? 'text-slate-900' : 'text-emerald-700'">{{ diferencaFrete > 0 ? `+ ${formatPrice(diferencaFrete)}` : 'Grátis' }}</span>
                                 </label>
 
-                                <!-- Envio Prioritário (o TURBO de 2026-10-23, nome da Mavo desde 2026-10-24): SEDEX pagando só a diferença, também na área FULL. Escolhido = laranja do tema. -->
-                                <label v-if="turbo"
+                                <!-- Entrega Expressa (o antigo Envio Prioritário): motoboy na Grande SP pelo preço fixo ou SEDEX pagando só a diferença. Escolhida = laranja do tema. -->
+                                <label v-if="expressa"
                                     class="mt-2 flex cursor-pointer items-center gap-3 rounded-2xl border p-3.5 transition"
-                                    :class="turboEscolhido ? 'border-[#F44D00] bg-orange-50 ring-1 ring-[#F44D00]' : 'border-slate-200 bg-white hover:border-slate-300'">
-                                    <input type="checkbox" class="h-4 w-4 accent-[#F44D00]" :checked="turboEscolhido" @change="turboEscolhido = $event.target.checked">
+                                    :class="expressaEscolhida ? 'border-[#F44D00] bg-orange-50 ring-1 ring-[#F44D00]' : 'border-slate-200 bg-white hover:border-slate-300'">
+                                    <input type="checkbox" class="h-4 w-4 accent-[#F44D00]" :checked="expressaEscolhida" @change="expressaEscolhida = $event.target.checked">
                                     <span class="flex-1 text-sm text-slate-700">
-                                        <strong :class="turboEscolhido ? 'text-[#c2450c]' : 'text-slate-900'"><i class="fa-solid fa-bolt text-[#F44D00]"></i> Envio Prioritário</strong>
-                                        <span class="ml-1 text-slate-500">· SEDEX 
-                                            <template v-if="turbo.prazo">chega em até {{ diasUteis(turbo.prazo) }}<template v-if="turbo.dias_a_menos"> ({{ diasUteis(turbo.dias_a_menos) }} antes)</template></template>
-                                            <template v-else>entrega mais rápida pelo SEDEX</template>
-                                        </span>
+                                        <strong :class="expressaEscolhida ? 'text-[#c2450c]' : 'text-slate-900'"><i class="fa-solid text-[#F44D00]" :class="expressa.tipo === 'motoboy' ? 'fa-motorcycle' : 'fa-truck-fast'"></i> {{ expressa.nome }}</strong>
+                                        <span class="ml-1 text-slate-500">· {{ expressa.chega }}</span>
                                     </span>
-                                    <span class="text-sm font-bold" :class="turboEscolhido ? 'text-[#c2450c]' : 'text-slate-900'">+ {{ formatPrice(turbo.preco) }}</span>
+                                    <span class="text-sm font-bold" :class="expressaEscolhida ? 'text-[#c2450c]' : 'text-slate-900'">{{ precoExpressa }}</span>
                                 </label>
                                 <small v-if="erro('shipping_method_id')" class="mt-1 block text-xs text-red-600">{{ erro('shipping_method_id') }}</small>
                             </div>
@@ -1314,10 +1607,7 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                                 <i v-if="salvandoEntrega" class="fa-solid fa-spinner animate-spin"></i>
                                 {{ salvandoEntrega ? 'Salvando...' : 'Ir para Pagamento' }}
                             </button>
-                            <!-- Aceite dos termos e dos cookies (2026-10-24): no lugar do aviso flutuante; o servidor grava a prova ao finalizar. -->
-                            <p class="mt-3 text-center text-[11px] leading-snug text-slate-500">
-                                Ao prosseguir com a compra, você declara que leu e aceita as <Link href="/politica-de-privacidade" target="_blank" class="font-bold no-underline hover:text-slate-800">políticas de privacidade</Link> (incluindo a captação de dados por <Link href="/politica-de-cookies" target="_blank" class="font-bold no-underline hover:text-slate-800">cookies</Link>) e os <Link href="/termos-de-uso" target="_blank" class="font-bold no-underline hover:text-slate-800">termos de uso</Link>.
-                            </p>
+                            <!-- Aceite dos termos: foi para o CardConfianca, em frase curta (pedido do Lira 2026-11-24). -->
                         </template>
 
                         <!-- Três linhas como a Identificação (2026-10-24): no computador a cidade fica numa linha só, com o endereço inteiro no title. -->
@@ -1328,8 +1618,8 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                                     <p v-if="enderecoResumo" class="font-semibold text-slate-900 lg:truncate" :title="enderecoResumo.rua">{{ enderecoResumo.rua }}</p>
                                     <p v-if="enderecoResumo" class="lg:truncate" :title="enderecoResumo.cidade">{{ enderecoResumo.cidade }}</p>
                                     <p class="mt-1 font-semibold text-slate-700 lg:mt-0">
-                                        <template v-if="turboEscolhido && turbo">Envio Prioritário: + {{ formatPrice(turbo.preco) }}</template>
-                                        <template v-else>Frete GRÁTIS<template v-if="entregaExpressa"> · FULL</template><template v-else-if="prazoGratis"> · até {{ diasUteis(prazoGratis) }}</template></template>
+                                        <template v-if="expressaEscolhida && expressa">{{ expressa.nome }}: {{ precoExpressa }} · {{ expressa.chega }}</template>
+                                        <template v-else>{{ diferencaFrete > 0 ? `Frete ${formatPrice(diferencaFrete)}` : 'Frete GRÁTIS' }}<template v-if="opcaoGratis"> · {{ opcaoGratis.nome }} · {{ opcaoGratis.chega }}</template></template>
                                     </p>
                                 </div>
                             </div>
@@ -1351,40 +1641,20 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                         <div v-show="etapa === 3" id="pagamento-v2">
                             <p class="mt-1 text-sm text-slate-500">Escolha a melhor forma de pagamento para você</p>
 
-                            <div class="mt-4 space-y-2.5">
-                                <!-- Ordem e nomes iguais nos 3 sites (pedido do Lira 2026-10-14): Pix, Cartão de Crédito, Boleto Bancário. -->
-                                <button type="button" class="relative flex w-full items-center gap-3 rounded-2xl border-2 px-4 py-3.5 text-left transition"
-                                    :class="metodo === 'pix' ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200 bg-white hover:border-slate-300'"
-                                    :aria-pressed="metodo === 'pix'" @click="metodo = 'pix'">
-                                    <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2" :class="metodo === 'pix' ? 'border-emerald-600' : 'border-slate-300'"><span v-if="metodo === 'pix'" class="h-2.5 w-2.5 rounded-full bg-emerald-600"></span></span>
-                                    <i class="fa-brands fa-pix text-xl text-[#32BCAD]"></i>
-                                    <span class="flex-1">
-                                        <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-bold text-slate-900">Pix <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800"><i class="fa-solid fa-bolt text-[10px]"></i>Aprovação Imediata</span></span>
-                                        <span v-if="pixDiscountPercentage > 0" class="block text-sm font-extrabold text-[#00843f]">{{ formatPrice(totalNoPix) }} no Pix</span>
-                                    </span>
-                                    <span v-if="pixDiscountPercentage > 0" class="rounded-full bg-[#00843f] px-2.5 py-1 text-xs font-bold text-white">-{{ pixPercentualTexto }}%</span>
-                                </button>
-                                <button type="button" class="flex w-full items-center gap-3 rounded-2xl border-2 px-4 py-3.5 text-left transition"
-                                    :class="metodo === 'card' ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200 bg-white hover:border-slate-300'"
-                                    :aria-pressed="metodo === 'card'" @click="metodo = 'card'">
-                                    <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2" :class="metodo === 'card' ? 'border-emerald-600' : 'border-slate-300'"><span v-if="metodo === 'card'" class="h-2.5 w-2.5 rounded-full bg-emerald-600"></span></span>
-                                    <i class="fa-solid fa-credit-card text-xl text-slate-700"></i>
-                                    <span class="flex-1">
-                                        <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-bold text-slate-900">Cartão de Crédito <span class="inline-flex items-center gap-1 rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-bold text-emerald-800"><i class="fa-solid fa-bolt text-[10px]"></i>Aprovação Imediata</span></span>
-                                        <!-- Sem valor da parcela: o Mercado Pago cobra juros a partir de 2x e o valor real só sai com o cartão digitado.
-                                             Desde 2026-11-06 diz que os juros são do cliente. -->
-                                        <span class="block text-xs text-slate-500">À vista sem juros ou até 12x com juros do cartão</span>
-                                    </span>
-                                </button>
-                                <button type="button" class="flex w-full items-center gap-3 rounded-2xl border-2 px-4 py-3.5 text-left transition"
-                                    :class="metodo === 'boleto' ? 'border-emerald-500 bg-emerald-50' : 'border-slate-200 bg-white hover:border-slate-300'"
-                                    :aria-pressed="metodo === 'boleto'" @click="metodo = 'boleto'">
-                                    <span class="flex h-5 w-5 shrink-0 items-center justify-center rounded-full border-2" :class="metodo === 'boleto' ? 'border-emerald-600' : 'border-slate-300'"><span v-if="metodo === 'boleto'" class="h-2.5 w-2.5 rounded-full bg-emerald-600"></span></span>
-                                    <i class="fa-solid fa-barcode text-xl text-slate-700"></i>
-                                    <span class="flex-1">
-                                        <span class="block text-sm font-bold text-slate-900">Boleto Bancário</span>
-                                        <span class="block text-xs text-slate-500">Vence em {{ boletoDiasVencimento }} dias</span>
-                                    </span>
+                            <!-- Ordem e nomes iguais nos 3 sites (pedido do Lira 2026-10-14): Pix, Cartão de Crédito, Boleto Bancário.
+                                 Desde 2026-11-24 são 3 cards lado a lado (também no celular), para o botão de finalizar aparecer
+                                 sem rolar. O texto longo de cada forma foi para o quadro de detalhe abaixo. O selo do desconto
+                                 segue o da FerraKora (verde #00843f, letra branca), agora redondo no canto do card. -->
+                            <div class="mt-4 grid grid-cols-3 gap-2" role="group" aria-label="Forma de pagamento">
+                                <button v-for="opcao in opcoesPagamento" :key="opcao.id" type="button"
+                                    class="relative flex min-w-0 flex-col items-center justify-start rounded-2xl border-2 px-1.5 pb-2.5 pt-3 text-center transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"
+                                    :class="metodo === opcao.id ? 'border-emerald-500 bg-emerald-50 shadow-[0_2px_8px_rgba(16,185,129,0.25)]' : 'border-slate-200 bg-white hover:border-slate-300'"
+                                    :aria-pressed="metodo === opcao.id" @click="metodo = opcao.id">
+                                    <span class="absolute left-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full border-2" :class="metodo === opcao.id ? 'border-emerald-600' : 'border-slate-300'" aria-hidden="true"><span v-if="metodo === opcao.id" class="h-2 w-2 rounded-full bg-emerald-600"></span></span>
+                                    <span v-if="opcao.selo" class="absolute -right-2 -top-2 z-10 flex h-9 min-w-9 items-center justify-center rounded-full bg-[#00843f] px-1 text-[11px] shadow-sm ring-2 ring-white font-extrabold leading-none tracking-tight text-white">{{ opcao.selo }}<span class="sr-only"> de desconto</span></span>
+                                    <i :class="[opcao.icone, 'mt-1 text-2xl']" aria-hidden="true"></i>
+                                    <span class="mt-1.5 flex min-h-[2.25rem] items-center text-[13px] font-bold leading-tight text-slate-900">{{ opcao.nome }}</span>
+                                    <span class="mt-0.5 block w-full text-balance break-words text-[11px] font-semibold leading-tight" :class="opcao.destaque ? 'font-extrabold text-[#00843f]' : 'text-slate-500'">{{ opcao.linha }}</span>
                                 </button>
                             </div>
 
@@ -1392,10 +1662,11 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                                 <p v-if="descontoPix > 0" class="flex items-center gap-2 font-bold text-emerald-700">
                                     <i class="fa-solid fa-circle-check"></i> Desconto de {{ pixPercentualTexto }}% ativado: você economiza {{ formatPrice(descontoPix) }}
                                 </p>
+                                <p v-if="pixDiscountPercentage > 0" class="mt-1 font-semibold text-emerald-800">Total no Pix: {{ formatPrice(totalNoPix) }}</p>
                                 <ul class="mt-2 space-y-1 text-emerald-800">
                                     <li><i class="fa-solid fa-qrcode mr-2 w-4"></i>O QR Code aparece assim que você finalizar.</li>
                                     <li><i class="fa-solid fa-mobile-screen mr-2 w-4"></i>Pague pelo app do seu banco, copiando o código ou lendo o QR.</li>
-                                    <li><i class="fa-solid fa-bolt mr-2 w-4"></i>Aprovação em segundos e envio mais rápido.</li>
+                                    <li><i class="fa-solid fa-check mr-2 w-4"></i>Aprovação em segundos e envio mais rápido.</li>
                                 </ul>
                             </div>
 
@@ -1409,40 +1680,42 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                             </div>
 
                             <div v-else class="mt-4">
-                                <!-- Prévia do cartão (modelo Yampi): bandeira e 6 primeiros dígitos, que é o que o Mercado Pago libera. -->
-                                <div class="relative mx-auto mb-4 aspect-[1.586] w-full max-w-[300px] overflow-hidden rounded-2xl bg-gradient-to-br from-[#1f2937] via-[#111827] to-[#00843f] p-5 text-white shadow-lg" aria-hidden="true">
-                                    <div class="flex items-start justify-between">
-                                        <span class="block h-7 w-10 rounded-md bg-gradient-to-br from-amber-200 to-amber-400"></span>
-                                        <span class="text-sm font-extrabold uppercase tracking-wide">{{ cartaoBandeira ?? '' }}</span>
-                                    </div>
-                                    <p class="mt-6 font-mono text-lg tracking-[0.14em] tabular-nums">{{ cartaoNumeroPrevia }}</p>
-                                    <div class="mt-4 flex items-end justify-between text-[10px] uppercase text-white/70">
-                                        <span>Nome do titular</span>
-                                        <span>Validade</span>
-                                    </div>
-                                </div>
+                                <!-- Texto que saiu do card do cartão (2026-11-24). Sem valor da parcela: o Mercado Pago cobra juros
+                                     a partir de 2x e o valor real só sai com o cartão digitado. Desde 2026-11-06 os juros são do cliente. -->
+                                <p class="mb-3 text-center text-xs text-slate-600">Aprovação imediata · à vista sem juros ou até 12x com juros do cartão</p>
+                                <!-- Prévia do cartão (modelo Yampi, cartão black): bandeira e 6 primeiros dígitos, que é o que o Mercado Pago libera. -->
+                                <CartaoPrevia :bin="cartaoBin" />
                                 <!-- O Mercado Pago só mostra as parcelas depois de reconhecer o cartão pelos primeiros dígitos. -->
                                 <p v-if="brickPronto && cartaoBin.length < 6" class="mb-3 rounded-lg bg-slate-50 px-3 py-2 text-center text-xs text-slate-600"><i class="fa-solid fa-credit-card mr-1"></i>Digite o número do cartão para escolher em quantas parcelas pagar (até 12x).</p>
                                 <!-- Juros pelo cliente (pedido 2026-11-06): o valor de cada parcela e o total com juros aparecem no seletor do Mercado Pago. -->
-                                <p class="mb-3 rounded-lg bg-amber-50 px-3 py-2 text-center text-xs text-amber-900"><i class="fa-solid fa-circle-info mr-1"></i>1x no cartão sai pelo total sem juros. De 2x a 12x os juros do cartão são pagos por você e já aparecem no valor de cada parcela antes de finalizar.</p>
+                                <!-- Aviso laranja dos juros retirado a pedido do Lira (2026-11-24); os juros aparecem no seletor de parcelas do Mercado Pago. -->
                                 <div id="cartao-brick-v2"></div>
                                 <p v-if="!brickPronto && !brickErro" class="py-6 text-center text-sm text-slate-500"><i class="fa-solid fa-spinner mr-2 animate-spin"></i>Carregando ambiente seguro do cartão...</p>
-                                <p v-if="brickErro" role="alert" class="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-600">{{ brickErro }}</p>
+                                <div v-if="brickErro" role="alert" class="mt-2 rounded-lg bg-red-50 px-3 py-2 text-sm font-medium text-red-600">
+                                    <p>{{ brickErro }}</p>
+                                    <button type="button" class="mt-2 rounded-lg border border-[#00843f] bg-white px-3 py-1.5 text-xs font-bold text-[#00843f] hover:bg-emerald-50" @click="metodo = 'pix'; erroGeral = null">
+                                        <i class="fa-brands fa-pix mr-1" aria-hidden="true"></i>Pagar no Pix<template v-if="pixDiscountPercentage > 0"> com {{ pixPercentualTexto }}% de desconto</template>
+                                    </button>
+                                </div>
                             </div>
 
                             <button id="finalizar-pedido" type="button" :disabled="processando || freteCarregando || !!order || (metodo === 'card' && !brickPronto)"
                                 :class="[botaoVerde, 'mt-5 text-xl']" @click="finalizar">
                                 <i class="fa-solid" :class="processando ? 'fa-spinner animate-spin' : 'fa-lock'"></i>
-                                {{ processando ? 'Processando...' : 'Finalizar pedido' }}
+                                {{ reenvio ? `Tentando de novo (${reenvio.n} de ${reenvio.total})...` : processando ? 'Processando...' : 'Finalizar pedido' }}
                             </button>
-                            <p v-if="!aceiteMostrado" class="mt-3 text-center text-[11px] leading-snug text-slate-500">
-                                Ao prosseguir com a compra, você declara que leu e aceita as <Link href="/politica-de-privacidade" target="_blank" class="font-bold no-underline hover:text-slate-800">políticas de privacidade</Link> (incluindo a captação de dados por <Link href="/politica-de-cookies" target="_blank" class="font-bold no-underline hover:text-slate-800">cookies</Link>) e os <Link href="/termos-de-uso" target="_blank" class="font-bold no-underline hover:text-slate-800">termos de uso</Link>.
-                            </p>
+                            <!-- Selo do Mercado Pago (pedido do Lira 2026-11-23): o cartão é processado pelo Brick deles.
+                                 Símbolo oficial (mlstatic, o mesmo das páginas do Mercado Pago), com folga em volta (área
+                                 de proteção). Só aparece quando o Mercado Pago é o gateway ativo, para ser sempre verdade. -->
+                            <!-- Selo do Mercado Pago e aceite dos termos: foram para o CardConfianca (pedido do Lira 2026-11-24). -->
                         </div>
                     </section>
 
-                    <!-- Celular: avaliações debaixo das etapas, para não empurrar o formulário para baixo do resumo (2026-10-24). -->
-                    <CarrosselAvaliacoes :avaliacoes="avaliacoesCarrossel" class="lg:hidden" />
+                    <!-- Celular: avaliações debaixo das etapas, para não empurrar o formulário para baixo do resumo (2026-10-24).
+                         Ocultas e de volta no mesmo dia (2026-11-23), agora paradas e com bullets. -->
+                    <!-- Depoimentos comentados a pedido do Lira (2026-11-24), KazaKora e FerraKora.
+                    <CarrosselAvaliacoes :avaliacoes="avaliacoesCarrossel" class="lg:hidden" /> -->
+                    <CardConfianca :mercado-pago="paymentGateway === 'mercadopago'" :nota-fiscal="CHECKS_LOJA[0]" class="mt-4 lg:hidden" />
                     </div>
                 </div>
             </main>
@@ -1462,8 +1735,7 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                             <div v-if="descontoCupom > 0" class="flex justify-between text-[#00843f]"><dt>Cupom {{ cupomAplicado }}</dt><dd>-{{ formatPrice(descontoCupom) }}</dd></div>
                             <div v-if="descontoPlataforma > 0 && !order" class="flex justify-between text-[#00843f]"><dt>Desconto da plataforma</dt><dd>-{{ formatPrice(descontoPlataforma) }}</dd></div>
                             <div v-if="descontoPix > 0 && !order" class="flex justify-between text-[#00843f]"><dt>Desconto Pix ({{ pixPercentualTexto }}%)</dt><dd>-{{ formatPrice(descontoPix) }}</dd></div>
-                            <div class="flex justify-between"><dt>Entrega<span v-if="turboEscolhido && turbo" class="ml-1 text-xs font-semibold text-[#c2450c]"><i class="fa-solid fa-bolt"></i> Prioritário</span></dt><dd :class="valorFrete === 0 ? 'font-semibold text-[#00843f]' : ''">{{ entregaEscolhida ? (valorFrete === 0 ? 'Grátis' : formatPrice(valorFrete)) : '-' }}<!-- Sempre Grátis; FULL só quando o CEP está na área da entrega expressa. -->
-                                <span v-if="entregaEscolhida && valorFrete === 0 && entregaExpressa" class="selo-full ml-1"><i class="fa-solid fa-bolt"></i>FULL</span></dd></div>
+                            <div class="flex justify-between" data-testid="linha-frete"><dt>{{ valorFrete > 0 ? 'Frete' : 'Entrega' }}<span v-if="expressaEscolhida && expressa" class="ml-1 text-xs font-semibold text-[#c2450c]">Expressa</span></dt><dd :class="valorFrete === 0 ? 'font-semibold text-[#00843f]' : ''">{{ entregaEscolhida ? (valorFrete === 0 ? 'Grátis' : formatPrice(valorFrete)) : '-' }}</dd></div>
                             <div class="flex items-start justify-between border-t border-slate-100 pt-3 text-slate-900">
                                 <dt class="text-base font-extrabold">Total</dt>
                                 <dd class="text-right">
@@ -1526,10 +1798,26 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                                     <span class="text-xl font-extrabold text-[#00843f]">GRÁTIS</span>
                                 </span>
                             </li>
+                            <!-- "Compre 1, o 2º sai por R$ X" (pedido do Lira 28/11/2026): opção embaixo de todos os itens, depois do PDF. -->
+                            <li v-if="leveDoisVisivel" class="py-4" data-testid="leve-dois-checkout">
+                                <div class="flex items-center gap-3 rounded-2xl border border-dashed border-[#F27A2A] bg-[#FFF4EC] p-3">
+                                    <img v-if="fotoDoItem(leveDoisItem)" :src="fotoDoItem(leveDoisItem)" :alt="leveDoisOferta.nome" width="48" height="48" loading="lazy" decoding="async" class="h-12 w-12 shrink-0 rounded-xl border border-orange-200 bg-white object-cover">
+                                    <div class="min-w-0 flex-1">
+                                        <p class="text-sm leading-snug text-slate-800">Compre 1, o 2º sai por <b class="text-[#c2450c]">{{ formatPrice(leveDoisOferta.preco) }}</b> com o cupom <b>{{ leveDoisOferta.code }}</b></p>
+                                        <p v-if="leveDoisErro" class="mt-1 text-xs text-red-600" role="alert">{{ leveDoisErro }}</p>
+                                    </div>
+                                    <button type="button" class="shrink-0 rounded-full bg-[#F27A2A] px-3 py-2 text-xs font-bold text-white hover:bg-[#E0570F] disabled:opacity-60"
+                                        :disabled="leveDoisCarregando || !!alterandoItem || cupomCarregando" @click="pegarLeveDois">
+                                        <i v-if="leveDoisCarregando" class="fa-solid fa-spinner mr-1 animate-spin"></i>{{ leveDoisItem && leveDoisItem.quantity >= 2 ? 'Aplicar' : 'Quero o 2º' }}
+                                    </button>
+                                </div>
+                            </li>
                         </ul>
                         <!-- Estrelas da média ao lado do "Alterar itens" (pedido 2026-10-21). -->
                         <div class="flex items-center justify-between gap-2">
                             <Link href="/carrinho" class="inline-block shrink-0 text-xs font-medium text-sky-700 hover:underline">Alterar itens do carrinho</Link>
+                            <!-- Nota com estrelas e total de avaliações oculto a pedido do Lira em 2026-11-23 (não apagar; o
+                                 avaliacaoItens continua vindo do servidor, só não aparece na tela).
                             <span v-if="avaliacaoItens" class="ml-auto inline-flex shrink-0 items-center gap-1 whitespace-nowrap text-xs text-slate-600">
                                 <span class="inline-flex items-center gap-0.5" role="img" :aria-label="`Nota ${notaItens.toFixed(1).replace('.', ',')} de 5`">
                                     <span v-for="estrela in 5" :key="estrela" class="relative inline-block" aria-hidden="true">
@@ -1542,29 +1830,36 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                                 <strong class="text-slate-800">{{ notaItens.toFixed(1).replace('.', ',') }}</strong>
                                 <span>({{ avaliacaoItens.total.toLocaleString('pt-BR') }}<span class="max-sm:sr-only">{{ avaliacaoItens.total === 1 ? ' avaliação' : ' avaliações' }}</span>)</span>
                             </span>
+                            -->
                         </div>
 
-                        <!-- Selos Loja verificada e Compra segura + 3 checks verdes (padrão KazaKora, #974). -->
-                        <div class="mt-4 border-t border-slate-100 pt-4">
-                            <ul class="flex flex-wrap gap-x-3.5 gap-y-1.5 text-[13px] font-semibold text-slate-800" aria-label="Selos de verificação">
-                                <li v-for="[rotulo, dica] in SELOS_VERIFICADOS" :key="rotulo" :title="dica" class="inline-flex items-center gap-1.5">
-                                    <svg class="h-[18px] w-[18px] fill-[#1d9bf0] stroke-white" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                                        <path d="M12 2l2.4 1.8 3-.1.9 2.9 2.4 1.8-1 2.8 1 2.8-2.4 1.8-.9 2.9-3-.1L12 22l-2.4-1.8-3 .1-.9-2.9-2.4-1.8 1-2.8-1-2.8 2.4-1.8.9-2.9 3 .1zM8.5 12l2.5 2.5 4.5-5" />
-                                    </svg>
-                                    {{ rotulo }}
-                                </li>
-                            </ul>
-                            <ul class="mt-3 space-y-1 text-sm text-slate-700">
-                                <li v-for="item in CHECKS_LOJA" :key="item"><i class="fas fa-check mr-1.5 text-[1.1em] text-[#00a650] [-webkit-text-stroke:0.8px_#00a650]" aria-hidden="true"></i>{{ item }}</li>
-                            </ul>
-                        </div>
+                        <!-- Selos Loja verificada e Compra segura + 3 checks verdes (padrão KazaKora, #974).
+                             Só a frase da nota fiscal fica (pedido do Lira 2026-11-23, à noite): os selos estão
+                             comentados abaixo, sem apagar, e frete grátis e devolução em CHECKS_LOJA.
+                        <ul class="flex flex-wrap gap-x-3.5 gap-y-1.5 text-[13px] font-semibold text-slate-800" aria-label="Selos de verificação">
+                            <li v-for="[rotulo, dica] in SELOS_VERIFICADOS" :key="rotulo" :title="dica" class="inline-flex items-center gap-1.5">
+                                <svg class="h-[18px] w-[18px] fill-[#1d9bf0] stroke-white" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                    <path d="M12 2l2.4 1.8 3-.1.9 2.9 2.4 1.8-1 2.8 1 2.8-2.4 1.8-.9 2.9-3-.1L12 22l-2.4-1.8-3 .1-.9-2.9-2.4-1.8 1-2.8-1-2.8 2.4-1.8.9-2.9 3 .1zM8.5 12l2.5 2.5 4.5-5" />
+                                </svg>
+                                {{ rotulo }}
+                            </li>
+                        </ul>
+                        -->
+                        <!-- Frase da nota fiscal: foi para o CardConfianca, debaixo do resumo (pedido do Lira 2026-11-24). -->
                     </div>
                 </div>
 
-                <!-- Carrossel de avaliações reais (modelo Yampi). No celular fica debaixo das etapas (2026-10-24). -->
-                <CarrosselAvaliacoes :avaliacoes="avaliacoesCarrossel" class="mt-4 hidden lg:block lg:mt-0" />
+                <!-- Carrossel de avaliações reais (modelo Yampi). No celular fica debaixo das etapas (2026-10-24).
+                     Ocultas e de volta no mesmo dia (2026-11-23), agora paradas e com bullets. -->
+                <!-- Depoimentos comentados a pedido do Lira (2026-11-24), KazaKora e FerraKora.
+                <CarrosselAvaliacoes :avaliacoes="avaliacoesCarrossel" class="mt-4 hidden lg:block lg:mt-0" /> -->
+                <CardConfianca :mercado-pago="paymentGateway === 'mercadopago'" :nota-fiscal="CHECKS_LOJA[0]" class="mt-4 hidden lg:mt-0 lg:block" />
             </aside>
         </div>
+
+        <!-- Confira seu WhatsApp: DDD 55 com CEP de fora da área do DDD 55 (pedido do Lira 2026-11-23). -->
+        <ConfirmarWhatsappModal :open="alertaWhatsapp.aberto && estado === 'idle'" :atual="alertaWhatsapp.atual" :sugestao="alertaWhatsapp.sugestao"
+            @confirmar="fecharAlertaWhatsapp" @corrigir="fecharAlertaWhatsapp" />
 
         <PaymentProcessingModal
             :open="estado !== 'idle'"

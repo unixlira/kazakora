@@ -12,6 +12,10 @@ Schedule::command('mercadolivre:refresh-tokens')->everyThirtyMinutes();
 // Melhor Envio (2026-11-09, #3978): renova o token antes de vencer mesmo sem uso; falha vai ao sino.
 Schedule::command('melhorenvio:renovar-token')->dailyAt('06:10')->withoutOverlapping(10);
 Schedule::command('orders:expire-abandoned')->everyFiveMinutes();
+// "Compre 1, o 2º sai por R$ X" (pedido do Lira 27/11/2026, LeveDois): cupom do dia
+// LEVE2+DDMM criado à meia-noite de São Paulo; de hora em hora confere (se a virada
+// falhar, a hora seguinte cria). Não reativa o de hoje desligado no admin.
+Schedule::command('loja:cupom-leve2')->hourlyAt(0)->timezone('America/Sao_Paulo')->withoutOverlapping(10);
 // Boleto do Mercado Pago (2026-10-14): pago dias depois → pedido pago; vencido → cancela.
 Schedule::command('mercadopago:conferir-boletos')->everyThirtyMinutes()->withoutOverlapping(25);
 // Ofertas do dia da loja: a escolha automática das 00:05 (loja:ofertas-do-dia)
@@ -22,13 +26,23 @@ Schedule::command('mercadopago:conferir-boletos')->everyThirtyMinutes()->without
 // nova abaixo (WhatsApp + e-mail, sem desconto). O código fica, mas não roda
 // agendado: as duas juntas mandariam mensagens em dobro para o mesmo cliente.
 // Schedule::command('loja:carrinho-abandonado')->everyTenMinutes()->withoutOverlapping(10);
-// Sequência de carrinho abandonado (pedido do Lira 2026-11-21): D+1, D+3,
-// D+5, D+7, D+20 e D+30, das 9h às 20h, WhatsApp e e-mail, sem desconto.
+// Sequência de carrinho abandonado (desde 2026-11-26): D+1 e D+3 WhatsApp,
+// D+5 e-mail do Caderno KazaKora (matéria do produto), D+7 último WhatsApp,
+// das 9h às 20h, nunca 2 no mesmo dia, sem desconto. --previa mostra o que falta.
 // Ver docs/carrinho-abandonado.md. Conferir antes com --simular.
 Schedule::command('loja:carrinho-abandonado-sequencia')->everyTenMinutes()->withoutOverlapping(10);
 // Pedido do site: rastreio dos Correios (sem webhook) marca enviado/entregue
 // e manda o WhatsApp "saiu para entrega" e "foi entregue" (AcompanharRastreioLoja).
+// Rastreio internacional (dropshipping, 17TRACK, 28/11/2026): reserva do webhook 2x/dia; sem chave não faz nada.
+Schedule::command('rastreio:internacional')->twiceDaily(9, 18)->timezone('America/Sao_Paulo')->withoutOverlapping(30);
 Schedule::command('loja:acompanhar-rastreio')->everyThirtyMinutes()->withoutOverlapping(25);
+// Pedido de avaliação 5 dias depois da entrega (pedido do Lira 2026-11-23):
+// e-mail + WhatsApp (com modelo aprovado), uma vez por pedido. Conferir com --simular.
+Schedule::command('loja:pedir-avaliacao')->hourly()->between('9:00', '21:00')->timezone('America/Sao_Paulo')->withoutOverlapping(55);
+// Pré-postagens dos Correios (2026-11-16, AP623701379BR expirou sem ninguém
+// ver): grava postada/entregue/expirada de cada etiqueta gerada nos últimos
+// 60 dias, até 150 consultas por rodada (AcompanharPrePostagensCorreios).
+Schedule::command('correios:acompanhar-pre-postagens')->cron('40 */2 * * *')->withoutOverlapping(110);
 // Pedido do site com etiqueta do Melhor Envio (2026-11-09, #3978): o mesmo
 // fluxo pela API do Melhor Envio (rastreio, postado, entregue, WhatsApp).
 Schedule::command('melhorenvio:acompanhar')->everyThirtyMinutes()->withoutOverlapping(25);
@@ -41,7 +55,9 @@ Schedule::command('leads:limpar')->dailyAt('03:52')->withoutOverlapping(30);
 // metade do banco e deixavam o backup horário lento. Jobs falhos ficam 15 dias.
 Schedule::command('queue:prune-failed --hours=360')->dailyAt('03:55');
 // Travas de frete vencidas há mais de 30 dias (pedido 2026-10-24).
-Schedule::command('model:prune', ['--model' => [\App\Modules\Checkout\Models\FreteTrava::class]])->dailyAt('03:58');
+// Inscrição da newsletter nunca confirmada sai depois de 30 dias (24/11/2026, LGPD: só o necessário).
+// Lead de material gratuito sem interação há 12 meses (materiais.meses_guarda, 26/11/2026).
+Schedule::command('model:prune', ['--model' => [\App\Modules\Checkout\Models\FreteTrava::class, \App\Modules\Newsletter\Models\NewsletterInscrito::class, \App\Modules\Materiais\Models\LeadMaterial::class]])->dailyAt('03:58');
 Schedule::command('notificacoes:limpar')->dailyAt('03:57')->withoutOverlapping(60);
 // marketplace:poll-labels NÃO roda mais agendado (removido 2026-08-05,
 // pedido explícito do usuário — "cron nem precisa ter"). O pipeline de
@@ -64,6 +80,12 @@ Schedule::command('marketplace:poll-labels --no-interaction --quiet')->everyTwoM
 // de anúncio das 06:00, das cobranças das 05:50 e da conciliação das 05:40.
 Schedule::command('loja:resultado-diario')->dailyAt('06:30')->withoutOverlapping(30);
 Schedule::command('loja:cancelados-separados')->dailyAt('11:00')->withoutOverlapping(30);
+// Auditoria semanal do dinheiro que caiu (pedido do Lira em 12/11/2026): toda
+// segunda de manhã (pedido de 17/11), a semana anterior fechada: quanto TikTok,
+// Amazon, Mercado Livre, Shopee e os sites KazaKora/FerraKora renderam, o ADS
+// e quanto separar para imposto, fornecedor, insumos e lucro. 08:00, depois
+// da conciliação do Mercado Pago (05:40) e do gasto de ADS (06:00).
+Schedule::command('financeiro:auditoria-semanal')->weeklyOn(1, '08:00')->withoutOverlapping(60);
 // Pedido pago sem NF-e autorizada e sem etiqueta impressa (pedido 2026-10-19):
 // de hora em hora, e-mail só quando aparece pedido novo travado.
 Schedule::command('loja:nota-etiqueta-pendentes')->hourlyAt(10)->withoutOverlapping(30);
@@ -114,8 +136,6 @@ Schedule::command('orders:sync-shopee')->hourlyAt(5);
 Schedule::command('shopee:chat-sync')->everyTwoMinutes()->withoutOverlapping(5);
 // Mensagens de comprador da Amazon (e-mail) e do TikTok Shop (API) — canal sem configuração é pulado.
 Schedule::command('atendimento:chat-sync')->everyTwoMinutes()->withoutOverlapping(5);
-// Direct do Instagram e Messenger do Facebook (2026-10-27) — rede sem permissão no token é pulada.
-Schedule::command('atendimento:meta-sync')->everyTwoMinutes()->withoutOverlapping(5);
 // Rede de segurança do webhook (2026-10-11, produção na VPS): venda de hoje
 // da Shopee e do Mercado Livre a cada 2 min, como já é no TikTok. Se o aviso
 // do canal se perder (painel apontando pro lugar errado, canal fora do ar),
@@ -340,13 +360,10 @@ Schedule::command('marketplace:release-scheduled-mercadolivre')
 // Avaliações Shopee alimentam a resposta automática da Manuela/Naia.
 // Roda a cada 4 minutos porque resposta pública atrasada prejudica a loja;
 // falhas ficam registradas no banco, em log PT-BR e notificam administradores.
-// Só Shopee: o Mercado Livre entra pelo reviews:coletar, abaixo.
+// Só Shopee: o Mercado Livre entra só pelo reviews:coletar, rodado à mão.
+// O reviews:coletar NÃO é agendado (Lira 2026-10-22): ele importa à mão
+// para escolher quais avaliações aparecem na loja.
 Schedule::command('reviews:sync --canal=shopee')->cron('*/4 * * * *');
-// Avaliações novas na loja todo dia (pedido do Lira 2026-11-13; até então era
-// só à mão, decisão de 2026-10-22): de madrugada, traz as avaliações reais
-// que os compradores deixaram nos anúncios da Shopee e do Mercado Livre de
-// todos os produtos, com nome sorteado e sem citar marketplace no texto.
-Schedule::command('reviews:coletar')->dailyAt('03:10')->withoutOverlapping(120);
 Schedule::command('video-downloads:clean')->hourlyAt(23);
 // Fechamento fiscal do mês anterior por e-mail, pro contador (pedido
 // 2026-10-09: "todo primeiro dia após o final do mês quero o email").
@@ -354,6 +371,17 @@ Schedule::command('fiscal:fechamento-mensal')->monthlyOn(1, '07:00')->withoutOve
 // UFESP do ano (multa do cancelamento fora do prazo): só consulta as
 // fontes enquanto o valor do ano não estiver gravado.
 Schedule::command('fiscal:atualizar-ufesp')->dailyAt('06:10');
+// Conciliação fiscal autônoma (pedido do Lira em 12/11/2026: "se foi
+// cancelado ou devolvido o sistema tem que fazer automático, com alerta").
+// 07:30 confere e inutiliza os números da série sem nota há mais de 3 dias
+// (só produção com nfe.ambiente=producao); 19:00 só confere. Os alertas vão
+// para Sistema › Alertas, tipo fiscal_conciliacao.
+Schedule::command('fiscal:conciliar --executar')->dailyAt('07:30')->withoutOverlapping(60);
+Schedule::command('fiscal:conciliar')->dailyAt('19:00')->withoutOverlapping(60);
+// Nota do Bling pendente há mais de 7 dias saía da passada de 5 min
+// (11 pedidos do TikTok de 5 a 19/10). Uma vez por dia, 60 dias, só o que
+// ainda não está autorizado (pedido do Lira em 12/11/2026).
+Schedule::command('invoices:sync-bling --dias=60 --so-nao-autorizadas')->dailyAt('06:40')->withoutOverlapping(60);
 // Conteúdo do anúncio da página do produto (pedido 2026-10-09): benefícios e
 // descrição em blocos gerados pelo Gemini (regra própria se ele falhar), só
 // pra produto ativo novo ou que mudou — lote pequeno pra não estourar cota.
@@ -370,10 +398,22 @@ Schedule::command('videos:limpar-embalagem')->dailyAt('03:30');
 // devoluções e mediações que fecham depois.
 Schedule::command('mercadopago:conciliar')->dailyAt('05:40')->withoutOverlapping(60);
 
+// Pagamento ao fornecedor (30/11/2026): o Lira retira o produto sem pagar e
+// paga quando a plataforma deposita a venda. Depois da conciliação do Mercado
+// Pago (05:40) e do demonstrativo do TikTok (madrugada), manda todo dia às 07h
+// o que caiu e quanto pagar, mesmo quando não há nada (pedido do Lira).
+Schedule::command('fornecedor:repasses')->dailyAt('07:00')->withoutOverlapping(30);
+
 // Coleta financeira do TikTok e da Amazon parada: a Manuela avisa o Lira
 // no WhatsApp com o motivo (2026-10-16). Falha que o próprio agente relata
 // já avisa na hora (RelatoriosTikTok::avisar e /api/financeiro/coletas/falha).
 Schedule::command('financeiro:vigiar-coletas')->hourlyAt(43)->withoutOverlapping(10);
+
+// Coleta parada (demonstrativo TikTok, pedidos TikTok/Shopee/ML, taxas da
+// Amazon): e-mail para ALERTA_COLETA_EMAIL quando cai e quando volta
+// (24/11/2026; o aviso pelo WhatsApp estava desligado e o demonstrativo
+// ficou 3 dias parado sem ninguém saber).
+Schedule::command('loja:vigiar-coletas')->hourlyAt(47)->withoutOverlapping(10);
 
 // Beauty Kora (2026-10-12): pedido pago no checkout da Hostinger vira
 // "pago" aqui. Sem token configurado o comando só avisa e sai.
@@ -413,3 +453,22 @@ Schedule::command('comportamento:prints')->hourlyAt(17)->withoutOverlapping(50)-
 // Todas as páginas das lojas e landings de madrugada (2026-11-20): o print já
 // está pronto quando o Lira abre a tela Comportamento.
 Schedule::command('comportamento:prints --todas --limite=1000 --dias=3')->dailyAt('02:20')->withoutOverlapping(240)->runInBackground();
+
+// Livros digitais da Promoção PDFs (24/11/2026): confere se o PDF de cada
+// livro ativo (e dos ganhos em pedidos recentes) está no servidor e avisa o
+// Lira por e-mail e no sino quando falta, uma vez até resolver. O e-mail do
+// pedido de teste tinha saído com menos livros do que a página prometia.
+Schedule::command('livros:conferir')->dailyAt('07:40')->withoutOverlapping(30);
+// Planilha da Zaio no painel financeiro (27/11/2026).
+Schedule::command('zaio:planilha')->dailyAt('06:50')->withoutOverlapping(30);
+
+// Resumo do blog por e-mail para a newsletter (pedido do Lira 24/11/2026).
+// DESLIGADO por padrão: liga com NEWSLETTER_BLOG_AGENDADO=true no .env
+// (frequência em NEWSLETTER_BLOG_FREQUENCIA=diario|semanal, hora em
+// NEWSLETTER_BLOG_HORA). Semanal sai na sexta. Ver config/newsletter.php.
+if (config('newsletter.blog_agendado')) {
+    $resumoBlog = Schedule::command('newsletter:blog')->timezone('America/Sao_Paulo')->withoutOverlapping(30);
+    config('newsletter.blog_frequencia') === 'semanal'
+        ? $resumoBlog->weeklyOn(5, (string) config('newsletter.blog_hora', '10:00'))
+        : $resumoBlog->dailyAt((string) config('newsletter.blog_hora', '10:00'));
+}

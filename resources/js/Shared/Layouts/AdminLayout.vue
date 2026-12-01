@@ -6,7 +6,6 @@ import { useClickOutside } from '@/Shared/useClickOutside';
 import { useDarkMode } from '@/Shared/useDarkMode';
 import { usePermissions } from '@/Shared/usePermissions';
 import { secoesComEquipes } from '@/Shared/adminSidebarItems';
-import { iniciarContadorCliques } from '@/Shared/contadorCliques';
 import WhatsAppToasts from '@/Shared/Components/WhatsAppToasts.vue';
 import PerguntasMarketplaceToasts from '@/Shared/Components/PerguntasMarketplaceToasts.vue';
 
@@ -80,7 +79,7 @@ const visibleSections = computed(() =>
     sidebarSections.value
         .map((section) => ({
             ...section,
-            items: section.items.filter((item) => !item.permission || can(item.permission)),
+            items: section.items.filter((item) => !item.permission || (Array.isArray(item.permission) ? item.permission.some((p) => can(p)) : can(item.permission))),
         }))
         .filter((section) => section.items.length > 0),
 );
@@ -95,11 +94,17 @@ const sidebarCollapsed = ref(false);
 useClickOutside(userMenuRef, () => (userMenuOpen.value = false));
 useClickOutside(notifMenuRef, () => (notifMenuOpen.value = false));
 
-// Clicar num aviso abre a tela dele, com o texto inteiro; é ela que marca como
-// lida (2026-10-31). Um POST junto com a visita fazia a página voltar sozinha.
+// Pedido explícito 2026-08-16: clicar num aviso do dropdown marca como
+// lida (some da sineta, ver notificationsFor() no backend — só mostra não
+// lidas agora) E abre a tela com todas listadas, não só marca inline.
 const openNotification = (item) => {
     notifMenuOpen.value = false;
-    router.visit(`/notificacoes/${item.id}`);
+
+    if (!item.read) {
+        router.post(`/notificacoes/${item.id}/lida`, {}, { preserveScroll: true, preserveState: true });
+    }
+
+    router.visit('/notificacoes');
 };
 
 // Botão de excluir (pedido explícito 2026-08-16) — some de vez, não some
@@ -121,8 +126,6 @@ const markAllNotificationsRead = () => {
 
 onMounted(() => {
     sidebarCollapsed.value = localStorage.getItem('admin_sidebar_collapsed') === '1';
-    // Contador de cliques do painel (2026-10-25): um listener só, mesmo com o layout remontando.
-    iniciarContadorCliques();
 });
 
 const toggleSidebar = () => {
@@ -263,6 +266,38 @@ onMounted(() => {
 });
 onBeforeUnmount(() => clearInterval(timerPerguntas));
 
+// Pedido do Lira 2026-11-24: cada tela do admin monta o layout de novo e o
+// menu lateral voltava ao topo a cada clique. A rolagem dos dois contêineres
+// do menu fica guardada na aba (sessionStorage) e volta quando a tela abre.
+const menuNavRef = ref(null);
+const menuListaRef = ref(null);
+const CHAVE_ROLAGEM_MENU = 'admin.menu.rolagem';
+const guardarRolagemMenu = () => {
+    try {
+        sessionStorage.setItem(CHAVE_ROLAGEM_MENU, JSON.stringify({
+            nav: menuNavRef.value?.scrollTop ?? 0,
+            lista: menuListaRef.value?.scrollTop ?? 0,
+        }));
+    } catch { /* sem storage: o menu só começa do topo */ }
+};
+onMounted(() => {
+    let salvo = null;
+    try { salvo = JSON.parse(sessionStorage.getItem(CHAVE_ROLAGEM_MENU) || 'null'); } catch { salvo = null; }
+    const aplicar = () => {
+        if (salvo && menuNavRef.value) menuNavRef.value.scrollTop = salvo.nav || 0;
+        if (salvo && menuListaRef.value) menuListaRef.value.scrollTop = salvo.lista || 0;
+    };
+    aplicar();
+    requestAnimationFrame(aplicar);
+    menuNavRef.value?.addEventListener('scroll', guardarRolagemMenu, { passive: true });
+    menuListaRef.value?.addEventListener('scroll', guardarRolagemMenu, { passive: true });
+    removerOuvintes.push(router.on('before', guardarRolagemMenu));
+});
+onBeforeUnmount(() => {
+    menuNavRef.value?.removeEventListener('scroll', guardarRolagemMenu);
+    menuListaRef.value?.removeEventListener('scroll', guardarRolagemMenu);
+});
+
 // Pedido do Lira 2026-10-12: com a página rolada, o topo fixo fica
 // translúcido e fumê (o conteúdo aparece borrado por baixo). No alto da
 // página volta ao normal. Estilo em .admin-topo-fume (app.css).
@@ -301,7 +336,7 @@ watch(
         <!-- Celular (2026-10-11): o cabeçalho é uma faixa só (a do topo, com
         hambúrguer e logo). Este menu vira uma gaveta aberta por cima da
         tela, logo abaixo do topo, e some quando está fechado. -->
-        <nav id="menu-admin" class="relative z-20 flex flex-wrap items-center justify-between border-r border-[var(--surface-border)] bg-[var(--surface)] px-6 py-4 shadow-sm transition-all md:fixed md:bottom-0 md:left-0 md:top-0 md:block md:flex-row md:flex-nowrap md:overflow-y-auto"
+        <nav id="menu-admin" ref="menuNavRef" class="relative z-20 flex flex-wrap items-center justify-between border-r border-[var(--surface-border)] bg-[var(--surface)] px-6 py-4 shadow-sm transition-all md:fixed md:bottom-0 md:left-0 md:top-0 md:block md:flex-row md:flex-nowrap md:overflow-y-auto"
             :class="[sidebarCollapsed ? 'md:w-20 md:px-3' : 'md:w-64', collapseShow === 'hidden' ? 'max-md:hidden' : 'max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:top-[69px] max-md:z-30 max-md:overflow-y-auto']">
             <div class="mx-auto flex w-full flex-wrap items-center justify-between px-0 md:min-h-full md:flex-col md:flex-nowrap md:items-stretch">
                 <!-- Menu recolhido (Lira, 2026-10-19): sem a seta; clicar no logo abre o menu. -->
@@ -326,7 +361,7 @@ watch(
                 dele. w-full/basis-full força quebra de linha garantida no
                 mobile (flex-wrap só quebra linha quando o item não cabe; um
                 item de 100% de largura nunca cabe ao lado de outro). -->
-                <div class="h-auto w-full basis-full items-center overflow-x-hidden overflow-y-auto rounded md:relative md:mt-4 md:flex md:w-auto md:flex-1 md:flex-col md:items-stretch md:opacity-100 md:shadow-none"
+                <div ref="menuListaRef" class="h-auto w-full basis-full items-center overflow-x-hidden overflow-y-auto rounded md:relative md:mt-4 md:flex md:w-auto md:flex-1 md:flex-col md:items-stretch md:opacity-100 md:shadow-none"
                     :class="collapseShow">
                     <div v-for="section in visibleSections" :key="section.heading" class="mb-1">
                         <button v-if="!sidebarCollapsed && !section.direto" type="button"
@@ -334,7 +369,7 @@ watch(
                             :class="secaoExpandida(section.heading)
                                 ? 'text-[var(--surface-foreground)]'
                                 : 'text-[var(--icone-menu)] hover:bg-[var(--surface-border)]/30 hover:text-[var(--sidebar-foreground)]'"
-                            :aria-expanded="secaoExpandida(section.heading)" :data-clique="`Menu (grupo): ${section.heading}`" @click="alternarSecao(section.heading)">
+                            :aria-expanded="secaoExpandida(section.heading)" @click="alternarSecao(section.heading)">
                             <span class="flex-1 truncate">{{ section.heading }}</span>
                             <span v-if="alertaDaSecao(section) > 0" class="relative flex h-2.5 w-2.5" :title="`${alertaDaSecao(section)} pendência(s) esperando alguém da equipe`">
                                 <span class="absolute inline-flex h-full w-full animate-ping rounded-full bg-error opacity-75"></span>
@@ -354,13 +389,14 @@ watch(
                                 Item dentro de grupo (2026-10-19): recuo antes do ícone e fonte
                                 13px para ler como submenu do título; itens diretos ficam como estão. -->
                                 <div class="flex items-center">
-                                    <Link :href="item.href" :title="item.label" :data-clique="`Menu: ${item.label}`"
+                                    <Link :href="item.href" :title="item.label"
                                         class="flex min-w-0 flex-1 items-center gap-2 rounded-lg border-l-[3px] font-medium transition-colors"
                                         :class="[!sidebarCollapsed && !section.direto ? 'py-2 pl-3 text-[13px]' : 'py-2.5 text-sm', isActive(item.href)
                                             ? 'border-transparent bg-[var(--menu-ativo)] font-semibold text-[var(--destaque)]'
                                             : 'border-transparent text-[var(--sidebar-foreground)] hover:bg-[var(--surface-border)]/30']"
                                         :aria-current="isActive(item.href) ? 'page' : undefined" @click="dispensarBadge(item)">
-                                        <i class="w-8 text-center" :class="[item.icon, classeIcone(item), !sidebarCollapsed && !section.direto ? 'text-xs' : 'text-sm']"></i>
+                                        <span v-if="item.logo" class="flex w-[15px] shrink-0 justify-center overflow-visible"><img :src="item.logo" alt="" class="icone-logo" /></span>
+                                        <i v-else class="w-8 text-center" :class="[item.icon, classeIcone(item), !sidebarCollapsed && !section.direto ? 'text-xs' : 'text-sm']"></i>
                                         <span v-if="!sidebarCollapsed" class="truncate">{{ item.label }}</span>
                                         <span v-if="sidebarBadge(item) > 0"
                                             class="ml-auto mr-2 min-w-[1.25rem] rounded-full bg-error px-1.5 text-center text-xs font-bold leading-5 text-white"
@@ -371,7 +407,7 @@ watch(
                                     <button v-if="item.children && !sidebarCollapsed" type="button"
                                         class="ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--icone-menu)] hover:bg-[var(--surface-border)]/30"
                                         :title="submenuAberto(item) ? 'Recolher' : 'Expandir'" :aria-label="`${submenuAberto(item) ? 'Recolher' : 'Expandir'} ${item.label}`"
-                                        :aria-expanded="submenuAberto(item)" :data-clique="`Menu (expandir): ${item.label}`" @click="alternarSubmenu(item)">
+                                        :aria-expanded="submenuAberto(item)" @click="alternarSubmenu(item)">
                                         <i class="fas fa-chevron-down text-[10px] transition-transform" :class="[classeIcone(item), { 'rotate-180': submenuAberto(item) }]"></i>
                                     </button>
                                 </div>
@@ -380,13 +416,14 @@ watch(
                                 Espaço antes do ícone e fonte menor (2026-10-19) para ler como item de dentro. -->
                                 <ul v-if="item.children" v-show="sidebarCollapsed || submenuAberto(item)" class="flex list-none flex-col" :class="{ 'ml-4 border-l border-[var(--surface-border)] pl-1': !sidebarCollapsed }">
                                     <li v-for="filho in item.children" :key="filho.href">
-                                        <Link :href="filho.href" :title="`${item.label} › ${filho.label}`" :data-clique="`Menu: ${item.label} › ${filho.label}`"
+                                        <Link :href="filho.href" :title="`${item.label} › ${filho.label}`"
                                             class="flex items-center gap-2 rounded-lg border-l-[3px] py-2 text-[13px] font-medium transition-colors"
                                             :class="[{ 'pl-3': !sidebarCollapsed }, isActive(filho.href)
                                                 ? 'border-transparent bg-[var(--menu-ativo)] font-semibold text-[var(--destaque)]'
                                                 : 'border-transparent text-[var(--sidebar-foreground)] hover:bg-[var(--surface-border)]/30']"
                                             :aria-current="isActive(filho.href) ? 'page' : undefined">
-                                            <i class="w-8 text-center text-xs" :class="[filho.icon, classeIcone(filho)]"></i>
+                                            <span v-if="filho.logo" class="flex w-[15px] shrink-0 justify-center overflow-visible"><img :src="filho.logo" alt="" class="icone-logo" /></span>
+                                            <i v-else class="w-8 text-center text-xs" :class="[filho.icon, classeIcone(filho)]"></i>
                                             <span v-if="!sidebarCollapsed" class="truncate">{{ filho.label }}</span>
                                         </Link>
                                     </li>
@@ -473,7 +510,7 @@ watch(
 
                     <div class="ml-auto flex items-center gap-1">
                         <!-- Alerta de atendimento humano (Perguntas MK Place). -->
-                        <Link v-if="perguntasHumano > 0" href="/admin/perguntas-marketplace?filtro=humano" data-clique="Topo: perguntas para você"
+                        <Link v-if="perguntasHumano > 0" href="/admin/perguntas-marketplace?filtro=humano"
                             class="mr-1 inline-flex items-center gap-2 rounded-full bg-red-100 px-3 py-1.5 text-xs font-semibold text-red-800 ring-1 ring-red-300 hover:bg-red-200 dark:bg-red-500/15 dark:text-red-200 dark:ring-red-500/40"
                             :title="`${perguntasHumano} pergunta(s) de marketplace esperando atendimento humano`">
                             <span class="relative flex h-2 w-2">
@@ -487,14 +524,14 @@ watch(
 
                         <!-- Dark mode toggle -->
                         <button type="button" class="flex h-9 w-9 items-center justify-center rounded-full text-slate-500 hover:bg-[var(--surface-muted)] hover:text-primary"
-                            title="Alternar tema" data-clique="Topo: alternar tema" :aria-label="isDark ? 'Usar tema claro' : 'Usar tema escuro'" @click="toggleDarkMode">
+                            title="Alternar tema" :aria-label="isDark ? 'Usar tema claro' : 'Usar tema escuro'" @click="toggleDarkMode">
                             <i :class="isDark ? 'fas fa-sun' : 'fas fa-moon'"></i>
                         </button>
 
                         <!-- Notifications -->
                         <div ref="notifMenuRef" class="relative">
                             <button type="button" class="relative flex h-9 w-9 items-center justify-center rounded-full text-slate-500 hover:bg-[var(--surface-muted)] hover:text-primary"
-                                title="Notificações" data-clique="Topo: notificações" :aria-label="`Notificações (${unreadNotifications})`" :aria-expanded="notifMenuOpen" @click="notifMenuOpen = !notifMenuOpen">
+                                title="Notificações" :aria-label="`Notificações (${unreadNotifications})`" :aria-expanded="notifMenuOpen" @click="notifMenuOpen = !notifMenuOpen">
                                 <i class="fas fa-bell"></i>
                                 <span v-if="unreadNotifications > 0" class="absolute right-0.5 top-0.5 rounded-full bg-error px-1 text-[0.6rem] font-semibold leading-tight text-white">{{ unreadNotifications }}</span>
                             </button>
@@ -506,7 +543,7 @@ watch(
                                 </div>
                                 <div class="flex items-center justify-between px-4 py-2">
                                     <h5 class="text-xs font-semibold uppercase tracking-wider text-slate-400">Notificações</h5>
-                                    <button v-if="unreadNotifications > 0" type="button" class="text-xs font-medium text-primary hover:underline" data-clique="Topo: marcar notificações como lidas" @click="markAllNotificationsRead" :disabled="marcandoTodas">
+                                    <button v-if="unreadNotifications > 0" type="button" class="text-xs font-medium text-primary hover:underline" @click="markAllNotificationsRead" :disabled="marcandoTodas">
                                         Marcar todas como lidas
                                     </button>
                                 </div>
@@ -522,7 +559,7 @@ watch(
                                 <div class="max-h-[60vh] overflow-y-auto overscroll-contain border-y border-[var(--surface-border)]">
                                 <div v-for="item in notifications" :key="item.id"
                                     class="group flex w-full items-start gap-2 px-4 py-2.5 text-left text-sm hover:bg-[var(--surface-muted)]">
-                                    <button type="button" class="flex min-w-0 flex-1 items-start gap-2 text-left" data-clique="Topo: abrir notificação" @click="openNotification(item)">
+                                    <button type="button" class="flex min-w-0 flex-1 items-start gap-2 text-left" @click="openNotification(item)">
                                         <span class="mt-1.5 shrink-0 rounded-full"
                                             :class="item.nivel === 'erro' ? 'h-2.5 w-2.5 bg-red-500 ring-2 ring-red-200' : item.nivel === 'sucesso' ? 'h-2.5 w-2.5 bg-green-500 ring-2 ring-green-200' : 'h-1.5 w-1.5 bg-primary'"></span>
                                         <span class="min-w-0">
@@ -530,7 +567,7 @@ watch(
                                             <span class="text-xs text-slate-400">{{ item.createdAt }}</span>
                                         </span>
                                     </button>
-                                    <button type="button" title="Excluir" data-clique="Topo: excluir notificação"
+                                    <button type="button" title="Excluir"
                                         class="shrink-0 rounded-full p-1.5 text-slate-300 opacity-0 hover:bg-error/10 hover:text-error group-hover:opacity-100"
                                         @click.stop="removeNotification(item)">
                                         <i class="fas fa-xmark text-xs"></i>
@@ -546,7 +583,7 @@ watch(
                         </div>
 
                         <div ref="userMenuRef" class="relative ml-1 sm:ml-2">
-                            <button type="button" class="flex items-center text-sm" aria-label="Menu do usuário" data-clique="Topo: menu do usuário" :aria-expanded="userMenuOpen" @click="userMenuOpen = !userMenuOpen">
+                            <button type="button" class="flex items-center text-sm" aria-label="Menu do usuário" :aria-expanded="userMenuOpen" @click="userMenuOpen = !userMenuOpen">
                                 <img v-if="user?.avatar_url" :src="user.avatar_url" class="mr-2 h-9 w-9 rounded-full object-cover" alt="">
                                 <span v-else class="mr-2 inline-flex h-9 w-9 items-center justify-center rounded-full bg-lightprimary text-sm font-semibold text-primary">
                                     {{ user?.initials }}

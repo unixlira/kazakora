@@ -16,13 +16,17 @@ use App\Modules\Checkout\Support\BoletoMercadoPago;
 use App\Modules\Checkout\Support\CartStockChangedException;
 use App\Modules\Checkout\Support\EntregaExpressa;
 use App\Modules\Checkout\Support\FreteEmbutido;
+use App\Support\FreteProvedor;
 use App\Modules\Checkout\Support\OrderPaymentFinalizer;
+use App\Modules\Checkout\Support\PrazoPorCep;
+use App\Modules\Checkout\Support\ParcelasCartao;
 use App\Modules\FerraKora\Services\PrecoMudouException;
 use App\Support\SiteAtual;
 use App\Modules\Inventory\Models\StockMovement;
 use App\Modules\Inventory\Support\StockManager;
 use App\Modules\Operacional\Models\ShippingMethod;
 use App\Services\MercadoPago\CredenciaisCheckout;
+use App\Services\MercadoPago\AntifraudeMercadoPago;
 use App\Services\MercadoPago\Exceptions\PagamentoRecusadoException;
 use App\Services\MercadoPago\MercadoPagoPaymentService;
 use App\Support\CupomAutomatico;
@@ -207,7 +211,9 @@ abstract class CheckoutOutroSite
         $subtotal = round($itens->sum('subtotal'), 2);
         $entrega = app(FreteEmbutido::class)->entregaDoCarrinho($itens);
         $full = $cep ? app(EntregaExpressa::class)->consultar($cep) : null;
-        $opcaoTurbo = $full ? FreteEmbutido::turboNoFull($entrega['turbo']) : $entrega['turbo'];
+        // Preço único (26/11/2026): o item fica com o frete da região da navegação; o que o
+        // CEP de entrega pede a mais é cobrado na entrega, como na KazaKora.
+        $opcaoTurbo = FreteEmbutido::expressaPeloEmbutido($entrega, $full ? FreteEmbutido::turboNoFull($entrega['turbo']) : $entrega['turbo']);
         $opcoes = $this->opcoesDeEntrega($entrega, $full, $opcaoTurbo, $cep, $subtotal);
         $escolhida = collect($opcoes)->firstWhere('id', $frete) ?? $opcoes[0];
         $valorDoFrete = round((float) $escolhida['preco'], 2);
@@ -246,15 +252,30 @@ abstract class CheckoutOutroSite
     private function opcoesDeEntrega(array $entrega, ?array $full, ?array $turbo, ?string $cep, float $subtotal): array
     {
         $opcoes = [];
+        // Frete do CEP acima do que já está no preço dos itens (0 = grátis).
+        $diferenca = round((float) ($entrega['diferenca'] ?? 0), 2);
         if ($full) {
             $opcoes[] = ['id' => 'full', 'transportadora' => 'Full', 'servico' => 'Entrega expressa', 'preco' => 0.0, 'prazo' => null, 'mensagem' => $full['mensagem'], 'local' => $full['local']];
         }
-        $opcoes[] = ['id' => 'correios', 'transportadora' => 'Correios', 'servico' => mb_strtoupper($entrega['servico'] ?? 'pac'), 'preco' => 0.0, 'prazo' => $entrega['prazo']];
+        // Melhor Envio (2026-11-09): a transportadora sai na etiqueta (a mais
+        // barata ou a do TURBO), então a tela não promete Correios. O id
+        // 'correios' fica pelo contrato com os sites.
+        $melhorEnvio = FreteProvedor::melhorEnvio();
+        $opcoes[] = $melhorEnvio
+            ? ['id' => 'correios', 'transportadora' => 'Entrega', 'servico' => $diferenca > 0 ? 'padrão' : 'grátis', 'preco' => $diferenca, 'prazo' => $entrega['prazo'], 'faixa' => PrazoPorCep::faixa($entrega['prazo'] ?? null)]
+            : ['id' => 'correios', 'transportadora' => 'Correios', 'servico' => mb_strtoupper($entrega['servico'] ?? 'pac'), 'preco' => $diferenca, 'prazo' => $entrega['prazo'], 'faixa' => PrazoPorCep::faixa($entrega['prazo'] ?? null)];
         if ($turbo) {
-            $opcoes[] = ['id' => 'turbo', 'transportadora' => 'Correios', 'servico' => 'SEDEX', 'preco' => round((float) $turbo['preco'], 2), 'prazo' => $turbo['prazo'], 'dias_a_menos' => $turbo['dias_a_menos']];
+            $opcoes[] = ['id' => 'turbo', 'transportadora' => $melhorEnvio ? 'Entrega' : 'Correios', 'servico' => $melhorEnvio ? 'rápida' : 'SEDEX', 'preco' => round((float) $turbo['preco'], 2), 'prazo' => $turbo['prazo'], 'dias_a_menos' => $turbo['dias_a_menos']];
         }
 
-        $custo = isset($entrega['custo']) ? (float) $entrega['custo'] : null;
+        // Transportadoras extras pagas comparam com o custo dos Correios; com
+        // o Melhor Envio a grátis já é a mais barata e o TURBO a rápida.
+        if ($melhorEnvio) {
+            return $opcoes;
+        }
+
+        // A transportadora cobra só o que passa do frete que o preço dos itens já paga.
+        $custo = isset($entrega['custo']) ? (float) ($entrega['embutido'] ?? $entrega['custo']) : null;
         if ($cep && $custo !== null && ! empty($entrega['peso_g'])) {
             $teto = (float) config('frete_embutido.turbo_max', 60);
             foreach (app(TransportadorasMelhorEnvio::class)->cotar($cep, (int) $entrega['peso_g'], $subtotal) as $cotacao) {
@@ -391,6 +412,8 @@ abstract class CheckoutOutroSite
             'total' => self::centavos($valores['total']),
             'total_pix' => self::centavos($valores['total_pix']),
             'mercadopago_public_key' => CredenciaisCheckout::publicKey(),
+            // Taxas do cartão do Mercado Pago (30/11/2026): "até 12x de" com os juros reais.
+            'parcelamento' => ParcelasCartao::tabela(),
             // Carrossel de avaliações (2026-10-24), igual ao checkout da loja;
             // nome oculto vira só "Cliente" (o site não é a KazaKora).
             'avaliacoes' => array_map(
@@ -530,7 +553,7 @@ abstract class CheckoutOutroSite
             }
 
             $cartao = $dados['pagamento'];
-            $mp = $this->mercadoPago->createOrder([
+            $mp = $this->mercadoPago->createOrder(AntifraudeMercadoPago::aplicar([
                 'type' => 'online',
                 'processing_mode' => 'automatic',
                 'capture_mode' => 'automatic',
@@ -547,7 +570,7 @@ abstract class CheckoutOutroSite
                         'installments' => (int) $cartao['mp_card_installments'],
                     ],
                 ]]],
-            ], "order:{$order->id}:payment:1");
+            ], $order, $total), "order:{$order->id}:payment:1");
             $pagamento = $mp['transactions']['payments'][0] ?? [];
 
             if (in_array($pagamento['status'] ?? null, ['failed', 'rejected'], true)) {
@@ -681,9 +704,13 @@ abstract class CheckoutOutroSite
         ]);
         $user->forceFill(['deve_trocar_senha' => true])->save();
 
-        DB::afterCommit(function () use ($user, $senhaTemporaria) {
-            rescue(fn () => Mail::to($user->email)->send(new WelcomeEmail($user, $senhaTemporaria)));
-        });
+        // Beauty Kora (30/11/2026): o cliente já tem a conta do site; o "Bem-vindo
+        // à KazaKora" com senha da KazaKora só confundia.
+        if ($this->site() !== Order::SITE_BEAUTYKORA) {
+            DB::afterCommit(function () use ($user, $senhaTemporaria) {
+                rescue(fn () => Mail::to($user->email)->send(new WelcomeEmail($user, $senhaTemporaria)));
+            });
+        }
 
         return $user;
     }

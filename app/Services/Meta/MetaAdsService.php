@@ -1083,66 +1083,6 @@ class MetaAdsService
     }
 
     /**
-     * Estrutura da conta para gravar no banco (metadados, Lira 2026-10-27):
-     * campanhas, conjuntos e anúncios em todos os status que a Meta lista
-     * (excluído ela não lista; quem grava marca como DELETED). Só leitura.
-     *
-     * @return array{campanhas: list<array<string, mixed>>, conjuntos: list<array<string, mixed>>, anuncios: list<array<string, mixed>>}
-     *
-     * @throws MetaAdsException
-     */
-    public function estruturaDaConta(): array
-    {
-        $listar = ['effective_status' => json_encode(self::STATUS_LISTAVEIS)];
-        $quando = fn (?string $data) => $data ? Carbon::parse($data)->setTimezone(self::FUSO) : null;
-
-        $campanhas = $this->getPaginado($this->conta().'/campaigns', $listar + [
-            'fields' => 'id,name,effective_status,objective,daily_budget,lifetime_budget,start_time,stop_time,created_time',
-            'limit' => 100,
-        ]);
-        $conjuntos = $this->getPaginado($this->conta().'/adsets', $listar + [
-            'fields' => 'id,name,campaign_id,effective_status,daily_budget,lifetime_budget,created_time',
-            'limit' => 200,
-        ]);
-        $anuncios = $this->getPaginado($this->conta().'/ads', $listar + [
-            'fields' => 'id,name,adset_id,campaign_id,effective_status,created_time,creative{thumbnail_url}',
-            'limit' => 200,
-        ]);
-
-        return [
-            'campanhas' => array_map(fn (array $c) => [
-                'meta_id' => (string) $c['id'],
-                'nome' => (string) $c['name'],
-                'status' => (string) ($c['effective_status'] ?? ''),
-                'objetivo' => (string) ($c['objective'] ?? ''),
-                'orcamento_diario' => $this->centavosEmReais($c['daily_budget'] ?? null),
-                'orcamento_total' => $this->centavosEmReais($c['lifetime_budget'] ?? null),
-                'inicio' => $quando($c['start_time'] ?? null)?->toDateString(),
-                'fim' => $quando($c['stop_time'] ?? null)?->toDateString(),
-                'criada_na_meta' => $quando($c['created_time'] ?? null),
-            ], $campanhas),
-            'conjuntos' => array_map(fn (array $s) => [
-                'meta_id' => (string) $s['id'],
-                'campanha_meta_id' => (string) $s['campaign_id'],
-                'nome' => (string) $s['name'],
-                'status' => (string) ($s['effective_status'] ?? ''),
-                'orcamento_diario' => $this->centavosEmReais($s['daily_budget'] ?? null),
-                'orcamento_total' => $this->centavosEmReais($s['lifetime_budget'] ?? null),
-                'criado_na_meta' => $quando($s['created_time'] ?? null),
-            ], $conjuntos),
-            'anuncios' => array_map(fn (array $a) => [
-                'meta_id' => (string) $a['id'],
-                'conjunto_meta_id' => (string) $a['adset_id'],
-                'campanha_meta_id' => (string) $a['campaign_id'],
-                'nome' => (string) $a['name'],
-                'status' => (string) ($a['effective_status'] ?? ''),
-                'miniatura' => $a['creative']['thumbnail_url'] ?? null,
-                'criado_na_meta' => $quando($a['created_time'] ?? null),
-            ], $anuncios),
-        ];
-    }
-
-    /**
      * Performance de cada anúncio por dia (metadados, Lira 2026-10-27),
      * inclusive dos excluídos (só o insights traz). Sem $de/$ate, desde o
      * início da conta. Os nomes vêm junto para gravar o que a Meta não lista.
@@ -1186,6 +1126,95 @@ class MetaAdsService
                 'compras' => $m['compras'],
                 'vendas' => $m['vendas'],
             ];
+        }, $linhas);
+    }
+
+    /**
+     * Conjuntos da conta para a Leitura das campanhas (Lira 2026-11-25), com
+     * o nome, status, orçamento e início da campanha e os links de destino
+     * dos anúncios (o produto sai do link). Só leitura.
+     *
+     * @return list<array{id: string, nome: string, status: string, orcamento_diario: ?float, campanha_id: string, campanha: string, campanha_status: string, campanha_orcamento_diario: ?float, campanha_inicio: ?string, links: list<string>, gerenciador: ?string}>
+     *
+     * @throws MetaAdsException
+     */
+    public function conjuntosParaLeitura(bool $soAtivos): array
+    {
+        $status = ['effective_status' => json_encode($soAtivos ? ['ACTIVE'] : self::STATUS_LISTAVEIS)];
+
+        $conjuntos = $this->getPaginado($this->conta().'/adsets', $status + [
+            'fields' => 'id,name,campaign_id,effective_status,daily_budget,campaign{name,effective_status,daily_budget,start_time}',
+            'limit' => 200,
+        ]);
+        $links = [];
+        foreach ($this->getPaginado($this->conta().'/ads', $status + [
+            'fields' => 'id,adset_id,creative{object_story_spec,asset_feed_spec{link_urls}}',
+            'limit' => 200,
+        ]) as $a) {
+            $link = self::textoDoCriativo($a['creative'] ?? [])['link'];
+            if ($link !== null) {
+                $links[(string) $a['adset_id']][$link] = true;
+            }
+        }
+
+        return array_map(fn (array $c) => [
+            'id' => (string) $c['id'],
+            'nome' => (string) ($c['name'] ?? ''),
+            'status' => (string) ($c['effective_status'] ?? ''),
+            'orcamento_diario' => $this->centavosEmReais($c['daily_budget'] ?? null),
+            'campanha_id' => (string) ($c['campaign_id'] ?? ''),
+            'campanha' => (string) ($c['campaign']['name'] ?? ''),
+            'campanha_status' => (string) ($c['campaign']['effective_status'] ?? ''),
+            'campanha_orcamento_diario' => $this->centavosEmReais($c['campaign']['daily_budget'] ?? null),
+            'campanha_inicio' => isset($c['campaign']['start_time'])
+                ? Carbon::parse($c['campaign']['start_time'])->setTimezone(self::FUSO)->toDateTimeString() : null,
+            'links' => array_keys($links[(string) $c['id']] ?? []),
+            'gerenciador' => $this->linkConjuntoGerenciador((string) $c['id']),
+        ], $conjuntos);
+    }
+
+    /**
+     * Insights por conjunto (Leitura das campanhas): as métricas de sempre
+     * (metricas()), mais frequência, CPM e as visualizações de 3 s do vídeo
+     * (action video_view; null quando o conjunto não tem vídeo). Com
+     * $diario, uma linha por conjunto e dia (time_increment=1), com 'data'.
+     *
+     * @param  string|array{since: string, until: string}  $periodo  date_preset ou intervalo
+     * @param  list<string>|null  $conjuntos  só estes conjuntos (null = todos)
+     * @return list<array<string, mixed>>
+     *
+     * @throws MetaAdsException
+     */
+    public function insightsPorConjunto(string|array $periodo, ?array $conjuntos = null, bool $diario = false): array
+    {
+        $filtro = [['field' => 'adset.effective_status', 'operator' => 'IN', 'value' => [...self::STATUS_LISTAVEIS, 'DELETED']]];
+        if ($conjuntos !== null) {
+            if ($conjuntos === []) {
+                return [];
+            }
+            $filtro[] = ['field' => 'adset.id', 'operator' => 'IN', 'value' => array_values($conjuntos)];
+        }
+
+        $linhas = $this->getPaginado($this->conta().'/insights', (is_array($periodo)
+            ? ['time_range' => json_encode($periodo)]
+            : ['date_preset' => $periodo]) + ($diario ? ['time_increment' => 1] : []) + [
+                'level' => 'adset',
+                'filtering' => json_encode($filtro),
+                'fields' => $diario
+                    ? 'adset_id,campaign_id,spend,impressions,clicks,actions,action_values'
+                    : 'adset_id,campaign_id,'.self::INSIGHTS_BASE.self::INSIGHTS_EXTRAS,
+                'limit' => 500,
+            ]);
+
+        return array_map(function (array $linha) {
+            $temVideo = collect($linha['actions'] ?? [])->contains(fn ($a) => ($a['action_type'] ?? '') === 'video_view');
+
+            return [
+                'conjunto_id' => (string) ($linha['adset_id'] ?? ''),
+                'campanha_id' => (string) ($linha['campaign_id'] ?? ''),
+                'data' => isset($linha['date_start']) ? (string) $linha['date_start'] : null,
+                'video_3s' => $temVideo ? (int) round($this->valorDaAcao($linha['actions'], ['video_view'])) : null,
+            ] + $this->metricas($linha);
         }, $linhas);
     }
 

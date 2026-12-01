@@ -30,13 +30,9 @@ class WhatsAppCloudApiClient
         return $this->loja;
     }
 
-    /**
-     * @param  string|null  $replyToWaId  wamid da mensagem citada (Responder,
-     *                                    pedido do Lira 04/11): vira o "context" da Cloud API
-     */
-    public function sendText(string $to, string $message, ?string $replyToWaId = null): array
+    public function sendText(string $to, string $message): array
     {
-        $payload = [
+        return $this->postMessage([
             'messaging_product' => 'whatsapp',
             'recipient_type' => 'individual',
             'to' => $to,
@@ -45,13 +41,7 @@ class WhatsAppCloudApiClient
                 'preview_url' => false,
                 'body' => $message,
             ],
-        ];
-
-        if (filled($replyToWaId)) {
-            $payload['context'] = ['message_id' => $replyToWaId];
-        }
-
-        return $this->postMessage($payload);
+        ]);
     }
 
     /**
@@ -198,24 +188,6 @@ class WhatsAppCloudApiClient
             'to' => $to,
             'type' => $mediaType,
             $mediaType => $media,
-        ]);
-    }
-
-    /**
-     * Reação com emoji a uma mensagem (pedido do Lira 04/11). Emoji vazio
-     * tira a reação, igual ao WhatsApp.
-     */
-    public function sendReaction(string $to, string $waMessageId, string $emoji): array
-    {
-        return $this->postMessage([
-            'messaging_product' => 'whatsapp',
-            'recipient_type' => 'individual',
-            'to' => $to,
-            'type' => 'reaction',
-            'reaction' => [
-                'message_id' => $waMessageId,
-                'emoji' => $emoji,
-            ],
         ]);
     }
 

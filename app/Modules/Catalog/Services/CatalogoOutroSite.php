@@ -193,7 +193,18 @@ abstract class CatalogoOutroSite
      */
     public function produto(string $idOuSlug): ?array
     {
-        $produtos = collect($this->produtos());
+        return $this->produtoNaLista($idOuSlug, $this->produtos());
+    }
+
+    /**
+     * O mesmo que produto(), procurando numa lista já montada (a página do
+     * FerraKora usa a mesma lista para os cartões da escada de kits).
+     *
+     * @param  array<int, array<string, mixed>>  $lista
+     */
+    protected function produtoNaLista(string $idOuSlug, array $lista): ?array
+    {
+        $produtos = collect($lista);
         $achado = $produtos->first(fn (array $produto) => $produto['id'] === $idOuSlug || $produto['slug'] === $idOuSlug);
 
         if ($achado !== null) {
@@ -201,8 +212,45 @@ abstract class CatalogoOutroSite
         }
 
         $antigo = $this->idPeloSlugAntigo($idOuSlug);
+        if ($antigo === null) {
+            return null;
+        }
+        if ($achado = $produtos->firstWhere('id', self::PREFIXO_PRODUTO.$antigo)) {
+            return $achado;
+        }
 
-        return $antigo === null ? null : $produtos->firstWhere('id', self::PREFIXO_PRODUTO.$antigo);
+        // Produto que virou opção de outro anúncio (26/11/2026, Compressor 4 em 1 com 3 opções): o
+        // link antigo abre o anúncio do pai com essa opção já escolhida (opcao_inicial).
+        $pai = Product::query()->whereKey($antigo)->value('parent_product_id');
+        $doPai = $pai ? $produtos->firstWhere('id', self::PREFIXO_PRODUTO.$pai) : null;
+        $opcao = self::PREFIXO_VARIACAO.$antigo;
+        if ($doPai && collect($doPai['variants'] ?? [])->contains('id', $opcao)) {
+            return [...$doPai, 'opcao_inicial' => $opcao];
+        }
+
+        // Produto que saiu do site com destino (26/11/2026, kits do Compressor desfeitos): o link
+        // antigo abre o produto que ficou no lugar (vitrine_kz_redireciona_para), sem opção.
+        $destino = $this->destinoDoQueSaiu($antigo);
+
+        return $destino === null ? null : $produtos->firstWhere('id', self::PREFIXO_PRODUTO.$destino);
+    }
+
+    /** Produto para onde vai o link de um produto que saiu da vitrine (fora_da_vitrine_kz). */
+    private function destinoDoQueSaiu(int $id): ?int
+    {
+        $produto = Product::query()->whereKey($id)->first(['id', 'fora_da_vitrine_kz', 'vitrine_kz_redireciona_para']);
+        $destino = $produto?->fora_da_vitrine_kz ? (int) $produto->vitrine_kz_redireciona_para : 0;
+
+        return $destino > 0 && $destino !== $id ? $destino : null;
+    }
+
+    private function registroPublicado(int $productId): ?Model
+    {
+        return $this->modelo()::query()
+            ->where('product_id', $productId)
+            ->where('ativo', true)
+            ->whereHas('product', fn ($query) => $query->where('is_active', true))
+            ->first();
     }
 
     /**
@@ -213,11 +261,11 @@ abstract class CatalogoOutroSite
     public function slugAtualDoAntigo(string $slug): ?string
     {
         $id = $this->idPeloSlugAntigo($slug);
-        $registro = $id === null ? null : $this->modelo()::query()
-            ->where('product_id', $id)
-            ->where('ativo', true)
-            ->whereHas('product', fn ($query) => $query->where('is_active', true))
-            ->first();
+        $registro = $id === null ? null : $this->registroPublicado($id);
+        // Saiu do site com destino (kits do Compressor, 26/11/2026): 301 para o produto do lugar.
+        if ($registro === null && $id !== null && ($destino = $this->destinoDoQueSaiu($id))) {
+            $registro = $this->registroPublicado($destino);
+        }
         $atual = $registro === null ? null : $this->slugPublicado($registro);
 
         return $atual !== null && $atual !== '' && $atual !== $slug ? $atual : null;
@@ -294,6 +342,41 @@ abstract class CatalogoOutroSite
         );
     }
 
+    /**
+     * Títulos persuasivos do KazaKora (2026-11-26): o produto vai mudar de
+     * nome só na loja. Registro do site sem título próprio passa a ter
+     * gravado o título que publica hoje (sai do nome atual), para o título e
+     * o endereço no site irmão ficarem como estão. Chamar ANTES de trocar o
+     * nome. Devolve o título gravado, ou null quando não precisou.
+     */
+    public function fixarTituloAtual(Product $produto): ?string
+    {
+        if ($produto->parent_product_id !== null) {
+            return null;
+        }
+
+        $registro = $this->modelo()::query()->where('product_id', $produto->id)->first();
+
+        if ($registro === null || filled($registro->titulo)) {
+            return null;
+        }
+
+        $titulo = $this->tituloDoGrupo($produto, $this->temOpcao($produto));
+        $registro->forceFill(['titulo' => $titulo])->save();
+
+        return $titulo;
+    }
+
+    /** Desfaz fixarTituloAtual(): o registro volta a tirar o título do nome do produto. */
+    public function soltarTitulo(int $productId, string $tituloFixado): void
+    {
+        $registro = $this->modelo()::query()->where('product_id', $productId)->first();
+
+        if ($registro !== null && $registro->titulo === $tituloFixado) {
+            $registro->forceFill(['titulo' => null])->save();
+        }
+    }
+
     /** Pai com alguma variação ativa: o título sai sem a variação do pai (montar()). */
     private function temOpcao(Product $pai): bool
     {
@@ -340,7 +423,11 @@ abstract class CatalogoOutroSite
             return [
                 'id' => $id,
                 'title' => $this->rotulo($produto, $pai),
-                'image_url' => $produto->images->first()?->url,
+                // Foto da cor (30/11/2026): a marcada como da variação, como no
+                // KZ; senão a principal; senão a primeira.
+                'image_url' => ($produto->images->firstWhere('is_variant', true)
+                    ?? $produto->images->firstWhere('is_primary', true)
+                    ?? $produto->images->first())?->url,
                 'sku' => (string) $produto->sku,
                 'manage_inventory' => true,
                 'inventory_quantity' => max(0, (int) $produto->stock),
@@ -350,6 +437,7 @@ abstract class CatalogoOutroSite
                     'sale_amount' => $final < $preco ? $final : null,
                     'currency_code' => 'brl',
                     'currency' => self::MOEDA,
+                    ...$this->precoComCupom($produto, $acrescimo),
                 ]],
                 'options' => $temOpcao ? [[
                     'id' => 'kzov-'.$produto->id,
@@ -451,6 +539,18 @@ abstract class CatalogoOutroSite
         return [(int) round(max($cheio, $final) * 100), (int) round($final * 100)];
     }
 
+    /**
+     * Preço com o cupom da Black Friday que o checkout do site aplica sozinho
+     * (preço único, 26/11/2026): ['cupom' => {code, de, por, pix}] em centavos,
+     * a mesma conta do card da KazaKora. Vazio fora da BF e nos sites sem o cupom.
+     *
+     * @return array<string, mixed>
+     */
+    protected function precoComCupom(Product $produto, float $acrescimo): array
+    {
+        return [];
+    }
+
     /** "Tom 01", "Cor 340"; sem variação cadastrada, o nome do produto. */
     private function rotulo(Product $produto, Product $pai): string
     {
@@ -488,9 +588,7 @@ abstract class CatalogoOutroSite
             return $texto;
         }
 
-        // Com /u: sem ele o \R pega o byte 0x85 do meio de emoji como o ✅
-        // (E2 9C 85) e quebra a linha no meio, virando "�" no site (tarefa 3997).
-        return collect(preg_split('/\R/u', $texto))
+        return collect(preg_split('/\R/', $texto))
             ->map(fn ($linha) => trim($linha))
             ->filter()
             ->map(fn ($linha) => '<p>'.e($linha).'</p>')

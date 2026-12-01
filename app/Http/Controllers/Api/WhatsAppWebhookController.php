@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Modules\WhatsApp\Jobs\ChamarAtendentePedido;
 use App\Modules\Cart\Support\Sequencia\ParadasSequencia;
+use App\Modules\Marketing\Support\ForaDoMarketing;
 use App\Modules\WhatsApp\Jobs\ReplyWithManuela;
 use App\Modules\WhatsApp\Jobs\ResponderNaoRecebi;
 use App\Modules\WhatsApp\Jobs\ResponderConfirmacaoPedido;
@@ -39,7 +40,14 @@ class WhatsAppWebhookController extends Controller
 
     public function handle(Request $request, WhatsAppSettings $settings): JsonResponse
     {
+        // Fail-closed (auditoria 2026-11-25): com WHATSAPP_APP_SECRET
+        // configurado, sem X-Hub-Signature-256 ou com assinatura errada = 403.
         if (! $this->signatureIsValid($request)) {
+            Log::warning('whatsapp.webhook.invalid_signature', [
+                'tem_assinatura' => $request->headers->has('X-Hub-Signature-256'),
+                'ip' => $request->ip(),
+            ]);
+
             return response()->json(['error' => 'invalid_signature'], 403);
         }
 
@@ -82,14 +90,24 @@ class WhatsAppWebhookController extends Controller
                     [$conversation, $stored] = $this->storeInboundMessage($message, $contact, $payload, $settings, $loja);
                     $handled++;
 
-                    // Reação com emoji (pedido do Lira 04/11): vai para o
-                    // balão da mensagem reagida na tela; a Manuela não
-                    // responde reação como se fosse mensagem.
-                    if (($message['type'] ?? null) === 'reaction') {
+                    // Reação (👍 ❤️ 🙏) não é mensagem: vira um selo na mensagem
+                    // reagida e não chama a Manuela.
+                    if ($stored->type === 'reaction') {
                         continue;
                     }
 
-                    // "Parar"/"sair" (2026-11-21): tira a pessoa da sequência de
+                    // Botão "Sair" dos modelos de marketing ou "sair"/"parar"
+                    // digitado (28/11/2026): sai de TODO o marketing, recebe uma
+                    // confirmação só e a Manuela não responde em cima.
+                    if (ForaDoMarketing::tocouSair($message) || ForaDoMarketing::textoDeSaida($message['text']['body'] ?? null)) {
+                        if ($stored->wasRecentlyCreated) {
+                            $this->sairDoMarketing($conversation, $stored, $message);
+                        }
+
+                        continue;
+                    }
+
+                    // "Cancelar"/"para" (2026-11-21): só tira da sequência de
                     // carrinho abandonado. A conversa segue normal (a Manuela responde).
                     if ($stored->wasRecentlyCreated && ParadasSequencia::pedidoDeParada($message['text']['body'] ?? $message['button']['text'] ?? null)) {
                         rescue(fn () => app(ParadasSequencia::class)->pediuParar(null, $message['from'] ?? null), report: true);
@@ -136,6 +154,38 @@ class WhatsAppWebhookController extends Controller
         return response()->json(['status' => 'ok', 'handled' => $handled]);
     }
 
+    /**
+     * Grava a saída na hora (antes de qualquer outro disparo ler o banco) e
+     * responde UMA confirmação depois da resposta ao webhook. Toque duplo no
+     * botão não manda duas confirmações.
+     */
+    private function sairDoMarketing(WhatsAppConversation $conversation, WhatsAppMessage $stored, array $message): void
+    {
+        $origem = ForaDoMarketing::tocouSair($message) ? ForaDoMarketing::ORIGEM_WHATSAPP_BOTAO : ForaDoMarketing::ORIGEM_WHATSAPP_TEXTO;
+        $stored->forceFill(['payload' => array_merge($stored->payload ?? [], ['saida_marketing' => $origem])])->saveQuietly();
+
+        rescue(fn () => app(ForaDoMarketing::class)->sairDoWhatsApp($message['from'] ?? $conversation->wa_id, $origem), report: true);
+
+        if (! Cache::add("whatsapp:saida-marketing:{$conversation->id}", true, now()->addHour())) {
+            return;
+        }
+
+        $conversationId = $conversation->id;
+        dispatch(static function () use ($conversationId) {
+            $conversation = WhatsAppConversation::query()->find($conversationId);
+            $jaConfirmou = WhatsAppMessage::query()
+                ->where('conversation_id', $conversationId)
+                ->where('direction', 'outbound')
+                ->where('body', ForaDoMarketing::CONFIRMACAO)
+                ->where('created_at', '>=', now()->subHour())
+                ->exists();
+
+            if ($conversation && ! $jaConfirmou) {
+                app(WhatsAppOutbox::class)->sendText($conversation, ForaDoMarketing::CONFIRMACAO, 'system', null, ['aviso' => 'saida_marketing']);
+            }
+        })->afterResponse();
+    }
+
     private function handleUnsupported(array $message, array $contact, array $payload, WhatsAppSettings $settings, string $loja): void
     {
         if (! WhatsAppConversation::doNumero($message['from'] ?? null, $loja)) {
@@ -178,6 +228,7 @@ class WhatsAppWebhookController extends Controller
             ?? $message['interactive']['list_reply']['title']
             ?? $message[$type]['caption']
             ?? $message['document']['filename']
+            ?? $message['reaction']['emoji']
             ?? (isset($message['location']) ? trim(($message['location']['name'] ?? '').' '.($message['location']['address'] ?? '')) ?: null : null);
         $receivedAt = isset($message['timestamp']) ? Carbon::createFromTimestamp((int) $message['timestamp'], config('app.timezone')) : now();
         $waId = $message['from'];
@@ -215,10 +266,18 @@ class WhatsAppWebhookController extends Controller
             ],
         );
 
-        // Reação tirada pelo cliente não vira prévia nem "não lida" (igual ao WhatsApp).
-        $reacaoTirada = $type === 'reaction' && ($message['reaction']['emoji'] ?? '') === '';
-        if ($stored->wasRecentlyCreated && ! $reacaoTirada) {
+        if ($stored->wasRecentlyCreated) {
             $conversation->registerMessage($stored);
+            // Quem responde ou reage já viu o que mandamos antes: tique azul,
+            // mesmo que a Meta não mande o "read" de cada uma.
+            $this->marcarLidasAte($conversation->id, $stored->id);
+            if ($type === 'reaction') {
+                // Atualiza a mensagem reagida pra tela buscar o selo no próximo poll.
+                WhatsAppMessage::query()
+                    ->where('conversation_id', $conversation->id)
+                    ->where('wa_message_id', $message['reaction']['message_id'] ?? null)
+                    ->update(['updated_at' => now()]);
+            }
         }
 
         return [$conversation->fresh(), $stored];
@@ -229,10 +288,26 @@ class WhatsAppWebhookController extends Controller
         $message = WhatsAppMessage::query()->where('wa_message_id', $status['id'] ?? null)->first();
 
         if ($message) {
+            $novo = $status['status'] ?? $message->status;
+            // A Meta não garante a ordem: um "delivered" atrasado não pode
+            // apagar o azul de quem já leu.
+            if ($this->rank($novo) < $this->rank($message->status)) {
+                return;
+            }
+
             $message->update([
-                'status' => $status['status'] ?? $message->status,
+                'status' => $novo,
                 'payload' => array_merge($message->payload ?? [], ['status_payload' => $status]),
             ]);
+
+            // Leu esta = leu as anteriores (a Meta costuma avisar só a última).
+            if (in_array($novo, ['read', 'played'], true)) {
+                $this->marcarLidasAte($message->conversation_id, $message->id);
+            }
+
+            // A lista de Conversas só busca o que mudou (updated_at): mexer na
+            // conversa faz o tique da prévia virar ✓✓ / azul sem recarregar.
+            WhatsAppConversation::query()->whereKey($message->conversation_id)->update(['updated_at' => now()]);
 
             return;
         }
@@ -253,15 +328,46 @@ class WhatsAppWebhookController extends Controller
         ]);
     }
 
+    /** Ordem do tique: enviando < ✓ < ✓✓ < azul. "failed" só vale antes de entregar. */
+    private function rank(?string $status): int
+    {
+        return match ($status) {
+            'sent' => 1,
+            'failed' => 1,
+            'delivered' => 2,
+            'read' => 3,
+            'played' => 4,
+            default => 0,
+        };
+    }
+
+    /** Mensagens nossas com ✓ ou ✓✓ até esta (inclusive anteriores) viram lidas. */
+    private function marcarLidasAte(int $conversationId, int $ateId): void
+    {
+        WhatsAppMessage::query()
+            ->where('conversation_id', $conversationId)
+            ->where('direction', 'outbound')
+            ->where('id', '<', $ateId)
+            ->whereIn('status', ['sent', 'delivered'])
+            ->update(['status' => 'read', 'updated_at' => now()]);
+    }
+
     private function signatureIsValid(Request $request): bool
     {
         $secret = config('services.whatsapp.app_secret');
 
         if (! filled($secret)) {
+            // Sem o segredo não há o que conferir; fica registrado para
+            // ninguém achar que o webhook está protegido.
+            Log::warning('whatsapp.webhook.no_secret_configured');
+
             return true;
         }
 
         $signature = (string) $request->header('X-Hub-Signature-256');
+        if ($signature === '') {
+            return false;
+        }
         $expected = 'sha256='.hash_hmac('sha256', $request->getContent(), $secret);
 
         return hash_equals($expected, $signature);

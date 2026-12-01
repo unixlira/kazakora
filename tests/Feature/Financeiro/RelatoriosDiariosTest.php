@@ -134,6 +134,6 @@ class RelatoriosDiariosTest extends TestCase
 
     public function test_estao_na_agenda(): void
     {
-        $this->artisan('schedule:list')->expectsOutputToContain('loja:resultado-diario')->expectsOutputToContain('loja:cancelados-separados');
+        $this->artisan('schedule:list')->expectsOutputToContain('loja:resultado-diario')->doesntExpectOutputToContain('loja:cancelados-separados');
     }
 }

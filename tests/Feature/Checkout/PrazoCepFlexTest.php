@@ -60,7 +60,7 @@ class PrazoCepFlexTest extends TestCase
         // Correios ou transportadora por último, depois do Turbo.
         $this->assertSame(['turbo', 'padrao'], array_column(\App\Modules\Checkout\Support\PrazoPorCep::opcoes(['entrega_expressa' => null, 'prazo_dias' => 6], ['prazo' => 7, 'turbo' => ['preco' => 28.9, 'prazo' => 3, 'dias_a_menos' => 4]]), 'tipo'));
         $this->assertSame(
-            [['tipo' => 'padrao', 'ate' => 7, 'geralmente' => null, 'preco' => 0.0]],
+            [['tipo' => 'padrao', 'ate' => 7, 'geralmente' => null, 'de' => 3, 'preco' => 0.0]],
             \App\Modules\Checkout\Support\PrazoPorCep::opcoes(['entrega_expressa' => null, 'prazo_dias' => null], null),
         );
     }

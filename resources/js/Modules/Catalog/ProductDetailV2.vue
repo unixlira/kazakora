@@ -1137,29 +1137,20 @@ const escolherKit = (kit, rolar = false) => {
 
                             <!-- Oferta do produto em destaque, acima do preço (pedido do Lira 14/11/2026). Uma caixa só,
                                  lida do cadastro (comparativo.oferta); sem oferta no ar não aparece nada. -->
-                            <!-- Página de brinquedo: card de campanha no formato da referência, com o maior desconto
-                                 REAL entre os kits (de/por) e o cronômetro até o fim da oferta cadastrada. -->
-                            <div v-if="brinquedo && maiorDescontoKits > 0" class="pb-bf" data-oferta-produto>
+                            <!-- Página de brinquedo em dezembro (pedido do Lira 01/12/2026): card de Natal falando com quem
+                                 compra presente; o % é o maior desconto REAL entre os kits (de/por). -->
+                            <div v-if="brinquedo" class="pb-bf pb-natal" data-oferta-produto>
                                 <div class="pb-bf-txt">
-                                    <span class="pb-bf-tag">{{ oferta?.selo || 'Oferta' }}</span>
-                                    <b>Até {{ maiorDescontoKits }}% OFF</b>
-                                    <small>{{ variations.length ? 'nos kits' : 'neste brinquedo' }} · tempo limitado</small>
+                                    <span class="pb-natal-tag">Estoque acabando</span>
+                                    <b>Garanta o seu antes do Natal</b>
+                                    <small>Ofertas de Natal<template v-if="maiorDescontoKits > 0">: até {{ maiorDescontoKits }}% OFF {{ variations.length ? 'nos kits' : 'neste brinquedo' }}</template></small>
                                 </div>
-                                <div v-if="contagem" class="pb-bf-timer" aria-label="Tempo até o fim da oferta">
-                                    <span v-if="contagem.dias"><b>{{ contagem.dias }}</b>dias</span><span><b>{{ contagem.horas }}</b>hrs</span><span><b>{{ contagem.min }}</b>min</span><span><b>{{ contagem.seg }}</b>seg</span>
-                                </div>
-                            </div>
-                            <!-- Sem "de/por" nos kits: a faixa da referência com a Black Friday REAL (pedido do Lira 29/11/2026):
-                                 o % do cupom automático e o cronômetro até o fim do cupom; some sozinha quando acaba. -->
-                            <div v-else-if="cartaoBfCupom" class="pb-bf" data-bf-cupom>
-                                <div class="pb-bf-txt">
-                                    <span class="pb-bf-tag">Cyber Monday</span>
-                                    <b>{{ cartaoBfCupom.rotulo }}</b>
-                                    <small>{{ variations.length ? 'nos kits' : 'neste brinquedo' }} · tempo limitado</small>
-                                </div>
-                                <div class="pb-bf-timer" aria-label="Tempo até o fim da Cyber Monday">
-                                    <span><b>{{ contagemBf.dias }}</b>dias</span><span><b>{{ contagemBf.horas }}</b>hrs</span><span><b>{{ contagemBf.min }}</b>min</span>
-                                </div>
+                                <svg class="pb-natal-presente" viewBox="0 0 48 48" aria-hidden="true">
+                                    <rect x="6" y="20" width="36" height="24" rx="3" fill="#ef4136" />
+                                    <rect x="3" y="13" width="42" height="10" rx="3" fill="#ff5a4e" />
+                                    <rect x="21" y="13" width="6" height="31" fill="#ffc21a" />
+                                    <path d="M24 13c-3-7-12-9-12-3 0 3 6 3 12 3zm0 0c3-7 12-9 12-3 0 3-6 3-12 3z" fill="#21a346" />
+                                </svg>
                             </div>
                             <div v-if="oferta && !brinquedo" class="oferta-bf" data-oferta-produto>
                                 <span v-if="oferta.selo" class="oferta-bf-selo"><i class="fa-solid fa-gift" aria-hidden="true"></i>{{ oferta.selo }}</span>

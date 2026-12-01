@@ -633,7 +633,13 @@ const ofertaNoAr = (oferta) => {
     if (oferta.ate && Date.now() > Date.parse(`${oferta.ate}T23:59:59-03:00`)) return null;
     return oferta;
 };
-const oferta = computed(() => ofertaNoAr(anuncio.value?.comparativo?.oferta) ?? ofertaNoAr(props.ofertaPadrao));
+// Card padrão de livros (Natal, 01/12/2026): soma o frete grátis às vantagens quando o produto tem.
+const ofertaPadraoComFrete = () => {
+    const padrao = ofertaNoAr(props.ofertaPadrao);
+    if (!padrao || padrao.tipo !== 'livros' || !isFreeShipping.value) return padrao;
+    return { ...padrao, faixas: [...(padrao.faixas || []), { rotulo: 'Frete', valor: 'Grátis' }] };
+};
+const oferta = computed(() => ofertaNoAr(anuncio.value?.comparativo?.oferta) ?? ofertaPadraoComFrete());
 // Fotos do "Por que escolher": comparativo.imagens[linha] = [foto da solução comum, foto com o produto].
 // Sem foto cadastrada, o quadro aparece só com o ícone e o texto.
 const fotosComparativo = computed(() => (Array.isArray(anuncio.value?.comparativo?.imagens) ? anuncio.value.comparativo.imagens : []));

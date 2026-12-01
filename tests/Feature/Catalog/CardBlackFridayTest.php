@@ -88,8 +88,8 @@ class CardBlackFridayTest extends TestCase
 
     public function test_sem_cupom_vem_livros_depois_pix_depois_nada(): void
     {
-        $this->assertSame('3 livros digitais de brinde', OfertaBlackFriday::padrao($this->produto(['checkout_discount_percentage' => 2]), livros: 3)['titulo']);
-        $this->assertSame('1 livro digital de brinde', OfertaBlackFriday::padrao($this->produto(), livros: 1)['titulo']);
+        $this->assertSame('Presente em dobro: + 3 livros digitais grátis', OfertaBlackFriday::padrao($this->produto(['checkout_discount_percentage' => 2]), livros: 3)['titulo']);
+        $this->assertSame('Presente em dobro: + 1 livro digital grátis', OfertaBlackFriday::padrao($this->produto(), livros: 1)['titulo']);
         $this->assertSame('R$ 7,00 de desconto no Pix', OfertaBlackFriday::padrao($this->produto(['checkout_discount_amount' => 7]))['titulo']);
         $this->assertNull(OfertaBlackFriday::padrao($this->produto()));
     }

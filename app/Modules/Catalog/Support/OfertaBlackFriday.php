@@ -98,11 +98,16 @@ class OfertaBlackFriday
         }
 
         if ($livros > 0) {
+            // Natal (01/12/2026, Lira: "não to gostando dessa oferta melhora isso"): fala com quem compra
+            // presente e soma o desconto do Pix, quando o produto tem, numa faixa de vantagens.
+            $pix = self::descontoPix($produto);
+
             return [
                 'tipo' => 'livros',
                 'selo' => self::SELO,
-                'titulo' => $livros === 1 ? '1 livro digital de brinde' : $livros.' livros digitais de brinde',
-                'texto' => 'Comprou, ganhou: '.($livros === 1 ? 'o livro chega' : 'os livros chegam').' no seu e-mail depois do pagamento.',
+                'titulo' => $livros === 1 ? 'Presente em dobro: + 1 livro digital grátis' : 'Presente em dobro: + '.$livros.' livros digitais grátis',
+                'texto' => 'Você dá o presente e ainda ganha '.($livros === 1 ? '1 livro digital, que chega' : $livros.' livros digitais, que chegam').' no seu e-mail logo depois do pagamento.',
+                'faixas' => $pix !== null ? [['rotulo' => 'No Pix', 'valor' => $pix.' OFF na hora']] : [],
                 'ate' => null,
             ];
         }

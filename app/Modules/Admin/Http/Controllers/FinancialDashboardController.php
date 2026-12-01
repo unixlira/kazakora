@@ -938,7 +938,7 @@ class FinancialDashboardController extends Controller
 
         return ChannelAdSpend::query()
             ->selectRaw('channel, SUM(impressions) as impressions, SUM(clicks) as clicks, SUM(attributed_orders) as attributed_orders, SUM(attributed_gmv) as attributed_gmv, SUM(spend) as spend')
-            ->where('date', '>=', $startOfMonth)
+            ->where('date', '>=', $startOfMonth->toDateString())
             ->groupBy('channel')
             ->get()
             ->filter(fn ($row) => $grupo === 'todos' || $grupoDoAds((string) $row->channel) === $grupo)

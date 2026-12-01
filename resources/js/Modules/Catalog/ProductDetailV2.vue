@@ -1162,7 +1162,7 @@ const escolherKit = (kit, rolar = false) => {
                                 </div>
                             </div>
                             <div v-if="oferta && !brinquedo" class="oferta-bf" data-oferta-produto>
-                                <span v-if="oferta.selo" class="oferta-bf-selo"><i class="fa-solid fa-bolt" aria-hidden="true"></i>{{ oferta.selo }}</span>
+                                <span v-if="oferta.selo" class="oferta-bf-selo"><i class="fa-solid fa-gift" aria-hidden="true"></i>{{ oferta.selo }}</span>
                                 <strong>{{ oferta.titulo }}</strong>
                                 <ul v-if="oferta.faixas?.length" class="oferta-bf-faixas">
                                     <li v-for="faixa in oferta.faixas" :key="faixa.rotulo"><span>{{ faixa.rotulo }}</span><b>{{ faixa.valor }}</b></li>

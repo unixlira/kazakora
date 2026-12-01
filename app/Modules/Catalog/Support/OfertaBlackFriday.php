@@ -28,7 +28,7 @@ use App\Support\DescontoPix;
  */
 class OfertaBlackFriday
 {
-    public const SELO = 'Cyber Monday';
+    public const SELO = 'Presente de Natal';
 
     /** Só apresentação: não altera conteúdo cadastrado nem cálculo comercial.
      * Converte economia monetária apenas quando coincide com um desconto real

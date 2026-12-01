@@ -221,13 +221,6 @@ return [
     | calendário de dias não muda. Só afirmar o que o checkout dá de verdade:
     | o Pix do Livro Falante foi para 5% (2% + 3%) na migração 2026_11_22_130000.
     */
-    'carrinho_promocoes' => [
-        [
-            'slug_contem' => 'livro-falante-infantil-bilingue',
-            'ate' => '2026-11-30 23:59:59',
-            'texto' => 'É Cyber Monday KazaKora: até 30/11 a Lousa Mágica LED vai de graça junto com o seu Livro Falante. '
-                .'E para fechar agora, pagando no Pix você ganha mais 3% de desconto. '
-                .'A promoção vale até 30/11 ou enquanto durar o estoque, aproveite. Seu carrinho continua salvo, é só finalizar pelo link.',
-        ],
-    ],
+    // Lousa de brinde do Livro Falante encerrada e removida (Lira 01/12/2026).
+    'carrinho_promocoes' => [],
 ];

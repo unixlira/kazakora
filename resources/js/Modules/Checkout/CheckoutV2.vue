@@ -366,6 +366,12 @@ const aplicarCupom = async () => {
         medirCupom('cupom_erro');
         return;
     }
+    // Leve 2 (Lira 01/12/2026: "tem que ser mais fácil"): digitou o cupom do dia com 1 unidade
+    // do produto da promoção → põe a 2ª unidade e aplica, sem erro no caminho.
+    if (props.leveDoisOferta && codigo === normalizarCupom(props.leveDoisOferta.code) && (leveDoisItem.value?.quantity ?? 0) === 1) {
+        await pegarLeveDois();
+        return;
+    }
     cupomCarregando.value = true;
     cupomErro.value = null;
     try {
@@ -373,7 +379,10 @@ const aplicarCupom = async () => {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
             const motivo = data.errors?.code?.[0] ?? data.message ?? null;
-            if (response.status === 422) {
+            if (response.status === 422 && /^O cupom LEVE2|Leve 2/i.test(motivo ?? '')) {
+                // Cupom do Leve 2 é válido: o que falta é no carrinho, não "inválido ou vencido".
+                cupomErro.value = motivo;
+            } else if (response.status === 422) {
                 cupomErro.value = CUPOM_INVALIDO;
                 cupomErroDetalhe.value = motivo;
             } else {
@@ -429,6 +438,14 @@ const pegarLeveDois = async () => {
         leveDoisCarregando.value = false;
     }
 };
+// Carrinho já com 2+ unidades do produto da promoção e sem cupom: aplica sozinho, uma vez por página
+// (se o cliente tirar o cupom no X, não volta).
+let leveDoisAutoTentado = false;
+watch(() => [leveDoisItem.value?.quantity ?? 0, cupomAplicado.value], ([quantidade, aplicado]) => {
+    if (leveDoisAutoTentado || aplicado || quantidade < 2 || props.order) return;
+    leveDoisAutoTentado = true;
+    pegarLeveDois();
+}, { immediate: true });
 
 // X dentro do campo: tira o cupom, esvazia o campo e deixa pronto para digitar outro.
 const limparCupom = async () => {

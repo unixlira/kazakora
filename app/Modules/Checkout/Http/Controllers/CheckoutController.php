@@ -385,8 +385,17 @@ class CheckoutController extends Controller
             if (is_array($request->input('guest')) && is_string($request->input('guest.name'))) {
                 $request->merge(['guest' => array_merge($request->input('guest'), ['name' => trim($request->input('guest.name'))])]);
             }
-            $rules['guest.name'] = ['required', 'string', 'min:11', 'max:255'];
-            $rules['guest.email'] = ['required', 'email', 'max:255'];
+            // Nome e e-mail de verdade (Lira 01/12/2026: "A aaaaaaaaa" / "a@gmail.com"): App\Support\DadosReais.
+            $rules['guest.name'] = ['required', 'string', 'min:11', 'max:255', function ($atributo, $valor, $falhar) {
+                if (! \App\Support\DadosReais::nome($valor)) {
+                    $falhar('Digite seu nome e sobrenome de verdade, só com letras.');
+                }
+            }];
+            $rules['guest.email'] = ['required', 'email', 'max:255', function ($atributo, $valor, $falhar) {
+                if (! \App\Support\DadosReais::email($valor)) {
+                    $falhar('Confira seu e-mail: é nele que chegam a nota e o rastreio.');
+                }
+            }];
             $rules['guest.cpf'] = ['required', 'string', 'max:14', new CpfValido];
             $rules['guest.phone'] = ['nullable', 'string', 'max:20'];
         }
@@ -635,7 +644,15 @@ class CheckoutController extends Controller
         }
         // Cupom da 2ª unidade (LeveDois, 27/11/2026): precisa de 2 unidades do mesmo produto da promoção.
         if ($coupon->segunda_unidade && $coupon->descontoDosItens($cartItems) <= 0) {
-            return ['erro' => 'O cupom '.$coupon->code.' vale na compra de 2 unidades do mesmo produto (fora da Oferta do Dia e da Relâmpago). Aumente a quantidade e aplique de novo.'];
+            // Mensagem que diz o que fazer (Lira 01/12/2026): o cupom é válido, falta algo no carrinho.
+            $daPromocao = $cartItems->first(fn ($item) => ($produto = data_get($item, 'product')) instanceof \App\Modules\Catalog\Models\Product
+                && ! $produto->emOferta() && \App\Modules\Checkout\Support\LeveDois::precoSegunda($produto) !== null);
+            if ($daPromocao && (int) data_get($daPromocao, 'quantity') < 2) {
+                return ['erro' => 'O cupom '.$coupon->code.' é do Leve 2: adicione mais 1 unidade e o 2º sai por R$ '
+                    .number_format(\App\Modules\Checkout\Support\LeveDois::precoSegunda(data_get($daPromocao, 'product')), 2, ',', '.').'.'];
+            }
+
+            return ['erro' => 'O cupom '.$coupon->code.' é do Leve 2 e os produtos do seu carrinho não entram na promoção de hoje.'];
         }
 
         // Cupom único: o digitado fica no lugar do que estava (não acumula).

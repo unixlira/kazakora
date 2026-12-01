@@ -366,6 +366,12 @@ const aplicarCupom = async () => {
         medirCupom('cupom_erro');
         return;
     }
+    // Leve 2 (Lira 01/12/2026: "tem que ser mais fácil"): digitou o cupom do dia com 1 unidade
+    // do produto da promoção → põe a 2ª unidade e aplica, sem erro no caminho.
+    if (props.leveDoisOferta && codigo === normalizarCupom(props.leveDoisOferta.code) && (leveDoisItem.value?.quantity ?? 0) === 1) {
+        await pegarLeveDois();
+        return;
+    }
     cupomCarregando.value = true;
     cupomErro.value = null;
     try {
@@ -373,7 +379,10 @@ const aplicarCupom = async () => {
         const data = await response.json().catch(() => ({}));
         if (!response.ok) {
             const motivo = data.errors?.code?.[0] ?? data.message ?? null;
-            if (response.status === 422) {
+            if (response.status === 422 && /^O cupom LEVE2|Leve 2/i.test(motivo ?? '')) {
+                // Cupom do Leve 2 é válido: o que falta é no carrinho, não "inválido ou vencido".
+                cupomErro.value = motivo;
+            } else if (response.status === 422) {
                 cupomErro.value = CUPOM_INVALIDO;
                 cupomErroDetalhe.value = motivo;
             } else {
@@ -416,7 +425,8 @@ const pegarLeveDois = async () => {
     try {
         if (item.quantity < 2) {
             await alterarQuantidade(item, 2 - item.quantity);
-            if ((leveDoisItem.value?.quantity ?? 0) < 2) throw new Error();
+            // Pelo id do produto: a oferta (props) é recarregada junto com os itens.
+            if ((itens.value.find((i) => i.product?.id === oferta.produto_id)?.quantity ?? 0) < 2) throw new Error();
         }
         if (cupomAplicado.value) await removerCupom();
         cupom.value = oferta.code;
@@ -429,6 +439,14 @@ const pegarLeveDois = async () => {
         leveDoisCarregando.value = false;
     }
 };
+// Carrinho já com 2+ unidades do produto da promoção e sem cupom: aplica sozinho, uma vez por página
+// (se o cliente tirar o cupom no X, não volta).
+let leveDoisAutoTentado = false;
+watch(() => [leveDoisItem.value?.quantity ?? 0, cupomAplicado.value], ([quantidade, aplicado]) => {
+    if (leveDoisAutoTentado || aplicado || quantidade < 2 || props.order) return;
+    leveDoisAutoTentado = true;
+    pegarLeveDois();
+}, { immediate: true });
 
 // X dentro do campo: tira o cupom, esvazia o campo e deixa pronto para digitar outro.
 const limparCupom = async () => {
@@ -714,8 +732,30 @@ const irParaErro = () => nextTick(() => {
 // Nome completo com mais de 10 caracteres (pedido 2026-10-10) — confere
 // antes de enviar, sem esperar o servidor.
 const NOME_MINIMO = 11;
-const nomeCurto = () => !isLoggedIn.value && (pessoa.name ?? '').trim().length < NOME_MINIMO;
-const MENSAGEM_NOME = 'Digite seu nome completo (nome e sobrenome, com mais de 10 caracteres).';
+// Mesma regra do servidor (App\Support\DadosReais, 01/12/2026): nome e sobrenome só com letras, sem "aaa".
+const nomeReal = (nome) => {
+    const palavras = String(nome ?? '').trim().split(/\s+/u).filter(Boolean);
+    if (palavras.length < 2 || !palavras.every((p) => /^\p{L}[\p{L}'’.\-]*$/u.test(p))) return false;
+    const letras = (p) => p.replace(/[^\p{L}]/gu, '').length;
+    if (letras(palavras[0]) < 2 || letras(palavras[palavras.length - 1]) < 2) return false;
+    return !/(\p{L})\1\1/iu.test(palavras.join(' '));
+};
+// Temporários e erros de digitação mais comuns (lista completa no servidor: EmailDeLead).
+const EMAIL_DOMINIOS_FALSOS = ['mailinator.com', 'yopmail.com', '10minutemail.com', 'temp-mail.org', 'tempmail.com', 'guerrillamail.com',
+    'gmial.com', 'gmal.com', 'gmai.com', 'gnail.com', 'gmail.co', 'gmail.con', 'gamil.com', 'gmaill.com', 'hotmial.com', 'hotmal.com',
+    'hotmai.com', 'hotmail.co', 'hotmail.con', 'outlok.com', 'outlook.con', 'yahoo.con', 'icloud.con'];
+const emailReal = (valor) => {
+    const email = String(valor ?? '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return false;
+    const [usuario, dominio] = email.split('@');
+    const base = usuario.split('+')[0];
+    if (EMAIL_DOMINIOS_FALSOS.includes(dominio)) return false;
+    const semPonto = base.replace(/\./g, '');
+    if (/^(.)\1*$/u.test(semPonto)) return false;
+    return semPonto.length >= (['gmail.com', 'googlemail.com'].includes(dominio) ? 6 : 1);
+};
+const nomeCurto = () => !isLoggedIn.value && ((pessoa.name ?? '').trim().length < NOME_MINIMO || !nomeReal(pessoa.name));
+const MENSAGEM_NOME = 'Digite seu nome e sobrenome de verdade, só com letras (mais de 10 caracteres).';
 const conferirNome = () => {
     if (nomeCurto() && (pessoa.name ?? '').trim() !== '') {
         erros.value = { ...erros.value, 'guest.name': [MENSAGEM_NOME] };
@@ -786,7 +826,7 @@ const salvandoEntrega = ref(false);
 // Celular: obrigatório para visitante e para endereço novo (o servidor pede o
 // mesmo); logado entregando num endereço salvo segue sem, como antes.
 const telefoneValido = () => (isLoggedIn.value && !usarNovoEndereco.value) || String(pessoa.phone ?? '').replace(/\D/g, '').length >= 10;
-const emailValido = () => isLoggedIn.value || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(pessoa.email ?? '').trim());
+const emailValido = () => isLoggedIn.value || emailReal(pessoa.email);
 const empresaValida = () => !ehPj.value || (empresa.razaoSocial.trim().length >= 3 && cnpjValido(empresa.cnpj));
 const dadosCompletos = () => !nomeCurto() && emailValido() && (!pedirCpf.value || cpfValido(pessoa.cpf)) && telefoneValido() && empresaValida();
 const CAMPOS_RUA = ['street', 'number', 'neighborhood', 'city', 'state'];
@@ -824,7 +864,7 @@ const irPara = (numero) => {
 const errosDosDados = () => {
     const lista = {};
     if (nomeCurto()) lista['guest.name'] = [(pessoa.name ?? '').trim() ? MENSAGEM_NOME : 'Digite seu nome completo.'];
-    if (!emailValido()) lista['guest.email'] = [String(pessoa.email ?? '').trim() ? 'E-mail inválido. Confira.' : 'Digite seu e-mail.'];
+    if (!emailValido()) lista['guest.email'] = [String(pessoa.email ?? '').trim() ? 'Confira seu e-mail: é nele que chegam a nota e o rastreio.' : 'Digite seu e-mail.'];
     if (pedirCpf.value && !cpfValido(pessoa.cpf)) lista[campoCpf.value] = [String(pessoa.cpf ?? '').trim() ? 'CPF inválido. Confira os números.' : 'Digite seu CPF.'];
     if (!telefoneValido()) lista['new_address.phone'] = ['Informe seu celular com DDD.'];
     if (ehPj.value && empresa.razaoSocial.trim().length < 3) lista['empresa.razao_social'] = ['Digite a razão social da empresa.'];

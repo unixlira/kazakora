@@ -327,14 +327,17 @@ class LeveDoisTest extends TestCase
             ->assertInertia(fn (AssertableInertia $page) => $page->where('leveDoisOferta', null)->etc());
     }
 
-    public function test_checkout_nao_oferece_quando_ja_tem_duas_unidades(): void
+    // Desde 01/12/2026 a oferta continua com 2+ unidades (o checkout aplica o cupom sozinho);
+    // só some com o cupom do dia já aplicado.
+    public function test_checkout_oferece_tambem_com_duas_unidades(): void
     {
         $this->artisan('loja:cupom-leve2');
         $produto = $this->produto();
         $this->post('/carrinho', ['product_id' => $produto->id, 'quantity' => 2]);
 
-        $this->assertNull(LeveDois::paraCheckout([['product' => $produto, 'quantity' => 2]]));
+        $this->assertNotNull(LeveDois::paraCheckout([['product' => $produto, 'quantity' => 2]]));
         $this->assertNotNull(LeveDois::paraCheckout([['product' => $produto, 'quantity' => 1]]));
         $this->assertNull(LeveDois::paraCheckout([['product' => $produto, 'quantity' => 1]], 'leve22811'));
+        $this->assertNull(LeveDois::paraCheckout([['product' => $produto, 'quantity' => 2]], 'leve22811'));
     }
 }

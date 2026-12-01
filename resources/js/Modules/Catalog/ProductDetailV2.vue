@@ -782,6 +782,12 @@ const buyingNow = ref(false);
 
 // "Comprar": finalização só com este produto, sem colocar no carrinho
 // (pedido 2026-10-11). O carrinho continua com o que já tinha.
+// Leve 2 (Lira 01/12/2026): um clique leva 2 unidades ao checkout, que aplica o cupom do dia sozinho.
+const levarDois = () => {
+    quantity.value = 2;
+    buyNow();
+};
+
 const buyNow = () => {
     if (exigirVariacao()) return;
     buyingNow.value = true;
@@ -1195,7 +1201,8 @@ const escolherKit = (kit, rolar = false) => {
 
                             <div v-if="leveDoisPreco !== null" class="leve-dois" data-leve-dois>
                                 <i class="fa-solid fa-tags" aria-hidden="true"></i>
-                                <span>Compre 1, o 2º sai por <b>{{ formatPrice(leveDoisPreco) }}</b> com o cupom <b class="leve-dois-cupom">{{ leveDois.code }}</b></span>
+                                <span>Compre 1, o 2º sai por <b>{{ formatPrice(leveDoisPreco) }}</b>. O desconto entra sozinho no checkout.</span>
+                                <button type="button" class="leve-dois-botao" :disabled="buyingNow" @click="levarDois">Quero 2</button>
                             </div>
 
                             <div v-if="modelos.length > 1" class="variacoes modelos">
@@ -1844,6 +1851,11 @@ const escolherKit = (kit, rolar = false) => {
 .pd2 .leve-dois { display: flex; align-items: flex-start; gap: 8px; margin: -4px 0 15px; padding: 10px 12px; border: 1px dashed #F2691C; border-radius: 10px; background: #FFF4EC; color: #18212e; font-size: 14px; line-height: 1.4; }
 .pd2 .leve-dois i { color: #F2691C; margin-top: 2px; }
 .pd2 .leve-dois b { color: #C2410C; }
+.pd2 .leve-dois { align-items: center; }
+.pd2 .leve-dois > span { flex: 1; }
+.pd2 .leve-dois .leve-dois-botao { flex-shrink: 0; border: 0; border-radius: 999px; background: #F2691C; color: #fff; font-weight: 700; font-size: 13px; padding: 8px 14px; cursor: pointer; }
+.pd2 .leve-dois .leve-dois-botao:hover { background: #D9550C; }
+.pd2 .leve-dois .leve-dois-botao:disabled { opacity: .6; cursor: default; }
 .pd2 .leve-dois .leve-dois-cupom { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: .02em; }
 .dark .pd2 .leve-dois { background: transparent; color: var(--text); }
 .pd2 .por { color: var(--green); font-size: 36px; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }

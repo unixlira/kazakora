@@ -79,7 +79,8 @@ Schedule::command('marketplace:poll-labels --no-interaction --quiet')->everyTwoM
 // Resultado às 06:30 com o dia anterior fechado (11/11/2026): depois do gasto
 // de anúncio das 06:00, das cobranças das 05:50 e da conciliação das 05:40.
 Schedule::command('loja:resultado-diario')->dailyAt('06:30')->withoutOverlapping(30);
-Schedule::command('loja:cancelados-separados')->dailyAt('11:00')->withoutOverlapping(30);
+// E-mail diário "pedidos separados foram cancelados" desligado a pedido do Lira (01/12/2026). O comando
+// loja:cancelados-separados continua existindo para rodar na mão.
 // Auditoria semanal do dinheiro que caiu (pedido do Lira em 12/11/2026): toda
 // segunda de manhã (pedido de 17/11), a semana anterior fechada: quanto TikTok,
 // Amazon, Mercado Livre, Shopee e os sites KazaKora/FerraKora renderam, o ADS

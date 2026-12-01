@@ -69,7 +69,7 @@ const ano = new Date().getFullYear();
                 <!-- Selos sem link (o RA também, com semLink). Título "Segurança" no mesmo estilo de "Formas de pagamento" (2026-11-24). -->
                 <p class="mt-6 text-sm font-medium text-slate-600">Segurança</p>
                 <!-- Selo próprio "Compra blindada" (Lira 01/12/2026), só com o que é verdade: SSL, Mercado Pago, devolução de 7 dias. -->
-                <div class="selo-blindado mx-auto mt-3 flex max-w-[460px] items-center gap-3 rounded-2xl px-4 py-3 text-left" data-selo-blindado>
+                <div class="selo-blindado mx-auto mt-3 flex max-w-[500px] items-center gap-3 rounded-2xl px-4 py-3 text-left" data-selo-blindado>
                     <svg class="h-14 w-12 shrink-0" viewBox="0 0 48 56" aria-hidden="true">
                         <defs>
                             <linearGradient id="escudo-kz" x1="0" y1="0" x2="1" y2="1">
@@ -84,7 +84,7 @@ const ano = new Date().getFullYear();
                     </svg>
                     <div class="min-w-0">
                         <p class="text-[15px] font-extrabold uppercase tracking-wide text-emerald-800">Compra blindada <span class="font-semibold normal-case tracking-normal text-emerald-700">· KazaKora</span></p>
-                        <ul class="mt-1 grid grid-cols-1 gap-x-3 gap-y-0.5 text-[12px] leading-snug text-slate-700 sm:grid-cols-2">
+                        <ul class="mt-1 grid grid-cols-1 gap-x-3 gap-y-0.5 text-[12px] leading-snug text-slate-700 sm:grid-cols-2 sm:whitespace-nowrap">
                             <li><i class="fa-solid fa-lock mr-1 text-emerald-600" aria-hidden="true"></i>Conexão segura (SSL)</li>
                             <li><i class="fa-solid fa-credit-card mr-1 text-emerald-600" aria-hidden="true"></i>Pagamento pelo Mercado Pago</li>
                             <li><i class="fa-solid fa-shield-halved mr-1 text-emerald-600" aria-hidden="true"></i>Seus dados protegidos</li>

@@ -16,6 +16,34 @@ class PrazoPorCep
 {
     public const DIAS_FLEX = 3;
 
+    /** Menor "de" da faixa de entrega (pedido do Lira 30/11/2026). */
+    public const FAIXA_MINIMO = 3;
+
+    /**
+     * Faixa da entrega grátis (pedido do Lira 30/11/2026, opção 1): "de Y a Y+folga
+     * dias úteis", Y = prazo que a transportadora devolve na cotação, com mínimo de
+     * 3. Sem prazo: de 3 ao prazo padrão (7).
+     *
+     * @return array{de: int, ate: int}
+     */
+    public static function faixa(?int $prazoTransportadora): array
+    {
+        $ate = $prazoTransportadora
+            ? $prazoTransportadora + (int) config('frete_embutido.folga_dias', 2)
+            : (int) config('frete_embutido.prazo_padrao_dias', 7);
+        $de = max(self::FAIXA_MINIMO, (int) ($prazoTransportadora ?: self::FAIXA_MINIMO));
+
+        return ['de' => min($de, $ate), 'ate' => max($ate, $de)];
+    }
+
+    /** "de 6 a 8 dias úteis" (de = até: "em até 3 dias úteis"). */
+    public static function textoFaixa(array $faixa): string
+    {
+        return $faixa['de'] === $faixa['ate']
+            ? "em até {$faixa['ate']} dias úteis"
+            : "de {$faixa['de']} a {$faixa['ate']} dias úteis";
+    }
+
     public function __construct(
         private readonly EntregaExpressa $entregaExpressa,
         private readonly CorreiosFreightQuoteService $correios,
@@ -118,6 +146,8 @@ class PrazoPorCep
                 ? $geralmente + (int) config('frete_embutido.folga_dias', 2)
                 : (int) config('frete_embutido.prazo_padrao_dias', 7),
             'geralmente' => $geralmente,
+            // Faixa "de Y a Y+2 dias úteis" (30/11/2026).
+            'de' => self::faixa($geralmente)['de'],
             'preco' => 0.0,
         ];
         $opcoes = $gratis['tipo'] === 'flex' ? [$gratis] : [];

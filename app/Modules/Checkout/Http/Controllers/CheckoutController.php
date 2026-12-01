@@ -271,7 +271,7 @@ class CheckoutController extends Controller
         $grandeSp = (int) $cep >= 1000000 && (int) $cep <= 9999999;
         $gratis = collect($opcoes)->first(fn (array $opcao) => in_array($opcao['tipo'], ['flex', 'padrao'], true));
         $pac = ! $grandeSp && ! $prazo['entrega_expressa'] && $gratis
-            ? ['ate' => $gratis['ate'], 'mensagem' => "Receba em até {$gratis['ate']} dias úteis"]
+            ? ['ate' => $gratis['ate'], 'de' => $gratis['de'] ?? null, 'mensagem' => 'Receba '.PrazoPorCep::textoFaixa(['de' => $gratis['de'] ?? $gratis['ate'], 'ate' => $gratis['ate']])]
             : null;
         $prazoFornecedor = app(PrazoDoFornecedor::class)->paraTela($fornecedor);
         if ($prazoFornecedor) {

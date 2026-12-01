@@ -138,7 +138,8 @@ class EntregasDaLoja
             'id' => 'gratis',
             'tipo' => $rapida ? 'rapida' : 'normal',
             'nome' => $rapida ? self::RAPIDA : self::NORMAL,
-            'chega' => $this->dias->chegaCorreios($ate, $agora),
+            // Normal: faixa "Chega de 6 a 8 dias úteis" (30/11/2026); rápida segue com o dia.
+            'chega' => $rapida ? $this->dias->chegaCorreios($ate, $agora) : 'Chega '.PrazoPorCep::textoFaixa(PrazoPorCep::faixa($prazo)),
             'preco' => 0.0,
             'excedente' => false,
             'prazo_dias' => $ate,

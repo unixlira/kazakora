@@ -187,7 +187,7 @@ class PrazoDoFornecedorTest extends TestCase
         $this->getJson('/frete/prazo?cep=69005010&produto='.$produto->id)->assertOk()
             ->assertJsonPath('prazo_fornecedor', null)
             ->assertJsonPath('entregas.0.nome', 'Entrega Normal')
-            ->assertJsonPath('entregas.0.chega', 'Chega em até 10 dias úteis')
+            ->assertJsonPath('entregas.0.chega', 'Chega de 8 a 10 dias úteis')
             ->assertJsonPath('entregas.1.nome', 'Entrega Expressa')
             ->assertJsonPath('entregas.1.tipo', 'sedex');
 

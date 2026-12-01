@@ -82,7 +82,7 @@ class PrazoCepFlexTest extends TestCase
         // Maranhão: grátis pelo PAC com o prazo real do CEP (pedido do Lira 2026-10-24).
         $this->correios([8]);
         $this->getJson("/frete/prazo?cep=65010-000&produto={$product->id}")
-            ->assertOk()->assertJsonPath('pac.ate', 10)->assertJsonPath('pac.mensagem', 'Receba em até 10 dias úteis');
+            ->assertOk()->assertJsonPath('pac.ate', 10)->assertJsonPath('pac.mensagem', 'Receba de 8 a 10 dias úteis');
 
         // Grande SP (Guarulhos) segue no Flex, sem PAC.
         $this->correios([1]);

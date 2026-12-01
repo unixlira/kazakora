@@ -45,6 +45,8 @@ use Illuminate\Support\Str;
  */
 class BlingAuthService
 {
+    public const PAUSA_LOGIN = 'bling:login:pausa';
+
     private const STATE_CACHE_PREFIX = 'bling.oauth_state.';
 
     public function currentAccount(): ?MarketplaceAccount
@@ -85,10 +87,25 @@ class BlingAuthService
             throw new BlingException('Não há refresh_token do Bling disponível — reconecte a conta.');
         }
 
-        $payload = $this->requestToken([
-            'grant_type' => 'refresh_token',
-            'refresh_token' => $account->refresh_token,
-        ]);
+        // Trava (01/12/2026): com a conta inativa o Bling devolvia 403 e depois 429, e as filas tentavam
+        // renovar ~110 vezes por hora, o que mantinha o 429 depois de a conta voltar. Recusou (403/429):
+        // espera 5 minutos sem bater no Bling.
+        if (Cache::has(self::PAUSA_LOGIN)) {
+            throw new BlingException('O Bling recusou o login há pouco; nova tentativa em alguns minutos.', 429);
+        }
+
+        try {
+            $payload = $this->requestToken([
+                'grant_type' => 'refresh_token',
+                'refresh_token' => $account->refresh_token,
+            ]);
+        } catch (BlingException $exception) {
+            if (in_array($exception->getCode(), [403, 429], true)) {
+                Cache::put(self::PAUSA_LOGIN, true, now()->addMinutes(5));
+            }
+
+            throw $exception;
+        }
 
         return $this->persistToken($payload);
     }

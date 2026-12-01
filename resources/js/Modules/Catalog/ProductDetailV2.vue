@@ -2372,10 +2372,12 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 /* Oferta do produto acima do preço: caixa escura com o laranja da KazaKora (o da faixa do topo, #F37021).
    Na FerraKora a mesma caixa usa as cores de lá; aqui ficam as da KazaKora.
    As linhas Brinde e Cupom ficam soltas dentro da caixa, sem quadrinho (pedido do Lira 20/11/2026). */
-.pd2 .compra .oferta-bf { position: relative; overflow: hidden; margin: 0 0 16px; padding: 16px 18px; border-radius: 16px; border: 1px solid rgba(243, 112, 33, .5); background: radial-gradient(circle at 100% 0%, rgba(243, 112, 33, .28), transparent 55%), linear-gradient(135deg, #141414 0%, #0d1b3e 100%); color: #fff; box-shadow: 0 8px 20px -10px rgba(13, 27, 62, .6); }
-.pd2 .compra .oferta-bf-selo { position: relative; display: inline-flex; align-items: center; gap: 5px; margin-bottom: 10px; padding: 5px 10px; border-radius: 999px; background: #f37021; color: #111; font-size: 10.5px; font-weight: 800; line-height: 1; letter-spacing: .7px; text-transform: uppercase; }
-.pd2 .compra .oferta-bf-selo i { font-size: 10px; color: #111; }
-.pd2 .compra .oferta-bf strong { position: relative; display: block; font-size: 21px; line-height: 1.15; font-weight: 800; letter-spacing: -.2px; color: #fcbd10; text-transform: uppercase; text-wrap: balance; }
+.pd2 .compra .oferta-bf { position: relative; overflow: hidden; margin: 0 0 16px; padding: 18px 18px 16px; border-radius: 16px; border: 1px solid rgba(245, 197, 66, .45); background: radial-gradient(rgba(255, 255, 255, .1) 1.2px, transparent 1.6px) 0 0 / 16px 16px, radial-gradient(circle at 100% 0%, rgba(214, 40, 40, .35), transparent 55%), linear-gradient(135deg, #0b3d2a 0%, #14532d 100%); color: #fff; box-shadow: 0 8px 20px -10px rgba(11, 61, 42, .6); }
+/* Natal (01/12/2026): verde de pinheiro com neve, listra de bengala doce no topo e selo vermelho. */
+.pd2 .compra .oferta-bf::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 5px; background: repeating-linear-gradient(-45deg, #d62828 0 8px, #fff 8px 16px); }
+.pd2 .compra .oferta-bf-selo { position: relative; display: inline-flex; align-items: center; gap: 5px; margin-bottom: 10px; padding: 5px 10px; border-radius: 999px; background: #d62828; color: #fff; font-size: 10.5px; font-weight: 800; line-height: 1; letter-spacing: .7px; text-transform: uppercase; }
+.pd2 .compra .oferta-bf-selo i { font-size: 10px; color: #fff; }
+.pd2 .compra .oferta-bf strong { position: relative; display: block; font-size: 21px; line-height: 1.15; font-weight: 800; letter-spacing: -.2px; color: #f5c542; text-transform: uppercase; text-wrap: balance; }
 .pd2 .compra .oferta-bf p { position: relative; margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: rgba(255, 255, 255, .88); text-wrap: pretty; }
 .pd2 .compra .oferta-bf-faixas { position: relative; list-style: none; margin: 10px 0 0; padding: 0; }
 .pd2 .compra .oferta-bf-faixas li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 4px 0 0; }

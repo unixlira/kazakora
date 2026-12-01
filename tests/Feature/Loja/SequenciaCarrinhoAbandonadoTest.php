@@ -366,6 +366,12 @@ class SequenciaCarrinhoAbandonadoTest extends TestCase
         Mail::fake();
         $this->ligarWhatsApp();
         $this->travelTo(Carbon::parse('2026-11-22 10:00', 'America/Sao_Paulo'));
+        // A promoção real (lousa de brinde) acabou em 30/11; o teste cadastra uma igual para conferir o mecanismo.
+        config(['loja.carrinho_promocoes' => [[
+            'slug_contem' => 'livro-falante-infantil-bilingue',
+            'ate' => '2026-11-30 23:59:59',
+            'texto' => 'É Cyber Monday KazaKora: até 30/11 a Lousa Mágica LED vai de graça junto com o seu Livro Falante. E pagando no Pix você ganha mais 3% de desconto.',
+        ]]]);
         $livro = $this->produto(['name' => 'Livro Falante', 'slug' => 'livro-falante-infantil-bilingue-portugues-e-ingles-com-som-11-temas-e-300-palavras']);
         $this->lead([], 60 * 24 * 3, $livro);
 

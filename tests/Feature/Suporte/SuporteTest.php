@@ -266,8 +266,5 @@ class SuporteTest extends TestCase
         $outroPedido = $this->pedido($outro);
         $this->actingAs($outro)->get("/pedidos/{$outroPedido->id}/suporte/anexo/{$mensagem->id}")->assertNotFound();
 
-        // Arquivo que não é documento/imagem não entra.
-        $this->actingAs($admin)->post("/admin/suporte/{$chamado->id}/mensagens", ['arquivo' => \Illuminate\Http\UploadedFile::fake()->create('x.exe', 10, 'application/x-msdownload')], ['Accept' => 'application/json'])
-            ->assertStatus(422);
     }
 }

@@ -732,8 +732,30 @@ const irParaErro = () => nextTick(() => {
 // Nome completo com mais de 10 caracteres (pedido 2026-10-10) — confere
 // antes de enviar, sem esperar o servidor.
 const NOME_MINIMO = 11;
-const nomeCurto = () => !isLoggedIn.value && (pessoa.name ?? '').trim().length < NOME_MINIMO;
-const MENSAGEM_NOME = 'Digite seu nome completo (nome e sobrenome, com mais de 10 caracteres).';
+// Mesma regra do servidor (App\Support\DadosReais, 01/12/2026): nome e sobrenome só com letras, sem "aaa".
+const nomeReal = (nome) => {
+    const palavras = String(nome ?? '').trim().split(/\s+/u).filter(Boolean);
+    if (palavras.length < 2 || !palavras.every((p) => /^\p{L}[\p{L}'’.\-]*$/u.test(p))) return false;
+    const letras = (p) => p.replace(/[^\p{L}]/gu, '').length;
+    if (letras(palavras[0]) < 2 || letras(palavras[palavras.length - 1]) < 2) return false;
+    return !/(\p{L})\1\1/iu.test(palavras.join(' '));
+};
+// Temporários e erros de digitação mais comuns (lista completa no servidor: EmailDeLead).
+const EMAIL_DOMINIOS_FALSOS = ['mailinator.com', 'yopmail.com', '10minutemail.com', 'temp-mail.org', 'tempmail.com', 'guerrillamail.com',
+    'gmial.com', 'gmal.com', 'gmai.com', 'gnail.com', 'gmail.co', 'gmail.con', 'gamil.com', 'gmaill.com', 'hotmial.com', 'hotmal.com',
+    'hotmai.com', 'hotmail.co', 'hotmail.con', 'outlok.com', 'outlook.con', 'yahoo.con', 'icloud.con'];
+const emailReal = (valor) => {
+    const email = String(valor ?? '').trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) return false;
+    const [usuario, dominio] = email.split('@');
+    const base = usuario.split('+')[0];
+    if (EMAIL_DOMINIOS_FALSOS.includes(dominio)) return false;
+    const semPonto = base.replace(/\./g, '');
+    if (/^(.)\1*$/u.test(semPonto)) return false;
+    return semPonto.length >= (['gmail.com', 'googlemail.com'].includes(dominio) ? 6 : 1);
+};
+const nomeCurto = () => !isLoggedIn.value && ((pessoa.name ?? '').trim().length < NOME_MINIMO || !nomeReal(pessoa.name));
+const MENSAGEM_NOME = 'Digite seu nome e sobrenome de verdade, só com letras (mais de 10 caracteres).';
 const conferirNome = () => {
     if (nomeCurto() && (pessoa.name ?? '').trim() !== '') {
         erros.value = { ...erros.value, 'guest.name': [MENSAGEM_NOME] };
@@ -804,7 +826,7 @@ const salvandoEntrega = ref(false);
 // Celular: obrigatório para visitante e para endereço novo (o servidor pede o
 // mesmo); logado entregando num endereço salvo segue sem, como antes.
 const telefoneValido = () => (isLoggedIn.value && !usarNovoEndereco.value) || String(pessoa.phone ?? '').replace(/\D/g, '').length >= 10;
-const emailValido = () => isLoggedIn.value || /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(String(pessoa.email ?? '').trim());
+const emailValido = () => isLoggedIn.value || emailReal(pessoa.email);
 const empresaValida = () => !ehPj.value || (empresa.razaoSocial.trim().length >= 3 && cnpjValido(empresa.cnpj));
 const dadosCompletos = () => !nomeCurto() && emailValido() && (!pedirCpf.value || cpfValido(pessoa.cpf)) && telefoneValido() && empresaValida();
 const CAMPOS_RUA = ['street', 'number', 'neighborhood', 'city', 'state'];
@@ -842,7 +864,7 @@ const irPara = (numero) => {
 const errosDosDados = () => {
     const lista = {};
     if (nomeCurto()) lista['guest.name'] = [(pessoa.name ?? '').trim() ? MENSAGEM_NOME : 'Digite seu nome completo.'];
-    if (!emailValido()) lista['guest.email'] = [String(pessoa.email ?? '').trim() ? 'E-mail inválido. Confira.' : 'Digite seu e-mail.'];
+    if (!emailValido()) lista['guest.email'] = [String(pessoa.email ?? '').trim() ? 'Confira seu e-mail: é nele que chegam a nota e o rastreio.' : 'Digite seu e-mail.'];
     if (pedirCpf.value && !cpfValido(pessoa.cpf)) lista[campoCpf.value] = [String(pessoa.cpf ?? '').trim() ? 'CPF inválido. Confira os números.' : 'Digite seu CPF.'];
     if (!telefoneValido()) lista['new_address.phone'] = ['Informe seu celular com DDD.'];
     if (ehPj.value && empresa.razaoSocial.trim().length < 3) lista['empresa.razao_social'] = ['Digite a razão social da empresa.'];

@@ -210,7 +210,8 @@ class LeadsDoCheckout
     {
         $email = mb_strtolower(trim((string) $email));
 
-        return $email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) && mb_strlen($email) <= 255 ? $email : null;
+        // E-mail de teste ("a@gmail.com") não vira lead de carrinho abandonado (01/12/2026).
+        return $email !== '' && \App\Support\DadosReais::email($email) && mb_strlen($email) <= 255 ? $email : null;
     }
 
     /** Só dígitos e só CPF válido (mesma regra do checkout, App\Rules\CpfValido). */

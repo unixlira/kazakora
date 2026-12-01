@@ -385,8 +385,17 @@ class CheckoutController extends Controller
             if (is_array($request->input('guest')) && is_string($request->input('guest.name'))) {
                 $request->merge(['guest' => array_merge($request->input('guest'), ['name' => trim($request->input('guest.name'))])]);
             }
-            $rules['guest.name'] = ['required', 'string', 'min:11', 'max:255'];
-            $rules['guest.email'] = ['required', 'email', 'max:255'];
+            // Nome e e-mail de verdade (Lira 01/12/2026: "A aaaaaaaaa" / "a@gmail.com"): App\Support\DadosReais.
+            $rules['guest.name'] = ['required', 'string', 'min:11', 'max:255', function ($atributo, $valor, $falhar) {
+                if (! \App\Support\DadosReais::nome($valor)) {
+                    $falhar('Digite seu nome e sobrenome de verdade, só com letras.');
+                }
+            }];
+            $rules['guest.email'] = ['required', 'email', 'max:255', function ($atributo, $valor, $falhar) {
+                if (! \App\Support\DadosReais::email($valor)) {
+                    $falhar('Confira seu e-mail: é nele que chegam a nota e o rastreio.');
+                }
+            }];
             $rules['guest.cpf'] = ['required', 'string', 'max:14', new CpfValido];
             $rules['guest.phone'] = ['nullable', 'string', 'max:20'];
         }

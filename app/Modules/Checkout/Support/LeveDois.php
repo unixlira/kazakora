@@ -296,9 +296,11 @@ class LeveDois
 
         foreach ($itens as $item) {
             $produto = data_get($item, 'product');
-            if (! $produto instanceof Product || (int) data_get($item, 'quantity', 0) !== 1 || $produto->emOferta()) {
+            if (! $produto instanceof Product || (int) data_get($item, 'quantity', 0) < 1 || $produto->emOferta()) {
                 continue;
             }
+            // Com 2+ unidades a oferta continua (para o "Aplicar" e o cupom automático; antes sumia e o
+            // "Quero o 2º" falhava em silêncio depois de pôr a 2ª unidade — Lira 01/12/2026).
             if ($produto->stock !== null && (int) $produto->stock < 2) {
                 continue;
             }

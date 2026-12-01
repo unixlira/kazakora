@@ -92,6 +92,14 @@
 .pd2.pg-brinquedo .pb-bf-timer { flex: 0 0 auto; display: flex; gap: 4px; }
 .pd2.pg-brinquedo .pb-bf-timer span { width: 36px; background: #fff; color: var(--ink); border-radius: 9px; padding: 6px 0 5px; text-align: center; font: 800 8px/1 var(--corpo); text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
 .pd2.pg-brinquedo .pb-bf-timer b { display: block; font: 600 16px/1 var(--display); margin-bottom: 3px; color: var(--ink); }
+/* Card de Natal (01/12/2026): listra de bengala doce no topo, fundo noturno com neve e presente à direita. */
+.pd2.pg-brinquedo .pb-natal { background-color: #161a2c; background-image: radial-gradient(rgba(255, 255, 255, .13) 1.2px, transparent 1.6px); background-size: 16px 16px; padding: 16px 14px 12px; }
+.pd2.pg-brinquedo .pb-natal::before { height: 6px; background: repeating-linear-gradient(-45deg, #ef4136 0 8px, #fff 8px 16px, #21a346 16px 24px, #fff 24px 32px); }
+.pd2.pg-brinquedo .pb-natal-tag { display: inline-flex; align-items: center; gap: 5px; background: #ef4136; color: #fff; font: 800 11px/1 var(--corpo); padding: 5px 8px; border-radius: 6px; margin-bottom: 6px; }
+.pd2.pg-brinquedo .pb-natal-tag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: pbpisca 1.2s ease-in-out infinite; }
+.pd2.pg-brinquedo .pb-natal .pb-bf-txt b { white-space: normal; }
+.pd2.pg-brinquedo .pb-natal-presente { flex: 0 0 auto; width: 44px; height: 44px; animation: pbwiggle 2.5s ease-in-out infinite; }
+@keyframes pbpisca { 50% { opacity: .25; } }
 /* Medidas da referência (29/11/2026): caixinhas de 36 px também no celular. */
 
 /* "Escolha seu kit": cartões 527 x 104 */

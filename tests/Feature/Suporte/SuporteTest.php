@@ -241,4 +241,33 @@ class SuporteTest extends TestCase
         $order = $this->pedido();
         $this->actingAs($order->user)->get('/admin/suporte')->assertForbidden();
     }
+
+    public function test_atendente_anexa_arquivo_e_so_o_dono_do_pedido_baixa(): void
+    {
+        Queue::fake();
+        \Illuminate\Support\Facades\Storage::fake('local');
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $order = $this->pedido();
+        $chamado = Chamado::create(['numero' => Chamado::gerarNumero(), 'user_id' => $order->user_id, 'order_id' => $order->id, 'status' => Chamado::EM_ATENDIMENTO, 'aberto_por' => 'cliente', 'humano_ativo' => true]);
+
+        $pdf = \Illuminate\Http\UploadedFile::fake()->create('Comprovante estorno.pdf', 50, 'application/pdf');
+        $this->actingAs($admin)->post("/admin/suporte/{$chamado->id}/mensagens", ['arquivo' => $pdf], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('mensagens.0.anexo.nome', 'Comprovante estorno.pdf');
+
+        $mensagem = MensagemSuporte::query()->whereNotNull('anexo_path')->firstOrFail();
+        \Illuminate\Support\Facades\Storage::disk('local')->assertExists($mensagem->anexo_path);
+
+        $this->actingAs($order->user)->get("/pedidos/{$order->id}/suporte/anexo/{$mensagem->id}")->assertOk()->assertDownload('Comprovante estorno.pdf');
+        $this->actingAs($admin)->get("/admin/suporte/anexo/{$mensagem->id}")->assertOk();
+
+        $outro = User::factory()->create();
+        $this->actingAs($outro)->get("/pedidos/{$order->id}/suporte/anexo/{$mensagem->id}")->assertForbidden();
+        $outroPedido = $this->pedido($outro);
+        $this->actingAs($outro)->get("/pedidos/{$outroPedido->id}/suporte/anexo/{$mensagem->id}")->assertNotFound();
+
+        // Arquivo que não é documento/imagem não entra.
+        $this->actingAs($admin)->post("/admin/suporte/{$chamado->id}/mensagens", ['arquivo' => \Illuminate\Http\UploadedFile::fake()->create('x.exe', 10, 'application/x-msdownload')], ['Accept' => 'application/json'])
+            ->assertStatus(422);
+    }
 }

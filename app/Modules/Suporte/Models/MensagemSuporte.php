@@ -18,7 +18,10 @@ class MensagemSuporte extends Model
 
     protected $table = 'suporte_mensagens';
 
-    protected $fillable = ['chamado_id', 'autor', 'user_id', 'conteudo'];
+    protected $fillable = ['chamado_id', 'autor', 'user_id', 'conteudo', 'anexo_path', 'anexo_nome', 'anexo_mime', 'anexo_tamanho'];
+
+    /** Disco privado dos anexos: só sai pelas rotas de download (admin e dono do pedido). */
+    public const DISCO = 'local';
 
     public function chamado(): BelongsTo
     {
@@ -32,6 +35,8 @@ class MensagemSuporte extends Model
             'autor' => $this->autor,
             'conteudo' => $this->conteudo,
             'enviada_em' => $this->created_at?->toIso8601String(),
+            // Anexo (01/12/2026): a tela monta o link de download do lado dela (admin ou loja).
+            'anexo' => $this->anexo_path ? ['nome' => $this->anexo_nome, 'tamanho' => (int) $this->anexo_tamanho, 'mime' => $this->anexo_mime] : null,
         ];
     }
 }

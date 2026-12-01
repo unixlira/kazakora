@@ -102,7 +102,13 @@ onBeforeUnmount(() => clearInterval(timer));
                         <p v-if="m.autor !== 'cliente'" class="mb-0.5 text-[11px] font-bold" :class="m.autor === 'atendente' ? 'text-sky-700' : 'text-[#0FB930]'">
                             {{ m.autor === 'atendente' ? 'Equipe KazaKora' : 'Manuela' }}
                         </p>
-                        <p class="whitespace-pre-line">{{ m.conteudo }}</p>
+                        <p v-if="!m.anexo || !m.conteudo.startsWith('📎')" class="whitespace-pre-line">{{ m.conteudo }}</p>
+                        <!-- Arquivo que a equipe mandou (01/12/2026): toque para baixar. -->
+                        <a v-if="m.anexo" :href="`/pedidos/${props.orderId}/suporte/anexo/${m.id}`" class="mt-1 flex items-center gap-2 rounded-xl bg-white/70 px-2.5 py-2 text-sky-950 hover:bg-white" data-anexo>
+                            <i class="fas text-lg" :class="m.anexo.mime === 'application/pdf' ? 'fa-file-pdf text-red-600' : 'fa-file text-slate-500'" aria-hidden="true"></i>
+                            <span class="min-w-0 flex-1"><span class="block truncate text-xs font-semibold">{{ m.anexo.nome }}</span><span class="text-[10px] opacity-70">Toque para baixar</span></span>
+                            <i class="fas fa-download text-xs opacity-70" aria-hidden="true"></i>
+                        </a>
                         <p class="mt-0.5 text-right text-[10px] opacity-70">{{ hora(m.enviada_em) }}</p>
                     </div>
                 </div>

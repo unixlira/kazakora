@@ -319,6 +319,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/pedidos/{order}/nota/{tipo}', [CheckoutController::class, 'notaDoCliente'])->whereNumber('order')->whereIn('tipo', ['pdf', 'xml'])->name('pedidos.nota.cliente');
     Route::get('/pedidos/{order}/suporte', [\App\Modules\Suporte\Http\Controllers\ChatSuporteController::class, 'mostrar'])->whereNumber('order')->name('pedidos.suporte');
     Route::post('/pedidos/{order}/suporte', [\App\Modules\Suporte\Http\Controllers\ChatSuporteController::class, 'enviar'])->whereNumber('order')->middleware('throttle:20,1')->name('pedidos.suporte.enviar');
+    Route::get('/pedidos/{order}/suporte/anexo/{mensagem}', [\App\Modules\Suporte\Http\Controllers\ChatSuporteController::class, 'anexo'])->whereNumber('order')->whereNumber('mensagem')->name('pedidos.suporte.anexo');
 });
 // Boleto com o logo da KazaKora (2026-10-24): link assinado, abre sem login.
 Route::get('/boleto/{payment}', [\App\Modules\Checkout\Http\Controllers\BoletoController::class, 'pdf'])
@@ -1171,6 +1172,7 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
         Route::post('suporte', [\App\Modules\Suporte\Http\Controllers\AdminSuporteController::class, 'criar'])->name('suporte.criar');
         Route::get('suporte/{chamado}/mensagens', [\App\Modules\Suporte\Http\Controllers\AdminSuporteController::class, 'mensagens'])->whereNumber('chamado')->name('suporte.mensagens');
         Route::post('suporte/{chamado}/mensagens', [\App\Modules\Suporte\Http\Controllers\AdminSuporteController::class, 'enviar'])->whereNumber('chamado')->name('suporte.enviar');
+        Route::get('suporte/anexo/{mensagem}', [\App\Modules\Suporte\Http\Controllers\AdminSuporteController::class, 'anexo'])->whereNumber('mensagem')->name('suporte.anexo');
         Route::post('suporte/{chamado}/humano', [\App\Modules\Suporte\Http\Controllers\AdminSuporteController::class, 'humano'])->whereNumber('chamado')->name('suporte.humano');
         Route::patch('suporte/{chamado}', [\App\Modules\Suporte\Http\Controllers\AdminSuporteController::class, 'atualizar'])->whereNumber('chamado')->name('suporte.atualizar');
         Route::delete('suporte/{chamado}', [\App\Modules\Suporte\Http\Controllers\AdminSuporteController::class, 'excluir'])->whereNumber('chamado')->name('suporte.excluir');

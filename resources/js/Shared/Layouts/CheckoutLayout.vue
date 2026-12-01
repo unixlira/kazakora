@@ -13,12 +13,15 @@
 // da loja. Sempre claro (cores fixas). Desde 2026-11-03 (pedido do Lira) o selo
 // RA é a imagem do rodapé do site, sem QR Code; o resto do rodapé não muda.
 
+import { COMPANY } from '@/Shared/company.js';
+
 defineProps({
     // Sem efeito desde 2026-11-10 (o relógio saiu); fica para não quebrar quem passa.
     semRelogio: { type: Boolean, default: false },
 });
 
 const BANDEIRAS = ['amex', 'visa', 'mastercard', 'elo', 'hiper', 'boleto', 'pix'];
+const ano = new Date().getFullYear();
 
 </script>
 
@@ -37,6 +40,19 @@ const BANDEIRAS = ['amex', 'visa', 'mastercard', 'elo', 'hiper', 'boleto', 'pix'
             <!-- Topo só com o logo: a linha de empresa/CNPJ saiu a pedido do Lira (2026-11-24). -->
         </header>
         <div class="checkout-oferta h-[3px]" aria-hidden="true"></div>
+        <!-- Faixa de Fim de Ano (pedido do Lira 01/12/2026, no lugar da faixa da Black Friday): fala com quem
+             compra presente e só afirma o que a loja garante (compra segura, rastreio, Pix na hora). -->
+        <div class="checkout-fim-de-ano text-white" data-faixa-fim-de-ano>
+            <div class="relative mx-auto flex max-w-[1200px] items-center justify-center gap-2.5 px-4 py-2.5 sm:gap-4">
+                <span class="presente" aria-hidden="true">
+                    <svg viewBox="0 0 48 48" width="30" height="30"><rect x="6" y="20" width="36" height="24" rx="3" fill="#E0247A" /><rect x="3" y="13" width="42" height="10" rx="3" fill="#F44D00" /><rect x="21" y="13" width="6" height="31" fill="#FFC21A" /><path d="M24 13c-3-7-12-9-12-3 0 3 6 3 12 3zm0 0c3-7 12-9 12-3 0 3-6 3-12 3z" fill="#FFC21A" /></svg>
+                </span>
+                <p class="min-w-0 text-left leading-tight">
+                    <strong class="block text-[13px] font-extrabold uppercase tracking-[.08em] text-[#FFC21A] sm:inline sm:text-sm">Fim de Ano na KazaKora</strong>
+                    <span class="text-[12px] text-white/85 sm:ml-2 sm:text-sm">Presentes para quem você ama, com compra 100% segura e rastreio até a sua porta.</span>
+                </p>
+            </div>
+        </div>
 
         <slot />
 
@@ -64,7 +80,13 @@ const BANDEIRAS = ['amex', 'visa', 'mastercard', 'elo', 'hiper', 'boleto', 'pix'
                     </div>
                 </div>
 
-                <!-- Bloco de empresa (site, endereço, CNPJ, WhatsApp/e-mail) removido do rodapé do checkout a pedido do Lira (2026-11-24). -->
+                <!-- Dados da empresa de volta ao rodapé (pedido do Lira 01/12/2026: "igual era antes"). -->
+                <div class="mt-6 space-y-1 text-xs text-slate-600" data-rodape-empresa>
+                    <p>{{ COMPANY.nomeFantasia }}: kazakora.com</p>
+                    <p>{{ COMPANY.enderecoCompleto }}</p>
+                    <p>© {{ ano }} {{ COMPANY.nomeFantasia }} | Grupo AlphaKora · {{ COMPANY.razaoSocial }} · CNPJ: {{ COMPANY.cnpj }}</p>
+                    <p>WhatsApp: {{ COMPANY.whatsappDisplay }} / E-mail: {{ COMPANY.email }}</p>
+                </div>
             </div>
         </footer>
     </div>
@@ -75,4 +97,16 @@ const BANDEIRAS = ['amex', 'visa', 'mastercard', 'elo', 'hiper', 'boleto', 'pix'
 .checkout-oferta {
     background: linear-gradient(90deg, #F44D00 0%, #E0247A 55%, #6D28D9 100%);
 }
+/* Fim de Ano: noite azul-escura com brilhos dourados e a mesma linha de cores da marca. */
+.checkout-fim-de-ano {
+    background:
+        radial-gradient(circle at 12% 30%, rgba(255, 194, 26, .35) 0 1.5px, transparent 2px),
+        radial-gradient(circle at 38% 75%, rgba(255, 255, 255, .5) 0 1px, transparent 1.6px),
+        radial-gradient(circle at 63% 25%, rgba(255, 194, 26, .3) 0 1.2px, transparent 1.8px),
+        radial-gradient(circle at 88% 65%, rgba(255, 255, 255, .45) 0 1px, transparent 1.6px),
+        linear-gradient(100deg, #1b1035 0%, #2a1250 55%, #3b1240 100%);
+}
+.checkout-fim-de-ano .presente { flex: 0 0 auto; display: inline-flex; animation: presente-balanca 2.6s ease-in-out infinite; }
+@keyframes presente-balanca { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+@media (prefers-reduced-motion: reduce) { .checkout-fim-de-ano .presente { animation: none; } }
 </style>

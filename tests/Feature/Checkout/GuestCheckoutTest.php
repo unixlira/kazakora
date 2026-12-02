@@ -91,9 +91,12 @@ class GuestCheckoutTest extends TestCase
         Queue::assertPushed(GenerateInvoiceJob::class, fn (GenerateInvoiceJob $job) => $job->orderId === $order->id);
     }
 
-    public function test_guest_checkout_is_rejected_when_email_already_has_an_account(): void
+    public function test_guest_checkout_is_rejected_when_email_belongs_to_a_deleted_account(): void
     {
+        // 02/12/2026: e-mail de conta ATIVA não trava mais (a compra entra nela);
+        // só a conta apagada segue segurando o e-mail no índice único.
         $existing = User::factory()->create(['email' => 'ja-existe@example.com']);
+        $existing->delete();
         $product = Product::factory()->create(['price' => 100, 'stock' => 10, 'is_active' => true]);
         $shippingMethod = ShippingMethod::factory()->create(['price' => 0, 'is_active' => true]);
 

@@ -48,6 +48,8 @@ const CHANNEL_STYLES = {
     ferrakora: { label: 'FerraKora', color: '#F27A2A' },
     beautykora: { label: 'Beauty Kora', color: '#d63384' },
     nota_fiscal_avulsa: { label: 'NF Avulsa', color: '#64748b' },
+    // Cartão de "Gasto com Anúncio": a Meta da KazaKora vem como meta_ads.
+    meta_ads: { label: 'Meta Ads · KazaKora', color: '#0866FF' },
 };
 
 const hexToRgba = (hex, alpha) => {
@@ -75,10 +77,18 @@ const adSpendChartData = computed(() => ({
             backgroundColor: hexToRgba(CHANNEL_STYLES.mercado_livre.color, 0.15),
             tension: 0.3,
         },
+        // GMV Max do TikTok, cobrado no extrato (auditoria de 02/12/2026).
+        {
+            label: 'TikTok GMV Max',
+            data: props.adSpendSeries.map((item) => item.tiktok_shop ?? 0),
+            borderColor: CHANNEL_STYLES.tiktok_shop.color,
+            backgroundColor: hexToRgba(CHANNEL_STYLES.tiktok_shop.color, 0.15),
+            tension: 0.3,
+        },
     ],
 }));
 
-const totalAdSpend14Days = computed(() => props.adSpendSeries.reduce((sum, item) => sum + item.shopee + item.mercado_livre, 0));
+const totalAdSpend14Days = computed(() => props.adSpendSeries.reduce((sum, item) => sum + item.shopee + item.mercado_livre + (item.tiktok_shop ?? 0), 0));
 const platformCostsMonth = computed(() => props.summary.platformCostsMonth ?? ((props.summary.marketplaceFeesMonth ?? 0) + (props.summary.flexCostMonth ?? 0)));
 const grossProfitMonth = computed(() => props.summary.grossProfitMonth ?? ((props.summary.grossRevenueMonth ?? 0) - (props.summary.productCostMonth ?? 0)));
 const netProfitMarginMonth = computed(() => props.summary.netProfitMarginMonth ?? 0);
@@ -482,14 +492,15 @@ const metricProfitClass = (value) => value >= 0 ? 'text-lucro' : 'text-error';
                         :style="{ color: CHANNEL_STYLES[row.channel]?.color ?? '#64748B', background: hexToRgba(CHANNEL_STYLES[row.channel]?.color ?? '#64748B', 0.12) }">
                         {{ CHANNEL_STYLES[row.channel]?.label ?? row.channel }}
                     </span>
-                    <span class="text-xs text-slate-400">{{ row.impressions.toLocaleString('pt-BR') }} impressões · {{ row.clicks.toLocaleString('pt-BR') }} cliques</span>
+                    <span v-if="row.doExtrato" class="text-xs text-slate-400">GMV Max cobrado no extrato do canal</span>
+                    <span v-else class="text-xs text-slate-400">{{ row.impressions.toLocaleString('pt-BR') }} impressões · {{ row.clicks.toLocaleString('pt-BR') }} cliques</span>
                 </div>
                 <div class="mt-3 flex items-end justify-between">
                     <div>
                         <p class="text-xs uppercase tracking-wide text-slate-400">Gasto no mês</p>
                         <p class="text-2xl font-bold">{{ formatPrice(row.spend) }}</p>
                     </div>
-                    <div class="text-right">
+                    <div v-if="!row.doExtrato" class="text-right">
                         <p class="text-xs uppercase tracking-wide text-slate-400">Vendas atribuídas</p>
                         <p class="text-sm font-semibold">{{ formatPrice(row.attributedGmv) }}</p>
                         <p class="text-xs text-slate-400">ROAS {{ row.spend > 0 ? (row.attributedGmv / row.spend).toFixed(2) : '—' }}</p>

@@ -87,11 +87,11 @@ const passos = [
                         </li>
                         <li class="flex items-start gap-2.5">
                             <i class="fas fa-circle mt-1.5 shrink-0 text-[6px] text-store-fg-faint"></i>
-                            <span><strong class="text-store-fg">Depois do envio (em trânsito):</strong> fale com a gente pelo chat do pedido. Pedimos à transportadora que suspenda a entrega e devolva o pacote, o que pode ser feito a qualquer momento antes da entrega, e fazemos o reembolso integral.</span>
+                            <span><strong class="text-store-fg">Depois do envio (em trânsito):</strong> fale com a gente pelo chat do pedido. Pedimos à transportadora que suspenda a entrega e devolva o pacote, o que pode ser feito a qualquer momento antes da entrega. O reembolso integral é feito assim que o pacote voltar para nós.</span>
                         </li>
                         <li class="flex items-start gap-2.5">
                             <i class="fas fa-circle mt-1.5 shrink-0 text-[6px] text-store-fg-faint"></i>
-                            <span><strong class="text-store-fg">Se o pacote chegar mesmo assim:</strong> é só recusar o recebimento ou usar o direito de desistência em até 7 dias após receber, com o frete da devolução por nossa conta.</span>
+                            <span><strong class="text-store-fg">Se o pacote chegar mesmo assim:</strong> é só recusar o recebimento ou usar o direito de desistência em até 7 dias após receber, com o frete da devolução por nossa conta. O reembolso sai quando o produto chega de volta à KazaKora.</span>
                         </li>
                     </ul>
                 </LegalCard>

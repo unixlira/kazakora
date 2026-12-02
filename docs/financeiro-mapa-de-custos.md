@@ -248,3 +248,21 @@ Ficou como estava (decisão do Lira): comissão da Zaio (2%) fora;
 lançamentos da tela Insumos rateados pelos pedidos embalados do período
 (por isso a soma dos dias do gráfico "Evolução" pode diferir em centavos do
 total do período quando há lançamento de Insumos).
+
+## Pedidos de cada marketplace (02/12/2026)
+
+Tela `/admin/painel/marketplaces/{shopee|mercado-livre|tiktok-shop|amazon|shein}`
+(`MarketplacePedidosController`, conta em `PedidosDoMarketplace`, que só soma
+`ContributionMargin::porItem()` por pedido). Por pedido:
+
+- **Preço de venda** = nota de venda autorizada (sem nota, a receita);
+- **Pago pela plataforma** = receita − taxa (`order_channel_fees`);
+- **Descontos da plataforma** = preço de venda − pago;
+- **Margem** = pago − custo − frete da loja − imposto − Zaio − insumo.
+
+A soma das margens (sem a Zaio) − ADS − Flex + bônus − cobranças sem pedido é
+o lucro do canal em `porCanal()`; a tela mostra essa ponte.
+
+**Zaio:** `ZAIO_PERCENTUAL` (padrão 2) sobre o preço de venda, nos canais de
+`ZAIO_CANAIS` (padrão Shopee, ML e TikTok). A tela de pedidos mostra a linha;
+o painel só desconta com `ZAIO_NO_PAINEL=true` (desligado: revertido no #1795).

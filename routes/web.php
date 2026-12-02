@@ -899,6 +899,16 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
         Route::get('painel/{grupo}/resultado', [CashFlowController::class, 'index'])
             ->whereIn('grupo', array_keys(\App\Modules\Financeiro\Support\GruposDeCanais::SLUGS))
             ->name('painel.resultado');
+        // Pedidos de cada marketplace (pedido do Lira em 02/12/2026): preço da
+        // nota, custo, pago pela plataforma, descontos e margem; o olho abre o
+        // detalhe do pagamento. Só marketplaces, nunca os sites próprios.
+        Route::get('painel/marketplaces/{canal}', [\App\Modules\Admin\Http\Controllers\MarketplacePedidosController::class, 'index'])
+            ->whereIn('canal', array_keys(\App\Modules\Marketplace\Support\PedidosDoMarketplace::CANAIS))
+            ->name('painel.marketplaces.pedidos');
+        Route::get('painel/marketplaces/{canal}/pedidos/{order}', [\App\Modules\Admin\Http\Controllers\MarketplacePedidosController::class, 'detalhe'])
+            ->whereIn('canal', array_keys(\App\Modules\Marketplace\Support\PedidosDoMarketplace::CANAIS))
+            ->whereNumber('order')
+            ->name('painel.marketplaces.pedidos.detalhe');
         Route::get('anuncios/recargas', [AdsRechargeController::class, 'index'])->name('anuncios.recargas.listar');
         // Menu Publicidade (2026-10-12): resumo de gasto de ADS por canal.
         Route::get('publicidade', [\App\Modules\Admin\Http\Controllers\PublicidadeController::class, 'index'])->name('publicidade.ver');

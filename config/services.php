@@ -807,4 +807,5 @@ return [
         'token' => env('VIDS_TOKEN'),
         'usuario_id' => env('VIDS_USUARIO_ID'),
     ],
+
 ];

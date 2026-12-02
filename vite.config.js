@@ -13,6 +13,7 @@ export default defineConfig({
     },
     plugins: [
         laravel({
+            buildDirectory: process.env.KORA_ZAP_BUILD === '1' ? 'kora-zap/build' : 'build',
             input: ['resources/css/app.css', 'resources/js/app.js'],
             refresh: true,
             fonts: [

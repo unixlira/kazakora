@@ -55,6 +55,9 @@ jobs:
       - name: Front (os testes de página precisam do manifest do Vite)
         run: npm ci && npm run build
 
+      - name: Front Kora Zap (assets no escopo do app)
+        run: KORA_ZAP_BUILD=1 npm run build
+
       - name: Testes
         env:
           ARQUIVOS: ${{ github.event.inputs.arquivos }}

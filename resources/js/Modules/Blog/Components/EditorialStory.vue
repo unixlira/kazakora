@@ -14,16 +14,16 @@ const commentDate=iso=>longDate(iso);
 </script>
 <template>
   <article class="article" :class="`type-${post.type}`">
-    <header class="article-head">
-      <nav class="crumbs" aria-label="Você está em"><a href="/blog">Caderno</a><span aria-hidden="true">/</span><a :href="blogUrl({ tipo: post.type })">{{ TYPES[post.type]?.section || 'Matérias' }}</a></nav>
-      <p class="kicker"><span class="kicker-type">{{ typeLabel(post.type) }}</span><a v-if="post.category" class="kicker-cat" :href="blogUrl({ categoria: post.category })">{{ post.category_name || post.category }}</a></p>
-      <h1 class="article-title">{{ post.title }}</h1>
-      <p v-if="post.excerpt" class="article-dek">{{ post.excerpt }}</p>
-      <p class="article-byline"><span class="byline-name">Redação KazaKora</span><span aria-hidden="true">·</span><time :datetime="post.published_at">{{ longDate(post.published_at) }}</time><span aria-hidden="true">·</span><span>{{ minutes }} min de leitura</span></p>
-    </header>
-
+    <!-- Título dentro da coluna principal: a coluna da direita começa na altura dele (Lira 02/12/2026). -->
     <div class="article-layout">
       <div class="article-main">
+        <header class="article-head">
+          <nav class="crumbs" aria-label="Você está em"><a href="/blog">Caderno</a><span aria-hidden="true">/</span><a :href="blogUrl({ tipo: post.type })">{{ TYPES[post.type]?.section || 'Matérias' }}</a></nav>
+          <p class="kicker"><span class="kicker-type">{{ typeLabel(post.type) }}</span><a v-if="post.category" class="kicker-cat" :href="blogUrl({ categoria: post.category })">{{ post.category_name || post.category }}</a></p>
+          <h1 class="article-title">{{ post.title }}</h1>
+          <p v-if="post.excerpt" class="article-dek">{{ post.excerpt }}</p>
+          <p class="article-byline"><span class="byline-name">Redação KazaKora</span><span aria-hidden="true">·</span><time :datetime="post.published_at">{{ longDate(post.published_at) }}</time><span aria-hidden="true">·</span><span>{{ minutes }} min de leitura</span></p>
+        </header>
         <InlineVideo v-if="post.video_url" :src="post.video_url" :poster="post.poster_url" :captions="post.captions_url"/>
         <figure v-else-if="post.poster_url" class="article-figure"><img :src="post.poster_url" :alt="post.title" width="960" height="640" fetchpriority="high"></figure>
 

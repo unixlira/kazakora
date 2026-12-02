@@ -4,8 +4,6 @@ namespace App\Modules\Marketplace\Support;
 
 use App\Modules\Admin\Support\Publicidade\PlataformaDeAnuncio;
 use App\Modules\Checkout\Models\Order;
-use App\Modules\Checkout\Models\Payment;
-use App\Modules\Checkout\Support\FreteEmbutido;
 use App\Modules\Financeiro\Support\GruposDeCanais;
 use App\Modules\Marketplace\Models\ChannelAdSpend;
 use App\Modules\Marketplace\Models\CorreiosPrePostagem;
@@ -25,9 +23,9 @@ use Illuminate\Support\Str;
  *   receita     ContributionMargin::receitaSql() (site: subtotal − descontos)
  *   − produto   ContributionMargin::custoSql() de cada item
  *   − frete     pré-postagem dos Correios + etiqueta paga do Melhor Envio
- *               (etiquetaMelhorEnvioPaga) − TURBO que o cliente pagou
+ *               (etiquetaMelhorEnvioPaga) − frete que o cliente pagou à parte
  *   − taxa      order_channel_fees do pedido; sem linha, ESTIMATIVA pelo meio
- *               de pagamento (Pix 0,99%, cartão 4,98%, boleto R$ 3,49 fixo)
+ *               do pagamento aprovado (Pix 0,99%, cartão 4,98%, boleto R$ 3,49)
  *   − imposto   aliquotaSimples() × nota de venda (sem nota, a receita),
  *               só a partir de LOJA_SIMPLES_DESDE
  *   − insumos   a parte do pedido nos lançamentos da tela Insumos do
@@ -41,7 +39,8 @@ use Illuminate\Support\Str;
  *
  * Diferenças para o card do painel (soma dos pedidos × porCanal()):
  *  - anúncio de dia sem nenhum pedido pago não cai em pedido nenhum;
- *  - taxa estimada aqui, que o painel só conta quando a linha existe;
+ *  - (taxa estimada: desde 02/12/2026 o painel estima igual, ver
+ *    ContributionMargin::taxasEstimadasDoSite);
  *  - cobrancasSemPedido (etiqueta de pedido cancelado) não é de um pedido.
  */
 class LucroPorPedido
@@ -99,7 +98,7 @@ class LucroPorPedido
         $pedidos = DB::table('orders')
             ->leftJoin('users', 'users.id', '=', 'orders.user_id')
             ->whereIn('orders.id', $ids)
-            ->selectRaw('orders.id, orders.status, orders.created_at, orders.total, orders.shipping_cost, orders.shipping_carrier_name,
+            ->selectRaw('orders.id, orders.status, orders.origin, orders.created_at, orders.total, orders.shipping_cost, orders.shipping_carrier_name,
                 orders.shipping_name, users.name as user_name, '.Order::canalSql().' as canal, '
                 .ContributionMargin::receitaSql().' as receita, ('.$nota.') as nota')
             ->get()
@@ -128,13 +127,9 @@ class LucroPorPedido
             ->groupBy('order_id')
             ->pluck('total', 'order_id');
 
-        // Meio de pagamento do último pagamento (para a taxa estimada).
-        $meios = DB::table('payments')
-            ->whereIn('order_id', $ids)
-            ->orderBy('id')
-            ->get(['order_id', 'method_type', 'status'])
-            ->groupBy('order_id')
-            ->map(fn (Collection $pgs) => ($pgs->first(fn ($p) => in_array($p->status, [Payment::STATUS_CAPTURED, Payment::STATUS_AUTHORIZED], true)) ?? $pgs->last())->method_type);
+        // Meio do pagamento aprovado (para a taxa estimada): o mesmo de
+        // ContributionMargin::taxasEstimadasDoSite(), para o card bater com o painel.
+        $meios = ContributionMargin::meiosDePagamento($ids);
 
         $correios = DB::table('correios_pre_postagens')
             ->whereIn('order_id', $ids)
@@ -193,11 +188,19 @@ class LucroPorPedido
             $produto = (float) $itens->get($id, collect())->sum(fn ($i) => (float) $i->custo);
 
             $temEtiqueta = $correios->has($id) || $melhorEnvio->has($id);
+            // Frete cobrado do cliente do site (TURBO ou não) abate a etiqueta,
+            // como em ContributionMargin::turboCobrado().
             $frete = (float) ($correios[$id] ?? 0) + (float) ($melhorEnvio[$id] ?? 0)
-                - ($temEtiqueta && $p->shipping_carrier_name === FreteEmbutido::TURBO ? (float) $p->shipping_cost : 0);
+                - ($temEtiqueta && $p->origin === Order::ORIGIN_STORE && (float) $p->shipping_cost > 0 ? (float) $p->shipping_cost : 0);
 
-            $taxaEstimada = ! $taxas->has($id);
-            $taxa = $taxaEstimada ? self::taxaEstimada($meios[$id] ?? null, (float) $p->total) : (float) $taxas[$id];
+            // Sem taxa real: estimada pelo meio do pagamento aprovado; sem
+            // pagamento aprovado no gateway, não há taxa (igual ao painel).
+            $taxaEstimada = ! $taxas->has($id) && isset($meios[$id]);
+            $taxa = match (true) {
+                $taxas->has($id) => (float) $taxas[$id],
+                $taxaEstimada => self::taxaEstimada($meios[$id], (float) $p->total),
+                default => 0.0,
+            };
 
             $imposto = $criadoEm->gte($simplesDesde) && $aliquota > 0
                 ? round(($p->nota !== null ? (float) $p->nota : $receita) * $aliquota / 100, 2)
@@ -315,11 +318,7 @@ class LucroPorPedido
      */
     public static function taxaEstimada(?string $meio, float $pago): float
     {
-        return round(match ($meio) {
-            Payment::METHOD_PIX => $pago * (float) config('ofertas.taxa_pix', 0.99) / 100,
-            Payment::METHOD_BOLETO => (float) config('ofertas.taxa_boleto', 3.49),
-            default => $pago * (float) config('ofertas.taxa_cartao', 4.98) / 100,
-        }, 2);
+        return ContributionMargin::taxaEstimadaDoPagamento($meio, $pago);
     }
 
     private static function primeiroNome(?string $nome): string

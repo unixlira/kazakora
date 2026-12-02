@@ -936,9 +936,10 @@ class FinancialDashboardController extends Controller
         // ADS da Meta (meta_ads) é do site kazakora.com; 'ferrakora' é a Meta da FerraKora.
         $grupoDoAds = fn (string $canal) => GruposDeCanais::slugDoCanal($canal === \App\Modules\Admin\Support\Publicidade\PlataformaDeAnuncio::META ? Order::ORIGIN_STORE : $canal);
 
-        return ChannelAdSpend::query()
+        $linhas = ChannelAdSpend::query()
             ->selectRaw('channel, SUM(impressions) as impressions, SUM(clicks) as clicks, SUM(attributed_orders) as attributed_orders, SUM(attributed_gmv) as attributed_gmv, SUM(spend) as spend')
             ->where('date', '>=', $startOfMonth->toDateString())
+            ->where('date', '<', Carbon::tomorrow()->toDateString())
             ->groupBy('channel')
             ->get()
             ->filter(fn ($row) => $grupo === 'todos' || $grupoDoAds((string) $row->channel) === $grupo)
@@ -952,15 +953,38 @@ class FinancialDashboardController extends Controller
             ])
             ->values()
             ->all();
+
+        // Anúncio cobrado no extrato do canal (GMV Max do TikTok, auditoria de
+        // 02/12/2026): entra no card "ADS + campanhas" e no lucro pela conta
+        // oficial, mas não tinha cartão aqui, e a soma dos cartões não batia
+        // com o total. Mesma fonte e mesma data de ContributionMargin.
+        foreach (ContributionMargin::adsDoExtrato($startOfMonth, Carbon::tomorrow()) as $canal => $valor) {
+            if ($valor <= 0 || ($grupo !== 'todos' && GruposDeCanais::slugDoCanal((string) $canal) !== $grupo)) {
+                continue;
+            }
+            $linhas[] = [
+                'channel' => (string) $canal,
+                'impressions' => 0,
+                'clicks' => 0,
+                'attributedOrders' => 0,
+                'attributedGmv' => 0.0,
+                'spend' => round((float) $valor, 2),
+                'doExtrato' => true,
+            ];
+        }
+
+        return $linhas;
     }
 
     private function adSpendSeries(Carbon $start): array
     {
         $rows = ChannelAdSpend::query()
             ->selectRaw('date, channel, SUM(spend) as spend')
-            ->where('date', '>=', $start)
+            ->where('date', '>=', $start->toDateString())
             ->groupBy('date', 'channel')
-            ->get();
+            ->get()
+            // A data vem como "2026-12-01" ou "2026-12-01 00:00:00" conforme o banco.
+            ->map(fn ($row) => (object) ['date' => substr((string) $row->date, 0, 10), 'channel' => $row->channel, 'spend' => (float) $row->spend]);
 
         $series = [];
 
@@ -972,6 +996,8 @@ class FinancialDashboardController extends Controller
                 'date' => $key,
                 'shopee' => (float) ($dayRows->firstWhere('channel', 'shopee')?->spend ?? 0),
                 'mercado_livre' => (float) ($dayRows->firstWhere('channel', 'mercado_livre')?->spend ?? 0),
+                // GMV Max do TikTok, pela data do demonstrativo (auditoria de 02/12/2026).
+                'tiktok_shop' => (float) (ContributionMargin::adsDoExtrato($date, $date->copy()->addDay())['tiktok_shop'] ?? 0),
             ];
         }
 

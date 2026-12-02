@@ -219,3 +219,32 @@ custo fixo entra no preço. A conta oficial foi conferida contra isso:
 - **Comissão da Zaio (2%) não entra** na conta: foi testada em 27/11 (#1795) e
   revertida. Se ela é cobrada de fato, é custo real que falta; decisão do Lira.
 - O lucro mostrado é **antes dos custos fixos** (aluguel, salários, sistemas).
+
+## Auditoria dos painéis Marketplaces x E-commerces (02/12/2026)
+
+Conferido contra o banco de produção, número a número, por conta
+independente (Resultado, Indicadores, Mês a mês e Resultado e margem).
+Correções:
+
+- **Cartão do site sem taxa:** o checkout guarda o número da ORDEM do
+  Mercado Pago (`PAY01...`) e não o do pagamento, então a conciliação não
+  achava o pagamento de cartão e ele ficava em `outro`, sem taxa. Agora o
+  pagamento também é achado pela referência externa `order-{pedido}-...`
+  (só pedido do site, `origin = loja`), e a taxa real (cobrado − líquido)
+  entra na próxima conciliação.
+- **Taxa do site ainda não conciliada:** `ContributionMargin::taxasEstimadasDoSite()`
+  estima pelo meio do pagamento APROVADO (Pix 0,99%, cartão 4,98%, boleto
+  R$ 3,49), em `periodo()`, `porCanal()`, `porItem()` e `qualidadeTaxas()`
+  (como "estimada"). O card "Últimos pedidos dos sites" usa a mesma regra,
+  então os dois batem. Pedido sem pagamento aprovado não tem taxa.
+- **Frete cobrado do cliente do site** (TURBO ou não) abate a etiqueta
+  (`turboCobrado()`); antes só o TURBO.
+- **Resultado e margem:** os cartões de "Gasto com Anúncio" incluem o GMV
+  Max do extrato do TikTok (a soma dos cartões = "ADS + campanhas"), e o
+  gráfico de 14 dias deixou de vir zerado (a data do ADS vinha como objeto
+  e não casava com o dia) e mostra o GMV Max.
+
+Ficou como estava (decisão do Lira): comissão da Zaio (2%) fora;
+lançamentos da tela Insumos rateados pelos pedidos embalados do período
+(por isso a soma dos dias do gráfico "Evolução" pode diferir em centavos do
+total do período quando há lançamento de Insumos).

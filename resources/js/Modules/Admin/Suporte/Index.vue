@@ -87,12 +87,38 @@ const acao = async (fn) => {
     erro.value = '';
     try { aplicar(await fn()); router.reload({ only: ['chamados', 'contagem'] }); } catch (e) { erro.value = e.message; }
 };
+// Anexo (01/12/2026): clipe escolhe o arquivo; vai junto com o texto (ou sozinho) em multipart.
+const arquivo = ref(null);
+const campoArquivo = ref(null);
+const escolherArquivo = (e) => {
+    const f = e.target.files?.[0] ?? null;
+    if (f && f.size > 10 * 1024 * 1024) { erro.value = 'Arquivo acima de 10 MB.'; e.target.value = ''; return; }
+    arquivo.value = f;
+};
+const tirarArquivo = () => { arquivo.value = null; if (campoArquivo.value) campoArquivo.value.value = ''; };
+const tamanho = (b) => (b >= 1048576 ? `${(b / 1048576).toFixed(1).replace('.', ',')} MB` : `${Math.max(1, Math.round(b / 1024))} KB`);
 const enviar = async () => {
     const msg = texto.value.trim();
-    if (!msg || enviando.value) return;
+    if ((!msg && !arquivo.value) || enviando.value) return;
     enviando.value = true;
-    await acao(() => chamar(`/admin/suporte/${selecionadoId.value}/mensagens`, 'POST', { mensagem: msg }));
-    if (!erro.value) texto.value = '';
+    if (arquivo.value) {
+        const corpo = new FormData();
+        if (msg) corpo.append('mensagem', msg);
+        corpo.append('arquivo', arquivo.value);
+        await acao(async () => {
+            const r = await fetch(`/admin/suporte/${selecionadoId.value}/mensagens`, {
+                method: 'POST',
+                headers: { Accept: 'application/json', 'X-XSRF-TOKEN': xsrf(), 'X-Requested-With': 'XMLHttpRequest' },
+                body: corpo,
+            });
+            const dados = await r.json().catch(() => ({}));
+            if (!r.ok) throw new Error(dados.errors ? Object.values(dados.errors).flat()[0] : (dados.message || 'Não foi possível enviar o arquivo.'));
+            return dados;
+        });
+    } else {
+        await acao(() => chamar(`/admin/suporte/${selecionadoId.value}/mensagens`, 'POST', { mensagem: msg }));
+    }
+    if (!erro.value) { texto.value = ''; tirarArquivo(); }
     enviando.value = false;
 };
 const alternarHumano = () => acao(() => chamar(`/admin/suporte/${selecionadoId.value}/humano`, 'POST'));
@@ -230,7 +256,12 @@ const AUTOR = {
                             <div v-else class="flex" :class="AUTOR[m.autor]?.lado">
                                 <div class="max-w-[78%] rounded-xl px-3 py-1.5 text-sm shadow-sm" :class="AUTOR[m.autor]?.balao">
                                     <p v-if="AUTOR[m.autor]?.nome" class="text-[11px] font-bold" :class="m.autor === 'manuela' ? 'text-emerald-700 dark:text-emerald-300' : 'text-sky-700 dark:text-sky-300'">{{ AUTOR[m.autor].nome }}</p>
-                                    <p class="whitespace-pre-line break-words">{{ m.conteudo }}</p>
+                                    <p v-if="!m.anexo || !m.conteudo.startsWith('📎')" class="whitespace-pre-line break-words">{{ m.conteudo }}</p>
+                                    <a v-if="m.anexo" :href="`/admin/suporte/anexo/${m.id}`" class="mt-1 flex items-center gap-2 rounded-lg bg-black/5 px-2.5 py-2 hover:bg-black/10 dark:bg-white/10" data-anexo>
+                                        <i class="fas text-lg" :class="m.anexo.mime === 'application/pdf' ? 'fa-file-pdf text-red-600' : 'fa-file text-slate-500'"></i>
+                                        <span class="min-w-0 flex-1"><span class="block truncate text-xs font-semibold">{{ m.anexo.nome }}</span><span class="text-[10px] opacity-60">{{ tamanho(m.anexo.tamanho) }}</span></span>
+                                        <i class="fas fa-download text-xs opacity-60"></i>
+                                    </a>
                                     <p class="mt-0.5 text-right text-[10px] opacity-60">{{ dataHora(m.enviada_em) }}</p>
                                 </div>
                             </div>
@@ -243,9 +274,18 @@ const AUTOR = {
                             <span><i class="fas fa-robot mr-1 text-emerald-600"></i> A Manuela está respondendo esta conversa.</span>
                             <button type="button" class="rounded-full bg-violet-600 px-3 py-1.5 text-xs font-semibold text-white hover:brightness-95" @click="alternarHumano">Assumir atendimento</button>
                         </div>
-                        <form v-else class="flex items-end gap-2" @submit.prevent="enviar">
+                        <div v-if="chamado.humano_ativo && arquivo" class="mb-2 flex items-center gap-2 rounded-xl bg-[var(--surface)] px-3 py-2 text-xs">
+                            <i class="fas fa-paperclip text-slate-500"></i>
+                            <span class="min-w-0 flex-1 truncate"><b>{{ arquivo.name }}</b> · {{ tamanho(arquivo.size) }}</span>
+                            <button type="button" class="text-slate-500 hover:text-red-600" aria-label="Tirar o arquivo" @click="tirarArquivo"><i class="fas fa-xmark"></i></button>
+                        </div>
+                        <form v-if="chamado.humano_ativo" class="flex items-end gap-2" @submit.prevent="enviar">
+                            <input ref="campoArquivo" type="file" class="hidden" accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx,.csv,.txt" @change="escolherArquivo">
+                            <button type="button" class="flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-full text-slate-500 hover:bg-[var(--surface)]" title="Anexar arquivo (PDF, imagem, Word, Excel; até 10 MB)" aria-label="Anexar arquivo" @click="campoArquivo?.click()">
+                                <i class="fas fa-paperclip"></i>
+                            </button>
                             <textarea v-model="texto" rows="1" maxlength="2000" placeholder="Digite a resposta" class="max-h-32 min-h-[42px] flex-1 resize-none rounded-2xl border border-[var(--surface-border)] bg-[var(--surface)] px-4 py-2.5 text-sm" @keydown="teclar"></textarea>
-                            <button type="submit" :disabled="enviando || !texto.trim()" class="flex h-[42px] w-[42px] items-center justify-center rounded-full bg-emerald-600 text-white disabled:opacity-50" aria-label="Enviar">
+                            <button type="submit" :disabled="enviando || (!texto.trim() && !arquivo)" class="flex h-[42px] w-[42px] items-center justify-center rounded-full bg-emerald-600 text-white disabled:opacity-50" aria-label="Enviar">
                                 <i class="fas" :class="enviando ? 'fa-circle-notch animate-spin' : 'fa-paper-plane'"></i>
                             </button>
                         </form>

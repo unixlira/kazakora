@@ -41,6 +41,9 @@ class CheckoutBeautyKoraTest extends TestCase
     {
         parent::setUp();
         PaymentGateway::setActive(PaymentGateway::MERCADOPAGO);
+        // O mecanismo de transportadora extra do Melhor Envio continua testado com a Loggi,
+        // mesmo com ela desligada na loja desde 01/12/2026 (config vazia).
+        config(['frete_embutido.transportadoras_melhor_envio' => ['Loggi']]);
         Mail::fake();
         Bus::fake();
 

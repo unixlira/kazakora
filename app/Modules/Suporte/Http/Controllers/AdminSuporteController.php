@@ -61,14 +61,40 @@ class AdminSuporteController extends Controller
     {
         abort_unless($chamado->humano_ativo, 422, 'Ligue o atendimento humano para responder.');
 
-        $dados = $request->validate(['mensagem' => ['required', 'string', 'max:2000']]);
-        $chamado->registrar(MensagemSuporte::ATENDENTE, trim($dados['mensagem']), $request->user()->id);
+        // Texto, arquivo ou os dois (anexo: 01/12/2026). PDF, imagem, Word, Excel ou texto, até 10 MB.
+        $dados = $request->validate([
+            'mensagem' => ['nullable', 'required_without:arquivo', 'string', 'max:2000'],
+            'arquivo' => ['nullable', 'file', 'max:10240', 'mimes:pdf,jpg,jpeg,png,webp,doc,docx,xls,xlsx,csv,txt'],
+        ]);
+
+        $anexo = [];
+        if ($request->hasFile('arquivo')) {
+            $arquivo = $request->file('arquivo');
+            $nome = mb_substr(preg_replace('/[^\w.\- ()À-ú]/u', '_', $arquivo->getClientOriginalName()), 0, 180);
+            $anexo = [
+                'anexo_path' => $arquivo->store("suporte/{$chamado->id}", MensagemSuporte::DISCO),
+                'anexo_nome' => $nome,
+                'anexo_mime' => $arquivo->getMimeType(),
+                'anexo_tamanho' => $arquivo->getSize(),
+            ];
+        }
+
+        $texto = trim((string) ($dados['mensagem'] ?? ''));
+        $chamado->registrar(MensagemSuporte::ATENDENTE, $texto !== '' ? $texto : '📎 '.$anexo['anexo_nome'], $request->user()->id, $anexo);
 
         if ($chamado->status !== Chamado::EM_ATENDIMENTO) {
             $chamado->forceFill(['status' => Chamado::EM_ATENDIMENTO, 'aberto_em' => $chamado->aberto_em ?? now()])->save();
         }
 
         return $this->mensagens($chamado);
+    }
+
+    /** Download do anexo pelo admin. */
+    public function anexo(MensagemSuporte $mensagem)
+    {
+        abort_unless($mensagem->anexo_path && \Illuminate\Support\Facades\Storage::disk(MensagemSuporte::DISCO)->exists($mensagem->anexo_path), 404);
+
+        return \Illuminate\Support\Facades\Storage::disk(MensagemSuporte::DISCO)->download($mensagem->anexo_path, $mensagem->anexo_nome);
     }
 
     public function humano(Request $request, Chamado $chamado): JsonResponse

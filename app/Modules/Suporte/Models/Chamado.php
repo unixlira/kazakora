@@ -83,9 +83,9 @@ class Chamado extends Model
         return $numero;
     }
 
-    public function registrar(string $autor, string $conteudo, ?int $userId = null): MensagemSuporte
+    public function registrar(string $autor, string $conteudo, ?int $userId = null, array $anexo = []): MensagemSuporte
     {
-        $mensagem = $this->mensagens()->create(['autor' => $autor, 'conteudo' => $conteudo, 'user_id' => $userId]);
+        $mensagem = $this->mensagens()->create(['autor' => $autor, 'conteudo' => $conteudo, 'user_id' => $userId] + $anexo);
 
         $this->forceFill([
             'ultima_mensagem_em' => now(),

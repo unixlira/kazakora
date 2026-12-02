@@ -120,9 +120,10 @@ class LucroPorPedidoTest extends TestCase
         $this->assertStringStartsWith('2× Travesseiro', $linhas[$a->id]['itens']);
         $this->assertSame('KazaKora', $linhas[$a->id]['loja']);
 
-        // Soma dos pedidos = lucro da KazaKora no painel, menos a taxa que aqui é estimada.
+        // Soma dos pedidos = lucro da KazaKora no painel: desde 02/12/2026 o
+        // painel também estima a taxa do Pix que ainda não foi conciliada.
         $painel = app(ContributionMargin::class)->porCanal(Carbon::parse('2026-11-20'), Carbon::parse('2026-11-21'))['loja'];
-        $this->assertEqualsWithDelta($painel['lucro'] - 0.99, $linhas[$a->id]['lucro'] + $linhas[$b->id]['lucro'], 0.011);
+        $this->assertEqualsWithDelta($painel['lucro'], $linhas[$a->id]['lucro'] + $linhas[$b->id]['lucro'], 0.011);
     }
 
     public function test_taxa_estimada_pelo_meio_de_pagamento(): void

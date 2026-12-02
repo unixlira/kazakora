@@ -7,11 +7,13 @@ use App\Modules\Checkout\Models\Order;
 use App\Modules\WhatsApp\Jobs\ReplyWithManuela;
 use App\Modules\WhatsApp\Models\WhatsAppConversation;
 use App\Modules\WhatsApp\Models\WhatsAppMessage;
+use App\Modules\WhatsApp\Models\WhatsAppPushInscricao;
 use App\Modules\WhatsApp\Services\ConversorDeVoz;
 use App\Modules\WhatsApp\Services\ManuelaAgentClient;
 use App\Modules\WhatsApp\Services\WhatsAppMediaDownloader;
 use App\Modules\WhatsApp\Services\WhatsAppModelos;
 use App\Modules\WhatsApp\Services\WhatsAppOutbox;
+use App\Modules\WhatsApp\Support\AvisoNoCelular;
 use App\Modules\WhatsApp\Support\ClienteDaConversa;
 use App\Modules\WhatsApp\Support\WhatsAppNumeros;
 use App\Modules\WhatsApp\Support\WhatsAppPhone;
@@ -56,7 +58,30 @@ class WhatsAppInboxController extends Controller
 
     public function index(WhatsAppSettings $settings, ManuelaAgentClient $agent): Response
     {
-        return Inertia::render('Admin/WhatsApp/Inbox', [
+        return Inertia::render('Admin/WhatsApp/Inbox', $this->inboxProps($settings, $agent));
+    }
+
+    /**
+     * App de celular (PWA, pedido do Lira 29/11/2026): a mesma caixa, em tela
+     * própria para o celular, com aviso de mensagem nova (Web Push). Usa os
+     * mesmos endpoints da tela de Conversas.
+     */
+    public function app(WhatsAppSettings $settings, ManuelaAgentClient $agent): Response
+    {
+        return Inertia::render('Admin/WhatsApp/App', $this->inboxProps($settings, $agent) + [
+            'appConfig' => request()->is('kora-zap', 'kora-zap/*') ? ['escopo' => '/kora-zap', 'api' => '/kora-zap/conversas'] : ['escopo' => '/admin/app/whatsapp', 'api' => '/admin/whatsapp/conversas'],
+            'push' => [
+                'chavePublica' => AvisoNoCelular::chavePublica(),
+                'inscricoes' => WhatsAppPushInscricao::query()->where('user_id', request()->user()->id)->count(),
+            ],
+            'lojas' => collect(WhatsAppNumeros::lojas())->map(fn ($loja) => ['chave' => $loja, 'nome' => WhatsAppNumeros::nome($loja)])->values(),
+        ]);
+    }
+
+    /** @return array<string, mixed> */
+    private function inboxProps(WhatsAppSettings $settings, ManuelaAgentClient $agent): array
+    {
+        return [
             'conversations' => $this->conversationQuery()->limit(self::CONVERSATION_PAGE)->get()->map(fn ($c) => $this->conversationPayload($c)),
             'serverTime' => now()->toISOString(),
             'status' => [
@@ -67,7 +92,7 @@ class WhatsAppInboxController extends Controller
                 'attendantName' => $settings->get('attendant_name'),
                 'brandName' => $settings->get('brand_name'),
             ],
-        ]);
+        ];
     }
 
     public function messages(Request $request, WhatsAppConversation $conversation, ClienteDaConversa $clientes): JsonResponse

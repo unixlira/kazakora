@@ -40,7 +40,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         // Laravel defaults this to route('login'); the route was renamed to
         // 'entrar' as part of translating every route name to pt-BR.
-        $middleware->redirectGuestsTo(fn () => route('entrar'));
+        $middleware->redirectGuestsTo(fn (Request $request) => $request->is('kora-zap', 'kora-zap/*') ? url('/kora-zap/entrar') : route('entrar'));
+        $middleware->web(prepend: [\App\Http\Middleware\KoraZapContext::class]);
 
         // O site passa pelo Cloudflare: sem isso, $request->ip() era sempre
         // o IP do Cloudflare (site_visits, cookies, contato, rate limit).

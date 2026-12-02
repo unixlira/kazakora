@@ -447,7 +447,7 @@ class NFeXmlBuilderService
             $detPag->tPag = '90';
             $detPag->vPag = 0;
             $make->tagdetPag($detPag);
-        } elseif ($order->payments->isEmpty()) {
+        } elseif ($this->pagamentosValidos($order)->isEmpty()) {
             // Pedido de canal externo nunca tem Payment local — o
             // pagamento acontece do lado do marketplace, não aqui. SEFAZ
             // exige xPag (descrição) sempre que tPag=99 "outros"
@@ -461,7 +461,10 @@ class NFeXmlBuilderService
             $detPag->vPag = (float) $order->total;
             $make->tagdetPag($detPag);
         } else {
-            foreach ($order->payments as $payment) {
+            // Só os pagamentos que valem (rejeição 866 em 02/12/2026, pedido
+            // #4957): o Pix vencido trocado por um novo (pedidos:novo-pix) fica
+            // cancelado e "substituído", e somar os dois dava vPag maior que a nota.
+            foreach ($this->pagamentosValidos($order) as $payment) {
                 $detPag = new stdClass();
                 $detPag->indPag = 0;
                 $detPag->tPag = $paymentMethodCodes[$payment->method_type] ?? '99';
@@ -579,5 +582,17 @@ class NFeXmlBuilderService
             'cofins_aliquota' => $item->cofins_aliquota,
             'percentual_aproximado_tributos' => $item->percentual_aproximado_tributos,
         ];
+    }
+
+    /**
+     * Pagamentos que entram no grupo de pagamento da nota: fora os cancelados,
+     * recusados, estornados e os substituídos por um Pix novo.
+     */
+    private function pagamentosValidos(Order $order): \Illuminate\Support\Collection
+    {
+        return $order->payments
+            ->filter(fn ($p) => $p->substituido_em === null
+                && ! in_array($p->status, ['canceled', 'failed', 'refunded'], true))
+            ->values();
     }
 }

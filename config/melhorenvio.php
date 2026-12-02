@@ -28,7 +28,8 @@ return [
     // 29/11 (#4731): os que exigem agência no me/cart (LATAM 12, Azul Cargo
     // 15/16, Buslog 22) saem sempre, mesmo se vierem neste env: ver
     // CotacaoMelhorEnvio::SERVICOS_EXIGEM_AGENCIA.
-    'servicos' => env('MELHORENVIO_SERVICOS', '1,2,3,4,17,27,31,32,33,34,35'),
+    // Sem Loggi (31 Express, 32 Coleta, 34 Ponto): desligada de vez em 01/12/2026 por atrasos (Lira).
+    'servicos' => env('MELHORENVIO_SERVICOS', '1,2,3,4,17,27,33,35'),
 
     // Nome do remetente na etiqueta (CNPJ e endereço continuam os da empresa).
     'remetente' => env('MELHORENVIO_REMETENTE', 'KazaKora'),

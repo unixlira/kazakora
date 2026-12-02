@@ -40,10 +40,13 @@
                     <td style="font-size: 14px; color: #1d4ed8; padding: 4px 0;">Separar para fornecedor (custo dos produtos)</td>
                     <td style="font-size: 16px; font-weight: 700; text-align: right; color: #1d4ed8;">{{ $brl($total['fornecedor']) }}</td>
                 </tr>
-                <tr>
-                    <td style="font-size: 14px; color: #6d28d9; padding: 4px 0;">Separar para insumos ({{ $brl($auditoria['insumos_por_pedido']) }} por pedido embalado)</td>
-                    <td style="font-size: 16px; font-weight: 700; text-align: right; color: #6d28d9;">{{ $brl($total['insumos']) }}</td>
-                </tr>
+                {{-- Insumos por pedido saíram em 02/12/2026: o custo do produto (fornecedor) já tem os insumos. --}}
+                @if ((float) $total['insumos'] > 0)
+                    <tr>
+                        <td style="font-size: 14px; color: #6d28d9; padding: 4px 0;">Separar para insumos</td>
+                        <td style="font-size: 16px; font-weight: 700; text-align: right; color: #6d28d9;">{{ $brl($total['insumos']) }}</td>
+                    </tr>
+                @endif
                 @if ((float) $total['frete_proprio'] > 0)
                     <tr>
                         <td style="font-size: 14px; color: #4b5563; padding: 4px 0;">Frete que a loja pagou nesses pedidos (Correios/Melhor Envio)</td>
@@ -99,8 +102,8 @@
     <p style="margin: 0; font-size: 12px; line-height: 1.6; color: #6b7280;">
         <strong>Como é a conta.</strong> "Caiu" é o repasse líquido de cada canal na semana, já sem a comissão dele: extrato pago do TikTok e da Amazon,
         liberações do Mercado Pago (Mercado Livre) e a carteira da Shopee, menos os saques. Fornecedor é o custo cadastrado dos produtos dos pedidos pagos
-        nesse repasse; imposto é {{ $aliquota }}% do valor da nota de cada um; insumos é o valor por pedido embalado (o Full do Mercado Livre não embala aqui).
-        Lucro = caiu − imposto − fornecedor − insumos − frete que a loja pagou. Anúncio pago no cartão (Meta, Mercado Livre Ads) não sai daqui: ele não é
+        nesse repasse; imposto é {{ $aliquota }}% do valor da nota de cada um; os insumos (embalagem) já estão no custo cadastrado do produto.
+        Lucro = caiu − imposto − fornecedor − frete que a loja pagou. Anúncio pago no cartão (Meta, Mercado Livre Ads) não sai daqui: ele não é
         descontado do repasse.
         @if (collect($auditoria['canais'])->sum('sem_custo') > 0)
             <br>{{ collect($auditoria['canais'])->sum('sem_custo') }} pedido(s) têm produto sem custo cadastrado: o fornecedor está subestimado e o lucro, inflado.

@@ -1,8 +1,9 @@
 <script setup>
 /**
  * Insumos (pedido do Lira em 12/11/2026): material de escritório e do galpão
- * que entra no custo. Cada lançamento sai do lucro pela data dele; a
- * embalagem por pedido (R$ fixo da config) aparece ao lado só de referência.
+ * que entra no custo. Cada lançamento sai do lucro pela data dele. O R$ fixo
+ * de embalagem por pedido saiu do lucro em 02/12/2026 (o custo cadastrado
+ * do produto já tem os insumos).
  */
 import AdminLayout from '@/Shared/Layouts/AdminLayout.vue';
 import CardStats from '@/Shared/Components/CardStats.vue';
@@ -16,7 +17,7 @@ const props = defineProps({
     categorias: { type: Object, required: true },
     porCategoria: { type: Array, default: () => [] },
     total: { type: Number, default: 0 },
-    embalagemPorPedido: { type: Object, required: true },
+    pedidosEmbalados: { type: Number, default: 0 },
 });
 
 const formatPrice = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v ?? 0);
@@ -78,14 +79,13 @@ const trocarMes = (mes) => router.get('/admin/insumos', { mes }, { preserveState
 
         <p class="mb-4 text-sm text-[var(--texto-suave)]">
             Material de escritório, do galpão e de embalagem comprado. Cada lançamento entra no custo (lucro líquido do Fluxo de Caixa,
-            do Financeiro e do e-mail diário) pela data dele. Além disso, a embalagem de cada pedido entra sozinha a
-            {{ formatPrice(embalagemPorPedido.valor) }} por pedido embalado pela loja (o Full do Mercado Livre fica de fora).
+            do Financeiro e do e-mail diário) pela data dele. Não há mais desconto automático por pedido: o custo cadastrado
+            de cada produto já inclui os insumos. {{ pedidosEmbalados }} pedidos embalados pela loja no mês.
         </p>
 
         <div class="mb-6 grid grid-cols-2 gap-3 sm:gap-4 xl:grid-cols-6">
             <CardStats :stat-subtitle="`Lançado em ${nomeMes}`" :stat-title="formatPrice(total)" stat-icon-name="fas fa-box-open" variant="primary" compact />
             <CardStats v-for="c in porCategoria" :key="c.categoria" :stat-subtitle="c.rotulo" :stat-title="formatPrice(c.total)" stat-icon-name="fas fa-tag" variant="neutral" compact />
-            <CardStats :stat-subtitle="`Embalagem: ${embalagemPorPedido.pedidos} pedidos`" :stat-title="formatPrice(embalagemPorPedido.total)" stat-icon-name="fas fa-box" variant="neutral" compact />
         </div>
 
         <form class="mb-6 grid grid-cols-1 gap-3 rounded-xl border border-[var(--surface-border)] bg-[var(--surface)] p-4 shadow-sm sm:grid-cols-6" @submit.prevent="salvar">

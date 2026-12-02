@@ -104,16 +104,16 @@ class LucroPorPedidoTest extends TestCase
         $this->assertEqualsWithDelta(8.91, $contaA['taxa'], 0.001);
         $this->assertFalse($contaA['taxa_estimada']);
         $this->assertEqualsWithDelta(8.10, $contaA['imposto'], 0.001);
-        $this->assertEqualsWithDelta(2.0, $contaA['insumos'], 0.001);
+        $this->assertEqualsWithDelta(0.0, $contaA['insumos'], 0.001, 'sem R$ 2 por pedido: o custo já tem os insumos');
         $this->assertEqualsWithDelta(20.0, $contaA['anuncio'], 0.001, 'R$ 40 do dia ÷ 2 pedidos pagos');
         $this->assertSame(2, $contaA['anuncio_pedidos_no_dia']);
-        $this->assertEqualsWithDelta(180 - 100 - 25 - 8.91 - 8.10 - 2 - 20, $linhas[$a->id]['lucro'], 0.001);
+        $this->assertEqualsWithDelta(180 - 100 - 25 - 8.91 - 8.10 - 20, $linhas[$a->id]['lucro'], 0.001);
 
         $contaB = $linhas[$b->id]['conta'];
         $this->assertTrue($contaB['taxa_estimada']);
         $this->assertEqualsWithDelta(0.99, $contaB['taxa'], 0.001, 'Pix 0,99% de R$ 100');
         $this->assertEqualsWithDelta(20.0, $contaB['anuncio'], 0.001);
-        $this->assertEqualsWithDelta(100 - 40 - 0.99 - 4.50 - 2 - 20, $linhas[$b->id]['lucro'], 0.001);
+        $this->assertEqualsWithDelta(100 - 40 - 0.99 - 4.50 - 20, $linhas[$b->id]['lucro'], 0.001);
 
         // Cliente só pelo primeiro nome; itens resumidos.
         $this->assertSame('Maria', $linhas[$a->id]['cliente']);

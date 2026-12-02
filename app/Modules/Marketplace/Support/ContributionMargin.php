@@ -24,8 +24,7 @@ use Illuminate\Support\Facades\Schema;
  *   − taxa da plataforma (comissão)
  *   − frete pago pela loja (pré-postagem dos Correios e etiqueta do Melhor
  *     Envio menos o TURBO que o cliente do site pagou, Flex)
- *   − insumos (embalagem por pedido que a loja embala, fora o Full do ML,
- *     e os materiais de escritório/galpão lançados na tela Insumos)
+ *   − insumos (materiais lançados na tela Insumos)
  *   − ADS (Shopee/ML Ads e o GMV Max do TikTok, cobrado no extrato)
  *   = margem
  *   − imposto (Simples Nacional sobre o valor da nota)
@@ -42,6 +41,15 @@ use Illuminate\Support\Facades\Schema;
  *  3. devolução concluída sai da venda efetiva (semDevolucao);
  *  4. Meta da FerraKora em channel_ad_spends com canal `ferrakora`
  *     (SyncChannelAdSpend), que já entra no ADS daqui.
+ *
+ * Revisão de 02/12/2026 (pedido do Lira, precificação da Zaio): o R$ 2,00
+ * de embalagem por pedido saiu do lucro. O custo cadastrado do produto já
+ * tem os insumos, então ele era descontado duas vezes. 'insumos_embalagem'
+ * continua nas contas, sempre zero, para as telas antigas não quebrarem.
+ * O R$ por pedido (insumosPorPedido) segue só nas calculadoras de preço.
+ * ADS é só o gasto real (consumo do canal e GMV Max do extrato); os 10% de
+ * ADS/afiliados da precificação são previsão e não entram aqui. Taxa, frete
+ * e afiliado que o canal já tirou do repasse ficam só em order_channel_fees.
  */
 class ContributionMargin
 {
@@ -197,7 +205,11 @@ class ContributionMargin
             ->all();
     }
 
-    /** R$ de insumos de embalagem por pedido. Pedido do Lira em 12/11/2026. */
+    /**
+     * R$ de insumos de embalagem por pedido (pedido do Lira em 12/11/2026).
+     * Desde 02/12/2026 só as calculadoras de preço usam (Relâmpago, CPA): o
+     * lucro não desconta mais, o custo cadastrado já tem os insumos.
+     */
     public static function insumosPorPedido(): float
     {
         return max(0.0, (float) config('loja.insumos_por_pedido', 2.0));
@@ -222,23 +234,6 @@ class ContributionMargin
             ->pluck('pedidos', 'canal')
             ->map(fn ($pedidos) => (int) $pedidos)
             ->all();
-    }
-
-    /**
-     * Insumos de embalagem por canal (pedido do Lira em 12/11/2026, regra
-     * oficial do dono: R$ 2,00 por pedido): valor fixo × pedidosEmbalados(),
-     * pelo dia da venda.
-     *
-     * @return array<string, float>
-     */
-    public static function insumosEmbalagem(Carbon $desde, Carbon $ate): array
-    {
-        $valor = self::insumosPorPedido();
-        if ($valor <= 0) {
-            return [];
-        }
-
-        return array_map(fn (int $pedidos) => round($pedidos * $valor, 2), self::pedidosEmbalados($desde, $ate));
     }
 
     /**
@@ -305,8 +300,8 @@ class ContributionMargin
      * A conta inteira pra um intervalo [desde, ate) — usada no painel
      * inicial (hoje) e no KoraSync.
      *
-     * 'insumos' = insumos_embalagem (R$ por pedido) + insumos_lancados (tela
-     * Insumos); os dois vêm separados para as telas mostrarem.
+     * 'insumos' = insumos_lancados (tela Insumos). 'insumos_embalagem' é
+     * sempre 0 desde 02/12/2026 (o custo do produto já tem os insumos).
      *
      * @return array{receita: float, custo_produtos: float, taxas: float, frete: float, insumos: float, insumos_embalagem: float, insumos_lancados: float, ads: float, bonificacoes: float, margem: float, imposto: float, lucro: float}
      */
@@ -338,9 +333,8 @@ class ContributionMargin
 
         $flex = app(FlexDeliveryService::class)->summaryForPeriod($desde, $ate->copy()->subSecond())['total'];
         $frete = round(self::correios($desde, $ate) + $flex, 2);
-        $embalagem = round(array_sum(self::insumosEmbalagem($desde, $ate)), 2);
         $lancados = self::insumosLancados($desde, $ate);
-        $insumos = round($embalagem + $lancados, 2);
+        $insumos = $lancados;
 
         $bonificacoes = self::bonificacoes($desde, $ate);
 
@@ -358,7 +352,7 @@ class ContributionMargin
             'taxas' => $taxas,
             'frete' => $frete,
             'insumos' => $insumos,
-            'insumos_embalagem' => $embalagem,
+            'insumos_embalagem' => 0.0,
             'insumos_lancados' => $lancados,
             'ads' => $ads,
             'bonificacoes' => $bonificacoes,
@@ -373,8 +367,9 @@ class ContributionMargin
      * o Financeiro fazia uma conta própria por canal e não batia com o
      * painel nem com o e-mail). Flex e bônus do Flex ficam no Mercado Livre.
      *
-     * Insumos: a embalagem é do canal do pedido; os lançamentos da tela
-     * Insumos são rateados pelos pedidos embalados (insumosLancadosPorCanal).
+     * Insumos: os lançamentos da tela Insumos são rateados pelos pedidos
+     * embalados (insumosLancadosPorCanal). Embalagem por pedido não entra
+     * desde 02/12/2026.
      *
      * @return array<string, array{pedidos: int, receita: float, custo_produtos: float, taxas: float, frete: float, insumos: float, insumos_embalagem: float, insumos_lancados: float, ads: float, bonificacoes: float, margem: float, imposto: float, lucro: float}>
      */
@@ -397,9 +392,7 @@ class ContributionMargin
             ->groupBy('canal')->pluck('total', 'canal');
         $cobrancas = self::cobrancasSemPedido($desde, $ate);
         $correios = self::correios($desde, $ate, porCanal: true);
-        $embalados = self::pedidosEmbalados($desde, $ate);
-        $embalagem = array_map(fn (int $n) => round($n * self::insumosPorPedido(), 2), $embalados);
-        $lancados = self::insumosLancadosPorCanal($desde, $ate, $embalados);
+        $lancados = self::insumosLancadosPorCanal($desde, $ate);
         $ads = ChannelAdSpend::query()
             ->where('date', '>=', $desde->toDateString())
             ->where('date', '<', $ate->toDateString())
@@ -417,13 +410,13 @@ class ContributionMargin
         $flex = app(FlexDeliveryService::class)->summaryForPeriod($desde, $ate->copy()->subSecond())['total'];
         $bonus = self::bonificacoes($desde, $ate);
 
-        $canais = collect([$receita->keys(), $custo->keys(), $taxas->keys(), array_keys($correios), array_keys($embalagem), array_keys($lancados), $ads->keys(), array_keys($cobrancas)])
+        $canais = collect([$receita->keys(), $custo->keys(), $taxas->keys(), array_keys($correios), array_keys($lancados), $ads->keys(), array_keys($cobrancas)])
             ->flatten()->filter()->unique()->values();
         if ($flex > 0 || $bonus > 0) {
             $canais->push(Order::ORIGIN_MERCADO_LIVRE);
         }
 
-        return $canais->unique()->mapWithKeys(function ($canal) use ($receita, $custo, $taxas, $cobrancas, $correios, $embalagem, $lancados, $ads, $imposto, $flex, $bonus) {
+        return $canais->unique()->mapWithKeys(function ($canal) use ($receita, $custo, $taxas, $cobrancas, $correios, $lancados, $ads, $imposto, $flex, $bonus) {
             $ml = $canal === Order::ORIGIN_MERCADO_LIVRE;
             $linha = [
                 'pedidos' => (int) ($receita->get($canal)?->pedidos ?? 0),
@@ -431,8 +424,8 @@ class ContributionMargin
                 'custo_produtos' => round((float) ($custo[$canal] ?? 0), 2),
                 'taxas' => round((float) ($taxas[$canal] ?? 0) + ($cobrancas[$canal] ?? 0), 2),
                 'frete' => round((float) ($correios[$canal] ?? 0) + ($ml ? $flex : 0), 2),
-                'insumos' => round((float) ($embalagem[$canal] ?? 0) + (float) ($lancados[$canal] ?? 0), 2),
-                'insumos_embalagem' => round((float) ($embalagem[$canal] ?? 0), 2),
+                'insumos' => round((float) ($lancados[$canal] ?? 0), 2),
+                'insumos_embalagem' => 0.0,
                 'insumos_lancados' => round((float) ($lancados[$canal] ?? 0), 2),
                 'ads' => round((float) ($ads[$canal] ?? 0), 2),
                 'bonificacoes' => $ml ? $bonus : 0.0,
@@ -452,8 +445,8 @@ class ContributionMargin
      * dos Correios do pedido são repartidos entre os itens pelo peso do item
      * no pedido (subtotal; sem subtotal, quantidade). Custo é custoSql() do
      * próprio item. Pedido do Lira em 12/11/2026: o frete inclui a etiqueta
-     * do Melhor Envio, e a embalagem do pedido (fora o Full) é repartida do
-     * mesmo jeito e sai da margem da linha. Os lançamentos da tela Insumos
+     * do Melhor Envio. A embalagem por pedido saiu em 02/12/2026 ('insumos'
+     * da linha fica zero). Os lançamentos da tela Insumos
      * são da operação inteira: ficam em 'canal' (insumos_lancados), como o ADS.
      *
      * ADS, Flex e bônus do Flex são do canal inteiro, não de um pedido: ficam
@@ -475,10 +468,6 @@ class ContributionMargin
         $melhorEnvio = DB::table('melhor_envio_envios')
             ->tap(fn ($q) => self::etiquetaMelhorEnvioPaga($q))
             ->selectRaw('order_id, SUM(preco) as total')->groupBy('order_id');
-        $full = 'EXISTS (SELECT 1 FROM channel_shipments cm_full WHERE cm_full.order_id = orders.id AND cm_full.shipping_method = ?)';
-
-        $insumosPorPedido = self::insumosPorPedido();
-
         $linhas = DB::table('orders')
             ->leftJoin('order_items', 'order_items.order_id', '=', 'orders.id')
             ->leftJoin('products', 'products.id', '=', 'order_items.product_id')
@@ -501,16 +490,15 @@ class ContributionMargin
                 COALESCE(taxa_pedido.total, 0) as taxa_pedido,
                 COALESCE(correios_pedido.total, 0) + COALESCE(me_pedido.total, 0)
                     - CASE WHEN (correios_pedido.total IS NOT NULL OR me_pedido.total IS NOT NULL) AND orders.shipping_carrier_name = ?
-                    THEN COALESCE(orders.shipping_cost, 0) ELSE 0 END as frete_pedido,
-                CASE WHEN '.$full.' THEN 0 ELSE 1 END as embalado', [FreteEmbutido::TURBO, MercadoLivreFull::LOGISTIC_TYPE])
+                    THEN COALESCE(orders.shipping_cost, 0) ELSE 0 END as frete_pedido', [FreteEmbutido::TURBO])
             ->orderBy('orders.id')->orderBy('order_items.id')
             ->get()
             ->groupBy('order_id')
-            ->flatMap(function ($itens) use ($insumosPorPedido) {
+            ->flatMap(function ($itens) {
                 $somaSubtotal = (float) $itens->sum('subtotal');
                 $somaQuantidade = (float) $itens->sum('quantidade');
 
-                return $itens->map(function ($item) use ($itens, $somaSubtotal, $somaQuantidade, $insumosPorPedido) {
+                return $itens->map(function ($item) use ($itens, $somaSubtotal, $somaQuantidade) {
                     $peso = match (true) {
                         $somaSubtotal > 0 => (float) $item->subtotal / $somaSubtotal,
                         $somaQuantidade > 0 => (float) $item->quantidade / $somaQuantidade,
@@ -519,7 +507,7 @@ class ContributionMargin
                     $receita = (float) $item->receita_pedido * $peso;
                     $taxas = (float) $item->taxa_pedido * $peso;
                     $frete = (float) $item->frete_pedido * $peso;
-                    $insumos = (int) $item->embalado * $insumosPorPedido * $peso;
+                    $insumos = 0.0;
                     $custo = (float) $item->custo;
 
                     return [

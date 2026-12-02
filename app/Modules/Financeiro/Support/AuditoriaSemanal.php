@@ -138,7 +138,7 @@ class AuditoriaSemanal
             'de' => $de->copy(),
             'ate' => $ate->copy(),
             'aliquota' => ContributionMargin::aliquotaSimples(),
-            'insumos_por_pedido' => ContributionMargin::insumosPorPedido(),
+            'insumos_por_pedido' => 0.0,
             'canais' => $canais,
             'total' => $total,
             'avisos' => $avisos,
@@ -393,7 +393,6 @@ class AuditoriaSemanal
         $semCusto = 0;
         $baseImposto = 0.0;
         $semNota = 0;
-        $embalados = 0;
         $frete = 0.0;
 
         foreach (array_chunk($ids, 500) as $lote) {
@@ -415,14 +414,14 @@ class AuditoriaSemanal
             $baseImposto += (float) $pedidos->sum(fn ($p) => $p->nota !== null ? (float) $p->nota : (float) $p->total);
             $semNota += $pedidos->whereNull('nota')->count();
 
-            $embalados += DB::table('orders')->whereIn('orders.id', $lote)->tap(fn ($q) => ContributionMargin::semFull($q))->count();
-
             $frete += (float) DB::table('correios_pre_postagens')->whereIn('order_id', $lote)->where('devolucao', false)->sum('postage_price');
             $frete += (float) DB::table('melhor_envio_envios')->whereIn('order_id', $lote)->tap(fn ($q) => ContributionMargin::etiquetaMelhorEnvioPaga($q))->sum('preco');
         }
 
         $imposto = round($baseImposto * ContributionMargin::aliquotaSimples() / 100, 2);
-        $insumos = round($embalados * ContributionMargin::insumosPorPedido(), 2);
+        // R$ de embalagem por pedido fora desde 02/12/2026: o custo do produto
+        // (fornecedor) já tem os insumos, separar de novo contava duas vezes.
+        $insumos = 0.0;
         $fornecedor = round($fornecedor, 2);
         $frete = round($frete, 2);
 

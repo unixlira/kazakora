@@ -54,12 +54,9 @@ class InsumosController extends Controller
             'categorias' => InsumoLancamento::CATEGORIAS,
             'porCategoria' => $porCategoria,
             'total' => round((float) $lancamentos->sum('valor'), 2),
-            // A outra parte dos insumos: R$ fixo por pedido embalado (config).
-            'embalagemPorPedido' => [
-                'valor' => ContributionMargin::insumosPorPedido(),
-                'pedidos' => $embalados,
-                'total' => round($embalados * ContributionMargin::insumosPorPedido(), 2),
-            ],
+            // Pedidos embalados no mês, só de referência: o R$ fixo por pedido
+            // saiu do lucro em 02/12/2026 (o custo do produto já tem os insumos).
+            'pedidosEmbalados' => $embalados,
         ]);
     }
 

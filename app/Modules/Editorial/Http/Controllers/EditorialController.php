@@ -157,11 +157,28 @@ class EditorialController extends Controller
         return response()->json($this->catalogProducts(trim($data['q'] ?? ''), [], $data['site'] ?? EditorialPost::KAZAKORA));
     }
 
+    /** Produtos da loja para a coluna da matéria quando ela não cita nenhum: destaques primeiro, com estoque. */
+    private function vitrineDoSite(string $site, int $limite = 4): array
+    {
+        $query = $site === EditorialPost::FERRAKORA
+            ? Product::query()->where('is_active', true)->whereIn('products.id', FerraKoraProduto::query()->where('ativo', true)->select('product_id'))->comEstoque()
+            : Product::query()->naKazaKora()->comEstoque();
+
+        return $query->forCard()->orderByDesc('products.is_featured')->orderByDesc('products.id')->limit($limite * 3)->get()
+            ->map(fn ($p) => ['id' => $p->id, 'name' => $p->name, 'slug' => $p->slug, 'url' => '/produtos/'.$p->slug, 'image_url' => $p->images->first()?->url, 'price' => (float) ($p->preco_vitrine['final_price'] ?? $p->final_price)])
+            ->filter(fn ($p) => $p['price'] > 0)->take($limite)->values()->all();
+    }
+
     private function showResponse(Request $r, EditorialPost $p)
     {
         $post = $this->dto($p);
 
-        return Inertia::render('Blog/Show', ['post' => $post, 'products' => $post['products'], 'related' => EditorialPost::visible()->doSite($p->site ?? EditorialPost::KAZAKORA)->where('id', '!=', $p->id)->orderByDesc('published_at')->orderByDesc('id')->limit(3)->get()->map(fn ($r) => $this->teaser($r))->all(), 'comments' => DB::table('editorial_comments')->where('post_id', $p->id)->where('status', 'approved')->orderBy('id')->limit(100)->get(['id', 'display_name', 'body', 'created_at'])->map(fn ($c) => ['id' => $c->id, 'display_name' => $c->display_name, 'body' => $c->body, 'created_at' => Carbon::parse($c->created_at)->toIso8601String()])->all(), 'interaction' => ['canInteract' => (bool) $r->user(), 'liked' => $r->user() ? DB::table('editorial_likes')->where('post_id', $p->id)->where('user_id', $r->user()->id)->exists() : false, 'likesCount' => $post['likes_count'], 'loginUrl' => route('entrar')]]);
+        $site = $p->site ?? EditorialPost::KAZAKORA;
+
+        // Coluna da direita (Lira 02/12/2026): outras notícias em cima e os nossos
+        // produtos embaixo, sempre preenchida (antes só os produtos citados, e
+        // matéria sem produto ficava com a coluna vazia).
+        return Inertia::render('Blog/Show', ['post' => $post, 'products' => $post['products'], 'latest' => EditorialPost::visible()->doSite($site)->where('id', '!=', $p->id)->orderByDesc('published_at')->orderByDesc('id')->limit(6)->get()->map(fn ($r) => $this->teaser($r))->all(), 'vitrine' => $post['products'] ?: $this->vitrineDoSite($site), 'related' => EditorialPost::visible()->doSite($p->site ?? EditorialPost::KAZAKORA)->where('id', '!=', $p->id)->orderByDesc('published_at')->orderByDesc('id')->limit(3)->get()->map(fn ($r) => $this->teaser($r))->all(), 'comments' => DB::table('editorial_comments')->where('post_id', $p->id)->where('status', 'approved')->orderBy('id')->limit(100)->get(['id', 'display_name', 'body', 'created_at'])->map(fn ($c) => ['id' => $c->id, 'display_name' => $c->display_name, 'body' => $c->body, 'created_at' => Carbon::parse($c->created_at)->toIso8601String()])->all(), 'interaction' => ['canInteract' => (bool) $r->user(), 'liked' => $r->user() ? DB::table('editorial_likes')->where('post_id', $p->id)->where('user_id', $r->user()->id)->exists() : false, 'likesCount' => $post['likes_count'], 'loginUrl' => route('entrar')]]);
     }
 
     public function show(Request $r, string $slug)

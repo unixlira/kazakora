@@ -176,6 +176,17 @@ a.pager-num:hover { background: var(--ink); color: #fff; }
 .has-label { padding-left: 16px; border-left: 3px solid var(--accent); }
 .article-source { max-width: 680px; margin-top: 24px; font-size: 14px; color: var(--muted); }
 .article-source a { color: var(--accent-ink); text-decoration: underline; }
+.article-aside { display: flex; flex-direction: column; gap: 20px; }
+.aside-news { background: #fff; border: 1px solid var(--line); border-radius: var(--radius); padding: 20px; }
+.aside-news-list { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-direction: column; gap: 14px; }
+.aside-news-item { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 12px; align-items: start; }
+.aside-news-thumb { width: 64px; height: 64px; border-radius: 10px; overflow: hidden; background: var(--tile); }
+.aside-news-thumb img { width: 100%; height: 100%; object-fit: cover; }
+.aside-news-text { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.aside-news-kicker { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-ink); }
+.aside-news-title { font: 600 15px/1.3 var(--serif); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.aside-news-item:hover .aside-news-title { text-decoration: underline; }
+.aside-news-text time { font-size: 12px; color: var(--muted, #6b6b6b); }
 .article-products-mobile { display: none; }
 .article-main > .social-actions { max-width: 680px; margin-top: 36px; padding-top: 24px; border-top: 3px solid var(--ink); }
 .comments { margin-top: 40px; }

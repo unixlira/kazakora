@@ -54,6 +54,7 @@ const props = defineProps({
     // Boleto (2026-10-14): { linhaDigitavel, codigoBarras, pdfUrl, vencimento }.
     mercadoPagoBoleto: { type: Object, default: null },
     boletoDiasVencimento: { type: Number, default: 3 },
+    boletoAtivo: { type: Boolean, default: false },
     // Modelo Yampi (2026-10-23): avaliações reais do banco.
     avaliacoesCarrossel: { type: Array, default: () => [] },
     // Cupom da faixa do topo (BLACKFRIDAY, 2026-11-06): { code, descricao } ou null.
@@ -1279,7 +1280,7 @@ const opcoesPagamento = computed(() => [
     },
     { id: 'card', nome: 'Cartão de Crédito', icone: 'fa-solid fa-credit-card text-slate-700', linha: 'até 12x', destaque: false, selo: null },
     { id: 'boleto', nome: 'Boleto Bancário', icone: 'fa-solid fa-barcode text-slate-700', linha: `vence em ${props.boletoDiasVencimento} dias`, destaque: false, selo: null },
-]);
+].filter((opcao) => opcao.id !== 'boleto' || props.boletoAtivo));
 
 // Campos em pílula com fundo cinza claro (modelo Yampi).
 const inputClass = 'mt-1 w-full rounded-full border border-transparent bg-[#F1F2F4] px-5 py-3 text-[15px] text-slate-900 outline-none transition placeholder:text-slate-400 focus:border-slate-300 focus:bg-white focus:ring-2 focus:ring-emerald-100';

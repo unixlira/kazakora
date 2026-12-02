@@ -853,7 +853,7 @@ class CheckoutController extends Controller
         $paymentValidator = Validator::make($request->all(), [
             // Boleto (pedido 2026-10-14): só pelo Mercado Pago e só como
             // forma única — nunca dividido com cartão (ver abaixo).
-            'payment_method' => ['required', 'in:card,pix,boleto'],
+            'payment_method' => ['required', config('loja.boleto_ativo') ? 'in:card,pix,boleto' : 'in:card,pix'],
             'split' => ['boolean'],
             // "different:payment_method" só faz sentido quando split está
             // ativo — sem isso, o valor padrão do front (payment_method_secondary
@@ -1967,6 +1967,7 @@ class CheckoutController extends Controller
             // Pagando 100% no Pix (pedido 2026-10-09).
             'pixDiscountPercentage' => $pixPercentual = DescontoPix::percentualDosItens($cartItems),
             'boletoDiasVencimento' => (int) config('loja.boleto_dias_vencimento', 3),
+            'boletoAtivo' => (bool) config('loja.boleto_ativo'),
             'pixDiscountAmount' => DescontoPix::descontoSobreCupom($subtotal - $plataforma, $descontoCupom, $pixPercentual, (bool) $coupon?->pixDepoisDoCupom()),
             'paymentGateway' => PaymentGateway::active(),
             'mercadoPagoPublicKey' => PaymentGateway::active() === PaymentGateway::MERCADOPAGO
@@ -2369,6 +2370,7 @@ class CheckoutController extends Controller
             'couponPixDepois' => (bool) $coupon?->pixDepoisDoCupom(),
             'pixDiscountPercentage' => DescontoPix::percentualDosItens($cartItems),
             'boletoDiasVencimento' => (int) config('loja.boleto_dias_vencimento', 3),
+            'boletoAtivo' => (bool) config('loja.boleto_ativo'),
             // Livros de brinde como linha GRÁTIS no resumo do pedido (2026-10-21).
             'livrosBrinde' => PromocoesDoProduto::livrosDoCarrinho(
                 Product::query()->whereIn('id', $cartItems->map(fn ($item) => data_get($item, 'product.id'))->filter()->unique())->get()

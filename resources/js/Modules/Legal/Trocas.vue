@@ -70,6 +70,32 @@ const passos = [
                     </div>
                 </LegalCard>
 
+                <!-- Prazo e cancelamento em trânsito (Lira 01/12/2026, caso do pedido #4345). -->
+                <LegalCard title="Quando Começa o Prazo de 7 Dias">
+                    <p>
+                        O prazo de <strong class="text-store-fg">7 dias para desistir da compra</strong> (art. 49 do CDC)
+                        começa a contar <strong class="text-store-fg">no dia em que você recebe o produto</strong>, e não na
+                        data da compra nem enquanto o pedido está a caminho.
+                    </p>
+                </LegalCard>
+
+                <LegalCard title="Cancelar um Pedido que Ainda Não Chegou">
+                    <ul class="flex flex-col gap-2.5">
+                        <li class="flex items-start gap-2.5">
+                            <i class="fas fa-circle mt-1.5 shrink-0 text-[6px] text-store-fg-faint"></i>
+                            <span><strong class="text-store-fg">Antes do envio:</strong> cancele direto em Meus Pedidos. O reembolso é integral, pelo mesmo meio de pagamento.</span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <i class="fas fa-circle mt-1.5 shrink-0 text-[6px] text-store-fg-faint"></i>
+                            <span><strong class="text-store-fg">Depois do envio (em trânsito):</strong> fale com a gente pelo chat do pedido. Pedimos à transportadora que suspenda a entrega e devolva o pacote, o que pode ser feito a qualquer momento antes da entrega. O reembolso integral é feito assim que o pacote voltar para nós.</span>
+                        </li>
+                        <li class="flex items-start gap-2.5">
+                            <i class="fas fa-circle mt-1.5 shrink-0 text-[6px] text-store-fg-faint"></i>
+                            <span><strong class="text-store-fg">Se o pacote chegar mesmo assim:</strong> é só recusar o recebimento ou usar o direito de desistência em até 7 dias após receber, com o frete da devolução por nossa conta. O reembolso sai quando o produto chega de volta à KazaKora.</span>
+                        </li>
+                    </ul>
+                </LegalCard>
+
                 <LegalCard title="Frete da Devolução">
                     <p>
                         Na <strong class="text-store-fg">desistência da compra em até 7 dias</strong> após o recebimento

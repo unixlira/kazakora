@@ -381,6 +381,11 @@ Route::get('/admin/vids/acesso', function (\Illuminate\Http\Request $request) {
     return response()->noContent($pode ? 204 : 401);
 })->name('admin.vids.acesso');
 
+// App de celular das conversas (PWA, 29/11/2026): manifesto e service worker
+// públicos (não têm dado nenhum). A tela e a inscrição do aviso ficam no grupo admin.
+Route::get('/admin/app/whatsapp/manifest.webmanifest', [\App\Modules\Admin\Http\Controllers\WhatsAppAppController::class, 'manifesto'])->name('admin.app.whatsapp.manifesto');
+Route::get('/admin/app/whatsapp/sw.js', [\App\Modules\Admin\Http\Controllers\WhatsAppAppController::class, 'serviceWorker'])->name('admin.app.whatsapp.sw');
+
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(function () {
     // Filas (Horizon) aberto dentro do admin (pedido 2026-10-11).
     Route::inertia('filas', 'Admin/Filas/Index')->middleware('admin')->name('filas');
@@ -1203,6 +1208,11 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
         Route::post('whatsapp/conversas/{conversation}/lida', [WhatsAppInboxController::class, 'markRead'])->whereNumber('conversation')->name('whatsapp.conversas.lida');
         // Nova conversa pelo "+" (2026-10-23): busca por telefone ou número do pedido.
         Route::get('whatsapp/conversas/nova/buscar', [WhatsAppInboxController::class, 'buscarContato'])->name('whatsapp.conversas.nova.buscar');
+        // App de celular (PWA, pedido do Lira 29/11/2026): mesma caixa, tela própria
+        // e aviso de mensagem nova no celular (Web Push). Mesma permissão da tela de Conversas.
+        Route::get('app/whatsapp', [WhatsAppInboxController::class, 'app'])->name('app.whatsapp');
+        Route::post('app/whatsapp/aviso', [\App\Modules\Admin\Http\Controllers\WhatsAppAppController::class, 'inscrever'])->middleware('throttle:20,1')->name('app.whatsapp.aviso.ligar');
+        Route::delete('app/whatsapp/aviso', [\App\Modules\Admin\Http\Controllers\WhatsAppAppController::class, 'cancelar'])->middleware('throttle:20,1')->name('app.whatsapp.aviso.desligar');
     });
     Route::middleware('permission:pedidos.edit')->group(function () {
         Route::post('whatsapp/conversas/nova', [WhatsAppInboxController::class, 'iniciar'])->name('whatsapp.conversas.nova');

@@ -30,8 +30,10 @@ use Illuminate\Support\Str;
  *               de pagamento (Pix 0,99%, cartão 4,98%, boleto R$ 3,49 fixo)
  *   − imposto   aliquotaSimples() × nota de venda (sem nota, a receita),
  *               só a partir de LOJA_SIMPLES_DESDE
- *   − insumos   insumosPorPedido() + a parte do pedido nos lançamentos da
- *               tela Insumos do período (insumosLancados ÷ pedidos embalados)
+ *   − insumos   a parte do pedido nos lançamentos da tela Insumos do
+ *               período (insumosLancados ÷ pedidos embalados). O R$ por
+ *               pedido de embalagem saiu em 02/12/2026: o custo do produto
+ *               já tem os insumos.
  *   − anúncio   gasto do DIA na loja do pedido (channel_ad_spends; Meta da
  *               KazaKora entra como 'loja', igual porCanal()) ÷ pedidos
  *               pagos dessa loja nesse dia
@@ -200,7 +202,7 @@ class LucroPorPedido
             $imposto = $criadoEm->gte($simplesDesde) && $aliquota > 0
                 ? round(($p->nota !== null ? (float) $p->nota : $receita) * $aliquota / 100, 2)
                 : 0.0;
-            $insumos = ContributionMargin::insumosPorPedido() + ($insumosLancados[$id] ?? 0.0);
+            $insumos = $insumosLancados[$id] ?? 0.0;
             $anuncio = $anuncioPorPedido[$id] ?? 0.0;
 
             $conta = [

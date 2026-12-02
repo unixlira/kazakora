@@ -67,7 +67,6 @@
             ['Taxas dos canais'.($dia['taxas_estimadas'] > 0 ? ' *' : ''), $dia['taxas_canal'], true],
             ['Anúncios', $dia['anuncios'], true],
             ['Frete pago pela loja (Correios/Melhor Envio/Flex)', $dia['frete'], true],
-            ['Insumos (embalagem)', $dia['insumos_embalagem'] ?? 0, true],
             ['Insumos (escritório e galpão)', $dia['insumos_lancados'] ?? 0, true],
             ['Imposto (Simples '.$aliquota.'% sobre o valor das notas)', $dia['impostos'], true],
         ] as [$rotulo, $valor, $desconta])

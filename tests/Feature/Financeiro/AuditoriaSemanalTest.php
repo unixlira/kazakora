@@ -98,7 +98,7 @@ class AuditoriaSemanalTest extends TestCase
         $canais = $this->semana()['canais'];
 
         $this->assertSame([145.0, 30.0, 1], [$canais['loja']['depositado'], $canais['loja']['ads'], $canais['loja']['pedidos']]);
-        $this->assertSame(47.0, $canais['loja']['sobra']); // 145 − 30 − 60 − 6 − 2
+        $this->assertSame(49.0, $canais['loja']['sobra']); // 145 − 30 − 60 − 6 (insumos já estão no custo)
         // FerraKora sem pagamento conciliado: entra pelo total.
         $this->assertSame([120.0, 10.0, 1], [$canais['ferrakora']['depositado'], $canais['ferrakora']['ads'], $canais['ferrakora']['pedidos']]);
         $this->assertSame('Site FerraKora', $canais['ferrakora']['nome']);
@@ -142,8 +142,8 @@ class AuditoriaSemanalTest extends TestCase
         // 4% da nota de R$ 90 + 4% do total de R$ 60 (sem nota).
         $this->assertSame(6.0, $tiktok['imposto']);
         $this->assertSame(1, $tiktok['sem_nota']);
-        $this->assertSame(4.0, $tiktok['insumos']);
-        $this->assertSame(25.0, $tiktok['sobra']); // 115 − 15 de ADS − 65 − 6 − 4
+        $this->assertSame(0.0, $tiktok['insumos']);
+        $this->assertSame(29.0, $tiktok['sobra']); // 115 − 15 de ADS − 65 − 6
         $this->assertSame($a->id > 0, true);
     }
 
@@ -164,8 +164,8 @@ class AuditoriaSemanalTest extends TestCase
         $this->assertSame(1, $tiktok['pedidos']);
         $this->assertSame(40.0, $tiktok['fornecedor']);
         $this->assertSame(4.0, $tiktok['imposto']);
-        $this->assertSame(2.0, $tiktok['insumos']);
-        $this->assertSame(-9.39, $tiktok['sobra']); // 36,61 − 40 − 4 − 2
+        $this->assertSame(0.0, $tiktok['insumos']);
+        $this->assertSame(-7.39, $tiktok['sobra']); // 36,61 − 40 − 4
     }
 
     public function test_amazon_so_conta_o_liberado_e_avisa_pedido_que_nao_esta_no_sistema(): void
@@ -183,7 +183,7 @@ class AuditoriaSemanalTest extends TestCase
         $this->assertSame(30.0, $amazon['sem_pedido']);
         $this->assertSame(50.0, $amazon['fornecedor']);
         $this->assertSame(4.8, $amazon['imposto']);
-        $this->assertSame(68.2, $amazon['sobra']); // 125 − 50 − 4,80 − 2
+        $this->assertSame(70.2, $amazon['sobra']); // 125 − 50 − 4,80
         $this->assertTrue(collect($resultado['avisos'])->contains(fn ($a) => str_contains($a, 'Amazon') && str_contains($a, '30,00')));
     }
 
@@ -204,8 +204,8 @@ class AuditoriaSemanalTest extends TestCase
         $this->assertSame(2, $ml['pedidos']);
         $this->assertSame(110.0, $ml['fornecedor']);
         $this->assertSame(12.0, $ml['imposto']);
-        $this->assertSame(4.0, $ml['insumos']);
-        $this->assertSame(124.0, $ml['sobra']);
+        $this->assertSame(0.0, $ml['insumos']);
+        $this->assertSame(128.0, $ml['sobra']);
     }
 
     public function test_shopee_le_a_carteira_sem_os_saques_e_o_ads_vai_para_a_coluna_ads(): void
@@ -230,7 +230,7 @@ class AuditoriaSemanalTest extends TestCase
         $this->assertSame(1, $shopee['pedidos']);
         $this->assertSame(30.0, $shopee['fornecedor']);
         $this->assertSame(3.0, $shopee['imposto']);
-        $this->assertSame(6.39, $shopee['sobra']); // 61,39 − 20 de ADS − 30 − 3 − 2
+        $this->assertSame(8.39, $shopee['sobra']); // 61,39 − 20 de ADS − 30 − 3
     }
 
     public function test_carteira_da_shopee_fora_do_ar_vira_aviso_e_nao_zero_silencioso(): void
@@ -257,15 +257,15 @@ class AuditoriaSemanalTest extends TestCase
         $this->assertSame(240.0, $total['depositado']);
         $this->assertSame(120.0, $total['fornecedor']);
         $this->assertSame(12.0, $total['imposto']);
-        $this->assertSame(4.0, $total['insumos']);
-        $this->assertSame(104.0, $total['sobra']);
+        $this->assertSame(0.0, $total['insumos']);
+        $this->assertSame(108.0, $total['sobra']);
         $this->assertSame(2, $total['pedidos']);
 
         $this->artisan('financeiro:auditoria-semanal --seco')->assertSuccessful();
         Mail::assertNothingSent();
 
         $this->artisan('financeiro:auditoria-semanal')->assertSuccessful();
-        Mail::assertSent(AuditoriaDaSemana::class, fn (AuditoriaDaSemana $m) => $m->hasTo('lira@example.com') && $m->auditoria['total']['sobra'] === 104.0);
+        Mail::assertSent(AuditoriaDaSemana::class, fn (AuditoriaDaSemana $m) => $m->hasTo('lira@example.com') && $m->auditoria['total']['sobra'] === 108.0);
         // Rodar de novo na mesma semana não repete o e-mail.
         $this->artisan('financeiro:auditoria-semanal')->assertSuccessful();
         Mail::assertSent(AuditoriaDaSemana::class, 1);
@@ -281,7 +281,7 @@ class AuditoriaSemanalTest extends TestCase
         $this->assertStringContainsString('Dinheiro que caiu de 09/11 a 15/11/2026', $html);
         $this->assertStringContainsString('Separar para imposto', $html);
         $this->assertStringContainsString('Separar para fornecedor', $html);
-        $this->assertStringContainsString('Separar para insumos', $html);
-        $this->assertStringContainsString('R$ 24,00', $html); // 70 − 40 − 4 − 2
+        $this->assertStringNotContainsString('Separar para insumos', $html);
+        $this->assertStringContainsString('R$ 26,00', $html); // 70 − 40 − 4
     }
 }

@@ -89,8 +89,12 @@ class LucroLacunasTest extends TestCase
 
     // 1. Insumos ------------------------------------------------------------
 
-    public function test_insumos_por_pedido_entram_na_margem_e_o_full_fica_de_fora(): void
+    public function test_insumos_por_pedido_nao_saem_mais_do_lucro(): void
     {
+        // Pedido do Lira em 02/12/2026: o custo cadastrado do produto já tem
+        // os insumos; o R$ 2,00 por pedido era desconto em dobro. Mesmo com a
+        // config ligada (ela segue para as calculadoras de preço), o lucro
+        // não desconta nada por pedido.
         $this->pedido(['origin' => 'loja', 'subtotal' => 100, 'total' => 100]);
         $this->pedido(['origin' => 'shopee', 'status' => Order::STATUS_SHIPPED, 'subtotal' => 50, 'total' => 50, 'external_order_id' => 'S1']);
         $full = $this->pedido(['origin' => 'mercado_livre', 'subtotal' => 80, 'total' => 80, 'external_order_id' => 'M1']);
@@ -102,18 +106,16 @@ class LucroLacunasTest extends TestCase
         $periodo = $cm->periodo($de, $ate);
         $porCanal = $cm->porCanal($de, $ate);
 
-        $this->assertSame(4.0, $periodo['insumos']);
-        $this->assertSame(4.0, $periodo['insumos_embalagem']);
+        $this->assertSame(2.0, ContributionMargin::insumosPorPedido());
+        $this->assertSame(0.0, $periodo['insumos']);
+        $this->assertSame(0.0, $periodo['insumos_embalagem']);
         $this->assertSame(0.0, $periodo['insumos_lancados']);
-        $this->assertSame(230.0 - 4.0, $periodo['margem']);
-        $this->assertSame(2.0, $porCanal['loja']['insumos']);
-        $this->assertSame(2.0, $porCanal['shopee']['insumos']);
+        $this->assertSame(230.0, $periodo['margem']);
+        $this->assertSame(0.0, $porCanal['loja']['insumos']);
+        $this->assertSame(0.0, $porCanal['shopee']['insumos']);
         $this->assertSame(0.0, $porCanal['mercado_livre']['insumos']);
-        $this->assertEqualsWithDelta(4.0, array_sum(array_column($cm->porItem($de, $ate)['linhas'], 'insumos')), 0.001);
+        $this->assertEqualsWithDelta(0.0, array_sum(array_column($cm->porItem($de, $ate)['linhas'], 'insumos')), 0.001);
         $this->confereSomas();
-
-        config(['loja.insumos_por_pedido' => 0]);
-        $this->assertSame(0.0, $cm->periodo($de, $ate)['insumos']);
     }
 
     public function test_lancamentos_da_tela_insumos_entram_pela_data_e_rateiam_entre_os_canais(): void
@@ -130,8 +132,8 @@ class LucroLacunasTest extends TestCase
         $porCanal = $cm->porCanal($de, $ate);
 
         $this->assertSame(100.0, $periodo['insumos_lancados']);
-        $this->assertSame(6.0, $periodo['insumos_embalagem']);
-        $this->assertSame(106.0, $periodo['insumos']);
+        $this->assertSame(0.0, $periodo['insumos_embalagem']);
+        $this->assertSame(100.0, $periodo['insumos']);
         // Rateio pelos pedidos embalados: 1 do site, 2 da Shopee.
         $this->assertSame(33.33, $porCanal['loja']['insumos_lancados']);
         $this->assertSame(66.67, $porCanal['shopee']['insumos_lancados']);

@@ -10,7 +10,7 @@ lucro líquido = receita
               − custo dos produtos
               − taxas dos canais
               − frete pago pela loja (Correios, Melhor Envio, Flex)
-              − insumos (embalagem por pedido + tela Insumos)   ← desde 12/11/2026
+              − insumos (tela Insumos)   ← R$ por pedido fora desde 02/12/2026
               − anúncios (consumo)
               − imposto (Simples Nacional)      ← em todas as telas desde 18/10/2026
 ```
@@ -198,3 +198,24 @@ X arredondado para cima em ,90 ou ,99; fora se X >= preço de cadastro (sem fret
 - Registro: `orders.coupon_code` e, por item, `order_items.leve2_unidades`, `leve2_preco_normal`,
   `leve2_preco`, `leve2_desconto` (soma = desconto do cupom no pedido).
 - JSON público para os posts: `GET /api/promocao-do-dia`.
+
+## Revisão do painel de Faturamento (02/12/2026, precificação da Zaio)
+
+A Zaio (Paolla) precifica com: custo do produto **com insumos**, imposto 4,5%,
+comissão Zaio 2%, 10% para ADS + afiliados, taxas dos canais e frete. Nenhum
+custo fixo entra no preço. A conta oficial foi conferida contra isso:
+
+- **R$ 2,00 de embalagem por pedido saiu do lucro** (`insumos_embalagem` fica
+  sempre 0). Era duplicidade: o custo cadastrado já tem os insumos.
+  `insumosPorPedido()` continua só nas calculadoras de preço (Relâmpago, CPA,
+  régua), que não foram mexidas.
+- **Taxa, frete e afiliado do canal saem uma vez**, pelo repasse real:
+  Shopee `venda − escrow`, ML `venda − líquido do Mercado Pago`, TikTok
+  `vendas líquidas − liquidado` do demonstrativo (afiliado e frete dentro),
+  Amazon pela SP-API. Nenhum deles é descontado de novo em outra linha.
+- **ADS = gasto real** (`channel_ad_spends` + GMV Max do extrato). Os 10% da
+  precificação são previsão e não entram.
+- **Imposto 4,5% uma vez**, sobre a nota (sem nota, a receita).
+- **Comissão da Zaio (2%) não entra** na conta: foi testada em 27/11 (#1795) e
+  revertida. Se ela é cobrada de fato, é custo real que falta; decisão do Lira.
+- O lucro mostrado é **antes dos custos fixos** (aluguel, salários, sistemas).

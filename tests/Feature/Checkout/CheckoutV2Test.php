@@ -219,15 +219,57 @@ class CheckoutV2Test extends TestCase
             ->assertOk();
     }
 
-    public function test_email_de_conta_com_outro_cpf_ainda_avisa(): void
+    public function test_email_de_conta_com_outro_cpf_nao_trava_e_compra_entra_na_conta_do_email(): void
     {
-        // Sem CPF em comum não há conta para vincular, e o e-mail é único.
-        User::factory()->create(['email' => 'ja@exemplo.com', 'cpf' => '529.982.247-25']);
-        $this->noCarrinho();
+        // 02/12/2026: quem já comprou antes era barrado com "Este e-mail já está
+        // em uso" depois de preencher a entrega. Agora a compra entra na conta do
+        // e-mail e o CPF digitado vai para o pedido (NF-e usa buyer_document).
+        Mail::fake();
+        $this->noCarrinho(105);
+        $dono = User::factory()->create(['name' => 'Dono Original', 'email' => 'ja@exemplo.com', 'cpf' => '52998224725']);
+        $senha = $dono->password;
 
-        $this->postJson('/finalizacao/entrega', $this->entrega(['guest' => ['name' => 'Xavier da Silva', 'email' => 'ja@exemplo.com', 'cpf' => '123.456.789-09']]))
-            ->assertStatus(422)
-            ->assertJsonValidationErrors(['guest.email']);
+        $this->mock(MercadoPagoPaymentService::class, function ($mock) {
+            $mock->shouldReceive('isConfigured')->andReturn(true);
+            $mock->shouldReceive('createPixPayment')->once()->andReturn([
+                'id' => 80, 'status' => 'pending',
+                'point_of_interaction' => ['transaction_data' => ['qr_code' => 'pix', 'qr_code_base64' => 'abc']],
+            ]);
+        });
+
+        $this->postJson('/finalizacao/entrega', $this->entrega(['guest' => ['name' => 'Xavier da Silva', 'email' => 'ja@exemplo.com', 'cpf' => '123.456.789-09']]))->assertOk();
+        $this->post('/finalizacao/pagamento', ['payment_method' => 'pix', 'split' => false, 'terms_accepted' => true])->assertOk();
+
+        $this->assertGuest();
+        $this->assertSame(1, User::count());
+        $order = Order::firstOrFail();
+        $this->assertSame($dono->id, $order->user_id);
+        $this->assertSame('12345678909', $order->buyer_document);
+        $dono->refresh();
+        // Nome, e-mail, senha e CPF da conta não mudam.
+        $this->assertSame('Dono Original', $dono->name);
+        $this->assertSame($senha, $dono->password);
+        $this->assertSame('52998224725', preg_replace('/\D/', '', (string) $dono->cpf));
+        Mail::assertNotSent(WelcomeEmail::class);
+    }
+
+    public function test_compra_na_conta_do_proprio_cpf_nao_grava_buyer_document(): void
+    {
+        $this->noCarrinho(105);
+        User::factory()->create(['email' => 'mesmo@exemplo.com', 'cpf' => '12345678909']);
+
+        $this->mock(MercadoPagoPaymentService::class, function ($mock) {
+            $mock->shouldReceive('isConfigured')->andReturn(true);
+            $mock->shouldReceive('createPixPayment')->once()->andReturn([
+                'id' => 81, 'status' => 'pending',
+                'point_of_interaction' => ['transaction_data' => ['qr_code' => 'pix', 'qr_code_base64' => 'abc']],
+            ]);
+        });
+
+        $this->postJson('/finalizacao/entrega', $this->entrega(['guest' => ['name' => 'Mesma Pessoa', 'email' => 'mesmo@exemplo.com', 'cpf' => '123.456.789-09']]))->assertOk();
+        $this->post('/finalizacao/pagamento', ['payment_method' => 'pix', 'split' => false, 'terms_accepted' => true])->assertOk();
+
+        $this->assertNull(Order::firstOrFail()->buyer_document);
     }
 
     public function test_conta_apagada_tambem_segura_cpf_e_email(): void

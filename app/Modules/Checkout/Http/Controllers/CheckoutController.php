@@ -1027,6 +1027,9 @@ class CheckoutController extends Controller
 
                 $order = Order::create([
                     'user_id' => $user->id,
+                    // Convidado que caiu numa conta com outro CPF (e-mail já
+                    // cadastrado, 02/12/2026): a NF-e sai no CPF digitado.
+                    'buyer_document' => $this->cpfDigitadoDiferente($request, $draft, $user),
                     // Endereço salvo de onde veio a entrega: trava a exclusão
                     // dele em "Meu Perfil" (pedido 2026-10-14).
                     'address_id' => $address->id,
@@ -2095,9 +2098,15 @@ class CheckoutController extends Controller
      * @return array<string, string>
      */
     /**
-     * Só o que NÃO dá para vincular: CPF preso numa conta apagada, ou e-mail de
-     * uma conta com outro CPF (pedido 2026-10-24: CPF ou e-mail já cadastrado
-     * deixou de travar; a compra vai para a conta dona do CPF).
+     * Só o que NÃO dá para vincular: CPF ou e-mail presos numa conta apagada
+     * (pedido 2026-10-24: CPF ou e-mail já cadastrado deixou de travar; a
+     * compra vai para a conta dona do CPF).
+     *
+     * E-mail de uma conta ativa com OUTRO CPF também não trava mais (Lira
+     * 02/12/2026): o cliente que já comprou antes era barrado com "Este e-mail
+     * já está em uso" só depois de preencher a entrega, e voltava ao passo 1.
+     * Agora a compra entra na conta do e-mail (createGuestAccount) e o CPF
+     * digitado vai para orders.buyer_document, que a NF-e usa primeiro.
      */
     private function dadosEmUso(array $guest): array
     {
@@ -2107,7 +2116,7 @@ class CheckoutController extends Controller
 
         $cpfPreso = User::cpfEmUso($guest['cpf'] ?? null);
         $dono = User::withTrashed()->where('email', trim((string) ($guest['email'] ?? '')))->first();
-        $emailPreso = $dono && ($dono->trashed() || preg_replace('/\D/', '', (string) $dono->cpf) !== '');
+        $emailPreso = $dono && $dono->trashed();
 
         if ($emailPreso && $cpfPreso) {
             return ['guest.email' => 'Este CPF e este e-mail já estão em uso. Entre na sua conta para continuar.', 'guest.cpf' => self::MSG_CPF_EM_USO];
@@ -2156,6 +2165,18 @@ class CheckoutController extends Controller
         $request->session()->put(self::SESSION_PEDIDOS_CONVIDADO, array_slice(array_values(array_unique($pedidos)), -self::PEDIDOS_CONVIDADO_MAX));
     }
 
+    /** CPF que o convidado digitou, quando é diferente do CPF da conta em que a compra entrou; senão nulo. */
+    private function cpfDigitadoDiferente(Request $request, array $draft, User $user): ?string
+    {
+        if ($request->user()) {
+            return null;
+        }
+
+        $digitado = preg_replace('/\D/', '', (string) ($draft['guest']['cpf'] ?? ''));
+
+        return $digitado !== '' && $digitado !== preg_replace('/\D/', '', (string) $user->cpf) ? $digitado : null;
+    }
+
     private function createGuestAccount(array $guest): User
     {
         if ($this->dadosEmUso($guest)) {
@@ -2173,14 +2194,19 @@ class CheckoutController extends Controller
             return $existente;
         }
 
-        // E-mail de conta sem CPF: o CPF informado completa o cadastro dela.
-        if ($semCpf = User::where('email', trim((string) ($guest['email'] ?? '')))->first()) {
-            $semCpf->forceFill(['cpf' => $guest['cpf']])->save();
-            if (blank($semCpf->phone) && ! empty($guest['phone'])) {
-                $semCpf->forceFill(['phone' => $guest['phone']])->save();
+        // E-mail de conta existente: a compra entra nela, sem mexer em nome,
+        // e-mail ou senha. Sem CPF, o CPF informado completa o cadastro; com
+        // outro CPF (02/12/2026), o cadastro fica como está e o CPF digitado
+        // vai só para o pedido (buyer_document).
+        if ($doEmail = User::where('email', trim((string) ($guest['email'] ?? '')))->first()) {
+            if (preg_replace('/\D/', '', (string) $doEmail->cpf) === '') {
+                $doEmail->forceFill(['cpf' => $guest['cpf']])->save();
+            }
+            if (blank($doEmail->phone) && ! empty($guest['phone'])) {
+                $doEmail->forceFill(['phone' => $guest['phone']])->save();
             }
 
-            return $semCpf;
+            return $doEmail;
         }
 
         // Pedido 2026-10-10: quem compra sem conta recebe uma senha

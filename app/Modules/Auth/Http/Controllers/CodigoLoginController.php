@@ -35,6 +35,7 @@ class CodigoLoginController extends Controller
         }
 
         return Inertia::render('Auth/CodigoLogin', [
+            'authPrefix' => $request->is('kora-zap/*') ? '/kora-zap' : '',
             'email' => self::mascararEmail($user->email),
             'validadeMinutos' => $codigoLogin->validadeMinutos(),
             'lembrarDias' => $codigoLogin->lembrarDias(),

@@ -28,7 +28,11 @@ class AuthenticatedSessionController extends Controller
     public function create(): Response
     {
         return Inertia::render('Auth/Login', [
+            'authPrefix' => request()->is('kora-zap/*') ? '/kora-zap' : '',
             'canResetPassword' => true,
+            // Quem chega pelo app de celular das conversas (/admin/app/whatsapp)
+            // já vem com "Lembrar de mim" marcado (29/11/2026).
+            'lembrarPadrao' => str_contains((string) session('url.intended'), '/admin/app/'),
         ]);
     }
 
@@ -49,7 +53,7 @@ class AuthenticatedSessionController extends Controller
 
             CodigoLoginController::enviarCodigo($codigoLogin, $user, 'email');
 
-            return redirect()->route('entrar.codigo');
+            return redirect()->to($request->is('kora-zap/*') ? '/kora-zap/entrar/codigo' : route('entrar.codigo'));
         }
 
         Auth::guard('web')->login($user, $request->boolean('remember'));
@@ -65,6 +69,16 @@ class AuthenticatedSessionController extends Controller
     public function concluirLogin(Request $request, User $user, LowStockAlertService $lowStockAlert): HttpResponse
     {
         $isAdmin = $user->role === User::ROLE_ADMIN;
+        if ($request->is('kora-zap/*')) {
+            $intended = (string) $request->session()->pull('url.intended', '/kora-zap');
+            $parts = parse_url($intended);
+            $path = $parts['path'] ?? '';
+            $safe = $parts !== false && !isset($parts['user'], $parts['pass'])
+                && (!isset($parts['host']) || ($parts['host'] === $request->getHost() && ($parts['scheme'] ?? '') === $request->getScheme() && ($parts['port'] ?? $request->getPort()) === $request->getPort()))
+                && ($path === '/kora-zap' || str_starts_with($path, '/kora-zap/'))
+                && !str_contains($path, '..') && !str_contains($intended, '\\');
+            return redirect()->to($safe ? $path.(isset($parts['query']) ? '?'.$parts['query'] : '') : '/kora-zap');
+        }
 
         // Correção 2026-10-22: em kazakora.com o nginx bloqueia /admin (404),
         // o painel mora em painel.kazakora.com. Admin que entra pela loja vai
@@ -136,6 +150,6 @@ class AuthenticatedSessionController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        return redirect()->route('catalogo.inicio');
+        return redirect()->to($request->is('kora-zap/*') ? '/kora-zap/entrar' : route('catalogo.inicio'));
     }
 }

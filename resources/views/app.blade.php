@@ -2,7 +2,17 @@
 <html lang="{{ str_replace('_', '-', app()->getLocale()) }}">
     <head>
         <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1">
+        {{-- App de celular das conversas (Kora Zap, 29/11/2026): tela até a borda (safe-area do iPhone)
+             e o teclado do Android encolhe a tela em vez de cobrir o campo de mensagem. --}}
+        @php
+            $koraZap = request()->is('kora-zap', 'kora-zap/*');
+            $appCelular = $koraZap || request()->is('admin/app/whatsapp') || request()->is('admin/app/whatsapp/*');
+        @endphp
+        @if ($appCelular)
+            <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+        @else
+            <meta name="viewport" content="width=device-width, initial-scale=1">
+        @endif
 
         {{-- Verificação de propriedade do domínio no Norton Safe Web (pedido do Lira, 2026-10-23). --}}
         <meta name="norton-safeweb-site-verification" content="77EVMTMGAB7-91DHNRR4XGA1S26545597MEHYHHH7AT1758N5UGGNBO9359JJ35T2CZ0X93SDBOGZTQ333Y-72UD-SD1TZQJOXV6ZQUSV1-XP5X3D9TQOHC4GSTIA1ZF" />
@@ -23,7 +33,7 @@
 
         {{-- SEO no HTML inicial (pedido 2026-10-12): o Google lê isto antes de rodar o JavaScript.
              Canonical sem parâmetros (busca e filtros apontam para a página limpa). --}}
-        @unless (request()->is('admin*'))
+        @unless ($koraZap || request()->is('admin*'))
             @php
                 $canonical = rtrim(config('app.url'), '/').'/'.ltrim(request()->path() === '/' ? '' : request()->path(), '/');
                 // Variação é a mesma página do produto pai: canônica aponta para o pai.
@@ -119,12 +129,24 @@
 
         {{-- Favicon (Admin > Banners > Logos e favicon; padrão: laranja com logo branca). --}}
         @php($marca = rescue(fn () => \App\Support\Marca::urls(), ['favicon' => '/images/marca/favicon-32.png', 'faviconTipo' => 'image/png'], false))
-        <link rel="icon" type="{{ $marca['faviconTipo'] }}" href="{{ $marca['favicon'] }}">
-        <link rel="apple-touch-icon" href="{{ str_starts_with($marca['favicon'], '/images/marca/') ? '/images/marca/favicon-180.png' : $marca['favicon'] }}">
+        <link rel="icon" type="{{ $koraZap ? 'image/png' : $marca['faviconTipo'] }}" href="{{ $koraZap ? '/kora-zap/icons/icon-192.png' : $marca['favicon'] }}">
+        @if ($appCelular)
+            {{-- PWA instalável (Android e iPhone): manifesto, ícone e barra de status do app. --}}
+            <link rel="manifest" href="{{ $koraZap ? '/kora-zap' : '/admin/app/whatsapp' }}/manifest.webmanifest">
+            <meta name="theme-color" content="#008069">
+            <meta name="mobile-web-app-capable" content="yes">
+            <meta name="apple-mobile-web-app-capable" content="yes">
+            <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+            <meta name="apple-mobile-web-app-title" content="Kora Zap">
+            <meta name="robots" content="noindex, nofollow">
+            <link rel="apple-touch-icon" href="{{ $koraZap ? '/kora-zap/icons' : '/images/app-whatsapp' }}/apple-touch-icon.png">
+        @else
+            <link rel="apple-touch-icon" href="{{ str_starts_with($marca['favicon'], '/images/marca/') ? '/images/marca/favicon-180.png' : $marca['favicon'] }}">
+        @endif
 
         {{-- Fontes do Google servidas pelo próprio site, dentro do app.css (resources/css/fontes-google.css).
              A da loja (IBM Plex Sans) é pedida já aqui, sem esperar o CSS chegar. --}}
-        @unless (request()->is('admin*'))
+        @unless ($koraZap || request()->is('admin*'))
             <link rel="preload" as="font" type="font/woff2" crossorigin href="{{ \Illuminate\Support\Facades\Vite::asset('resources/fonts/google/ibm-plex-sans-variavel-latin.woff2') }}">
             {{-- Desempenho (pedido 2026-10-21, PageSpeed): na loja, o CSS não trava
                  a primeira pintura. A tela de abertura (estilo próprio, abaixo) cobre a página
@@ -163,7 +185,7 @@
         @if (is_array($medicao) && ! empty($medicao['p']))
             <script src="/js/kzm.js?v={{ @filemtime(public_path('js/kzm.js')) }}" defer data-p="{{ $medicao['p'] }}" data-pg="{{ $medicao['pg'] }}" data-l="pt"></script>
         @endif
-        @vite(['resources/css/app.css', 'resources/js/app.js'])
+        @vite(['resources/css/app.css', 'resources/js/app.js'], $koraZap ? 'kora-zap/build' : 'build')
         @inertiaHead
     </head>
     {{-- Sem a margem padrão do navegador antes do CSS da loja chegar (ele carrega sem travar): a página
@@ -172,7 +194,7 @@
         <style>body{margin:0}</style>
         {{-- Tela de abertura (pedido 2026-10-10): logo + carregando até a loja
              montar; some sozinha (resources/js/app.js). Fora do admin. --}}
-        @unless (request()->is('admin*'))
+        @unless ($koraZap || request()->is('admin*'))
             <div id="tela-abertura" aria-hidden="true">
                 <style>
                     #tela-abertura { position: fixed; inset: 0; z-index: 9999; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; background: #fff; transition: opacity .35s ease, visibility .35s ease; }

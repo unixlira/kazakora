@@ -1,11 +1,14 @@
 <script setup>
-import { Link } from '@inertiajs/vue3';
+import { Link, usePage } from '@inertiajs/vue3';
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
 const props = defineProps({
+    authPrefix: { type: String, default: '' },
     // 'cadastro' troca o título do painel; as outras telas (entrar, senha) usam o de quem volta.
     modo: { type: String, default: 'entrar' },
 });
+const page = usePage();
+const koraZap = computed(() => props.authPrefix === '/kora-zap' || page.props.authPrefix === '/kora-zap');
 
 // Produtos campeões em uso numa casa de verdade (fotos geradas a partir da foto real do produto).
 const cenas = [
@@ -34,8 +37,9 @@ onBeforeUnmount(() => clearInterval(timer));
     <div class="storefront-shell flex min-h-screen bg-store-bg font-store text-store-fg">
         <!-- Form side -->
         <div class="flex w-full flex-col items-center justify-center bg-store-bg-raised px-4 py-12 lg:w-1/2">
-            <Link href="/" class="mb-8 no-underline">
-                <picture>
+            <Link :href="koraZap ? '/kora-zap/' : '/'" class="mb-8 no-underline">
+                <img v-if="koraZap" src="/kora-zap/icons/icon-192.png" alt="Kora Zap" class="h-12 w-12">
+                <picture v-else>
                     <source media="(prefers-color-scheme: dark)" :srcset="$page.props.marca?.logoRodape">
                     <img :src="$page.props.marca?.logoNav ?? '/images/marca/logo-nav.webp'" alt="KazaKora" class="h-9 w-auto">
                 </picture>
@@ -47,7 +51,7 @@ onBeforeUnmount(() => clearInterval(timer));
         </div>
 
         <!-- Produtos da loja em casa -->
-        <div class="relative hidden w-1/2 overflow-hidden bg-[#140d1e] lg:block" aria-hidden="true">
+        <div v-if="!koraZap" class="relative hidden w-1/2 overflow-hidden bg-[#140d1e] lg:block" aria-hidden="true">
             <img v-for="(cena, i) in cenas" :key="cena.imagem" :src="cena.imagem" alt=""
                 :loading="i === 0 ? 'eager' : 'lazy'" :fetchpriority="i === 0 ? 'high' : 'auto'"
                 class="absolute inset-0 h-full w-full object-cover transition-opacity duration-[1500ms] ease-in-out"

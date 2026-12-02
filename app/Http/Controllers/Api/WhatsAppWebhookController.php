@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
+use App\Modules\WhatsApp\Jobs\AvisarCelularMensagemRecebida;
 use App\Modules\WhatsApp\Jobs\ChamarAtendentePedido;
 use App\Modules\Cart\Support\Sequencia\ParadasSequencia;
 use App\Modules\Marketing\Support\ForaDoMarketing;
@@ -12,11 +13,13 @@ use App\Modules\WhatsApp\Jobs\ResponderConfirmacaoPedido;
 use App\Modules\WhatsApp\Models\WhatsAppConversation;
 use App\Modules\WhatsApp\Models\WhatsAppMessage;
 use App\Modules\WhatsApp\Services\WhatsAppOutbox;
+use App\Modules\WhatsApp\Support\AvisoNoCelular;
 use App\Modules\WhatsApp\Support\WhatsAppNumeros;
 use App\Modules\WhatsApp\Support\WhatsAppSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
@@ -277,6 +280,10 @@ class WhatsAppWebhookController extends Controller
                     ->where('conversation_id', $conversation->id)
                     ->where('wa_message_id', $message['reaction']['message_id'] ?? null)
                     ->update(['updated_at' => now()]);
+            } elseif (AvisoNoCelular::ativo()) {
+                // Aviso no celular (app de conversas, 29/11/2026): na fila, depois do
+                // commit. Qualquer falha aqui só vai pro log; o webhook segue com 200.
+                rescue(fn () => Bus::dispatch(new AvisarCelularMensagemRecebida($stored->id)), report: true);
             }
         }
 

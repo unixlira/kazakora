@@ -4,8 +4,14 @@ import AuthLayout from '@/Shared/Layouts/AuthLayout.vue';
 import InputError from '@/Shared/Components/InputError.vue';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 
-defineProps({
+const props = defineProps({
+    authPrefix: { type: String, default: '' },
     canResetPassword: {
+        type: Boolean,
+        default: false,
+    },
+    // Veio do app de celular das conversas: "Lembrar de mim" já marcado.
+    lembrarPadrao: {
         type: Boolean,
         default: false,
     },
@@ -14,13 +20,13 @@ defineProps({
 const form = useForm({
     email: '',
     password: '',
-    remember: false,
+    remember: props.lembrarPadrao,
 });
 
 const inputClass = 'mt-1 w-full rounded-lg border border-store-border-strong bg-store-bg-raised px-3 py-2 text-sm focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent';
 
 const submit = () => {
-    form.post('/entrar', {
+    form.post(`${props.authPrefix}/entrar`, {
         onFinish: () => form.reset('password'),
     });
 };
@@ -29,7 +35,7 @@ const submit = () => {
 <template>
     <Head title="Entrar" />
 
-    <AuthLayout>
+    <AuthLayout :auth-prefix="authPrefix">
         <h1 class="font-display text-xl font-semibold">Entrar</h1>
 
         <form class="mt-6 space-y-4" @submit.prevent="submit">
@@ -64,7 +70,7 @@ const submit = () => {
                     Lembrar-me
                 </label>
 
-                <Link v-if="canResetPassword" href="/esqueci-senha" class="font-medium text-store-accent hover:underline">
+                <Link v-if="canResetPassword && !authPrefix" href="/esqueci-senha" class="font-medium text-store-accent hover:underline">
                     Esqueceu a senha?
                 </Link>
             </div>
@@ -78,7 +84,7 @@ const submit = () => {
             </button>
         </form>
 
-        <p class="mt-6 text-center text-sm text-store-fg-muted">
+        <p v-if="!authPrefix" class="mt-6 text-center text-sm text-store-fg-muted">
             Não tem uma conta?
             <Link href="/cadastro" class="font-medium text-store-accent hover:underline">Cadastre-se</Link>
         </p>

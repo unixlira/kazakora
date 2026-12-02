@@ -6,6 +6,7 @@ import { computed, ref } from 'vue';
 
 // Segunda etapa do login do admin (2026-11-25): código de 6 dígitos por e-mail.
 const props = defineProps({
+    authPrefix: { type: String, default: '' },
     email: { type: String, required: true },
     validadeMinutos: { type: Number, default: 10 },
     lembrarDias: { type: Number, default: 30 },
@@ -23,13 +24,13 @@ const form = useForm({
 const inputClass = 'mt-1 w-full rounded-lg border border-store-border-strong bg-store-bg-raised px-3 py-2 text-center font-mono text-2xl tracking-[0.5em] focus:border-store-accent focus:outline-none focus:ring-1 focus:ring-store-accent';
 
 const submit = () => {
-    form.post('/entrar/codigo', {
+    form.post(`${props.authPrefix}/entrar/codigo`, {
         onError: () => form.reset('codigo'),
     });
 };
 
 const reenviar = () => {
-    router.post('/entrar/codigo/reenviar', {}, {
+    router.post(`${props.authPrefix}/entrar/codigo/reenviar`, {}, {
         preserveScroll: true,
         onStart: () => { reenviando.value = true; },
         onFinish: () => { reenviando.value = false; },
@@ -93,7 +94,7 @@ const reenviar = () => {
             >
                 Reenviar código
             </button>
-            <Link href="/entrar" class="text-store-fg-muted hover:underline">Voltar</Link>
+            <Link :href="`${props.authPrefix}/entrar`" class="text-store-fg-muted hover:underline">Voltar</Link>
         </div>
     </AuthLayout>
 </template>

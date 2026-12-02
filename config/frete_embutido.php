@@ -99,5 +99,8 @@ return [
     // (629,00/297,90 e 1.299,00/730,00) em qualquer CEP. A loja paga o frete da caixa.
     // 344-BOMBAAR-4EM1 = o próprio Compressor 4 em 1 (413), pedido do Lira 26/11/2026 ao
     // desfazer as 3 opções: "de R$ 435,52 por R$ 297,00" fixo em qualquer CEP, nas duas lojas.
-    'skus_preco_fixo' => ['FK-KIT-COMPRESSOR-REPARO-CATRACA', 'FK-KIT-MACACO-ELET-5T', '344-BOMBAAR-4EM1'],
+    // BRI-CAN-3D-0001/0002 = Canetas Mágicas 3D (1 kit e 2 kits), pedido do Lira 02/12/2026:
+    // 99,90 e 169,90 fixos em qualquer CEP, iguais ao carrossel da página. Vai pelo SKU porque
+    // o id do produto é outro no homolog e na produção.
+    'skus_preco_fixo' => ['FK-KIT-COMPRESSOR-REPARO-CATRACA', 'FK-KIT-MACACO-ELET-5T', '344-BOMBAAR-4EM1', 'BRI-CAN-3D-0001', 'BRI-CAN-3D-0002'],
 ];

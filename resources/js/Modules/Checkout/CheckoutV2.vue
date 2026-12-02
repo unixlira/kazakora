@@ -1686,7 +1686,8 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                                  Desde 2026-11-24 são 3 cards lado a lado (também no celular), para o botão de finalizar aparecer
                                  sem rolar. O texto longo de cada forma foi para o quadro de detalhe abaixo. O selo do desconto
                                  segue o da FerraKora (verde #00843f, letra branca), agora redondo no canto do card. -->
-                            <div class="mt-4 grid grid-cols-3 gap-2" role="group" aria-label="Forma de pagamento">
+                            <!-- Sem boleto (02/12/2026) ficam 2 cards: cada um com metade da largura, sem espaço vazio. -->
+                            <div class="mt-4 grid gap-2" :class="opcoesPagamento.length === 2 ? 'grid-cols-2' : 'grid-cols-3'" role="group" aria-label="Forma de pagamento">
                                 <button v-for="opcao in opcoesPagamento" :key="opcao.id" type="button"
                                     class="relative flex min-w-0 flex-col items-center justify-start rounded-2xl border-2 px-1.5 pb-2.5 pt-3 text-center transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"
                                     :class="metodo === opcao.id ? 'border-emerald-500 bg-emerald-50 shadow-[0_2px_8px_rgba(16,185,129,0.25)]' : 'border-slate-200 bg-white hover:border-slate-300'"

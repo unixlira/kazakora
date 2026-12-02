@@ -1713,6 +1713,29 @@ class ShopeeDriver extends AbstractMarketplaceDriver
 
         $status = $result['response']['result_list'][0]['status'] ?? null;
 
+        // BUG REAL 2026-12-02 (pedido #4920): a Shopee devolveu o documento
+        // de envio como FAILED e a gente só esperava READY, sem nunca pedir
+        // de novo — 4h de tentativas e nenhuma etiqueta. FAILED não resolve
+        // sozinho: pede para gerar outra vez (com o rastreio) e a próxima
+        // tentativa do CheckShipmentLabelJob baixa quando ficar READY.
+        if ($status === 'FAILED') {
+            Log::channel('shopee')->warning('shopee.shipping_document.failed_recriando', ['order_sn' => $order->external_order_id]);
+
+            try {
+                $tracking = $this->client->get('/api/v2/logistics/get_tracking_number', ['order_sn' => $order->external_order_id]);
+                $this->client->post('/api/v2/logistics/create_shipping_document', [
+                    'order_list' => [array_filter([
+                        'order_sn' => $order->external_order_id,
+                        'tracking_number' => $tracking['response']['tracking_number'] ?? null,
+                        'shipping_document_type' => 'THERMAL_AIR_WAYBILL',
+                    ])],
+                ]);
+            } catch (ShopeeException) {
+            }
+
+            return ['ready' => false, 'contents' => null, 'content_type' => null];
+        }
+
         if ($status !== 'READY') {
             return ['ready' => false, 'contents' => null, 'content_type' => null];
         }

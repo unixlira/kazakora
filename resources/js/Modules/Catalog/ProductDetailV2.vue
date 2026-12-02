@@ -49,6 +49,8 @@ const props = defineProps({
     // Total, média e quantidade por estrela de todas as avaliações (a lista
     // vem em partes desde a tarefa 3878, 06/11).
     reviewsResumo: { type: Object, default: null },
+    // Fotos dos clientes para o carrossel da seção de avaliações (01/12/2026), cada uma com a avaliação dela.
+    fotosAvaliacoes: { type: Array, default: () => [] },
     shippingMethods: { type: Array, default: () => [] },
     isFavorite: { type: Boolean, default: false },
     canReview: { type: Boolean, default: false },
@@ -828,12 +830,47 @@ const ehCelular = typeof window !== 'undefined' && window.matchMedia?.('(max-wid
 // na árvore de Natal); o "Carregar mais" busca as próximas 12 no servidor.
 const avaliacoesVisiveis = ref(ehCelular ? 6 : 20);
 const listaAvaliacoes = ref([...props.reviews]);
-const totalAvaliacoes = computed(() => props.reviewsResumo?.total ?? listaAvaliacoes.value.length);
+// Seletor de ordem da seção (01/12/2026): "relevantes" é a ordem de sempre (com foto e comentário
+// primeiro) e já vem na página; "recentes" e "com_fotos" vêm do servidor, com o total de cada uma.
+const ordemAvaliacoes = ref('relevantes');
+const totalDaOrdem = ref(null);
+const totalAvaliacoes = computed(() => (ordemAvaliacoes.value === 'relevantes' ? null : totalDaOrdem.value)
+    ?? props.reviewsResumo?.total ?? listaAvaliacoes.value.length);
 const buscandoAvaliacoes = ref(false);
 watch(() => props.reviews, (lista) => {
     listaAvaliacoes.value = [...lista];
     avaliacoesVisiveis.value = ehCelular ? 6 : 20;
+    ordemAvaliacoes.value = 'relevantes';
+    totalDaOrdem.value = null;
 });
+const opcoesDeOrdem = computed(() => [
+    { valor: 'relevantes', rotulo: 'Mais relevantes' },
+    { valor: 'recentes', rotulo: 'Mais recentes' },
+    ...(Number(props.reviewsResumo?.comFotos ?? 0) > 0 ? [{ valor: 'com_fotos', rotulo: 'Com fotos' }] : []),
+]);
+const trocarOrdem = async () => {
+    const ordem = ordemAvaliacoes.value;
+    avaliacoesVisiveis.value = ehCelular ? 6 : 20;
+    avaliacoesAbertas.value = {};
+    if (ordem === 'relevantes') {
+        listaAvaliacoes.value = [...props.reviews];
+        totalDaOrdem.value = null;
+        return;
+    }
+    buscandoAvaliacoes.value = true;
+    try {
+        const response = await fetch(`/produtos/${props.product.slug}/avaliacoes?ordem=${ordem}&pular=0&quantidade=20`, { headers: { Accept: 'application/json' } });
+        if (!response.ok) return;
+        const dados = await response.json();
+        if (ordemAvaliacoes.value !== ordem) return;
+        listaAvaliacoes.value = dados.avaliacoes ?? [];
+        totalDaOrdem.value = Number(dados.total ?? listaAvaliacoes.value.length);
+    } catch {
+        return;
+    } finally {
+        buscandoAvaliacoes.value = false;
+    }
+};
 const reviewsNaTela = computed(() => listaAvaliacoes.value.slice(0, avaliacoesVisiveis.value));
 const avaliacoesRestantes = computed(() => Math.max(0, totalAvaliacoes.value - avaliacoesVisiveis.value));
 const carregarMaisAvaliacoes = async () => {
@@ -842,7 +879,8 @@ const carregarMaisAvaliacoes = async () => {
     if (faltam > 0) {
         buscandoAvaliacoes.value = true;
         try {
-            const response = await fetch(`/produtos/${props.product.slug}/avaliacoes?pular=${listaAvaliacoes.value.length}`, { headers: { Accept: 'application/json' } });
+            const ordem = ordemAvaliacoes.value === 'relevantes' ? '' : `&ordem=${ordemAvaliacoes.value}`;
+            const response = await fetch(`/produtos/${props.product.slug}/avaliacoes?pular=${listaAvaliacoes.value.length}${ordem}`, { headers: { Accept: 'application/json' } });
             if (!response.ok) return;
             const dados = await response.json();
             const ids = new Set(listaAvaliacoes.value.map((review) => review.id));
@@ -870,6 +908,21 @@ const ehVideo = (midia) => /\.(mp4|mov|webm|m4v)(\?|$)/i.test(midia?.image_url ?
 const fotoAberta = ref(null);
 // `largo`: imagem horizontal (quadro dos livros) abre maior que a foto da avaliação.
 const abrirFoto = (imagens, indice, largo = false) => { fotoAberta.value = { imagens, indice, largo }; };
+// Foto de um cartão de avaliação: o lightbox mostra junto o nome, as estrelas e o texto dela.
+const comAvaliacao = (review) => (review.images ?? []).map((image) => ({
+    ...image,
+    avaliacao: { id: review.id, nome: review.reviewer_display_name, rating: Number(review.rating), comment: review.comment },
+}));
+const abrirFotoDaAvaliacao = (review, indice) => abrirFoto(comAvaliacao(review), indice);
+// Carrossel de fotos dos clientes (01/12/2026): cada foto já vem com a avaliação de onde saiu.
+const fotosCarrossel = computed(() => props.fotosAvaliacoes ?? []);
+const legendaAberta = computed(() => fotoAberta.value?.imagens?.[fotoAberta.value.indice]?.avaliacao ?? null);
+// "Escrever avaliação": quem comprou e ainda não avaliou abre o formulário daqui; os outros vão para
+// "Avaliar compras" (login e a lista do que comprou). Quem já avaliou não vê o botão.
+const podeEscrever = computed(() => props.canReview && !props.hasReviewed);
+const linkEscrever = computed(() => (props.hasReviewed || podeEscrever.value ? null : '/avaliar'));
+// Nota com vírgula, como no resto da loja ("5,0").
+const notaFormatada = computed(() => ratingAvg.value.toFixed(1).replace('.', ','));
 
 // Quadro dos livros: imagem do grupo (admin) ou a padrão das costas.
 const livrosQuadroSrc = computed(() => props.livrosQuadro || '/images/promocoes/livros-revista-cama.webp');
@@ -1581,54 +1634,82 @@ const escolherKit = (kit, rolar = false) => {
                     </details>
                 </section>
 
-                <!-- AVALIAÇÕES (largura total) -->
-                <section v-if="showReviews" id="avaliacoes" class="card largura-total" data-kzm="avaliacoes">
-                    <!-- Página de brinquedo: cabeçalho da seção como na referência; os cartões são os da loja. -->
-                    <header v-if="brinquedo" class="pb-aval-cab">
-                        <p class="pb-eyebrow">Avaliações reais de clientes</p>
-                        <h2 class="pb-h2">Quem comprou, <em class="cor-verde">aprovou</em></h2>
+                <!-- AVALIAÇÕES (largura total). Seção no estilo da página do fornecedor dos Blocos Magnéticos
+                     (pedido do Lira 01/12/2026): sobretítulo, "Quem comprou, aprovou", carrossel com as fotos dos
+                     clientes, nota grande, barras por estrela, botão e ordem, resumo e os cartões (sem data). -->
+                <section v-if="showReviews" id="avaliacoes" class="card largura-total av-sec" data-kzm="avaliacoes">
+                    <header class="av-cab">
+                        <p class="av-sobre">
+                            <span v-if="brinquedo" class="av-icones" aria-hidden="true"><Cubo cor="laranja" :tamanho="16" /><Cubo cor="amarelo" :tamanho="16" /><Cubo cor="azul" :tamanho="16" /></span>
+                            <span v-else class="av-icones av-icones-estrela" aria-hidden="true"><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i></span>
+                            Avaliações reais de clientes
+                        </p>
+                        <h2 class="av-titulo">Quem comprou, <em>aprovou</em></h2>
                     </header>
-                    <div class="aval-topo">
-                        <div class="aval-resumo">
-                            <h2>Avaliações de Clientes</h2>
-                            <div v-if="reviews.length" class="aval-media">
-                                <span class="caixa-nota">{{ ratingAvg.toFixed(2) }}</span>
-                                <div>
-                                    <span class="estrelas"><i v-for="n in 5" :key="n" :class="n <= stars(ratingAvg) ? 'fas fa-star' : 'far fa-star'"></i></span>
-                                    <div class="base">Baseado em {{ reviewsCount }} avaliaç{{ reviewsCount === 1 ? 'ão' : 'ões' }}</div>
-                                </div>
-                            </div>
-                            <button v-if="canReview && !hasReviewed" type="button" class="btn-sec pequeno" @click="showReviewModal = true">Avaliar produto</button>
-                        </div>
-                        <div v-if="reviews.length" class="aval-barras">
-                            <div v-for="row in ratingRows" :key="row.star" class="barra-linha">
-                                <span class="estrelas"><i v-for="n in 5" :key="n" :class="n <= row.star ? 'fas fa-star' : 'far fa-star'"></i></span>
-                                <span class="trilho"><span :style="{ width: row.percent + '%' }"></span><em>{{ row.percent }}%</em></span>
-                                <span class="qtd-aval">{{ row.count }}</span>
-                            </div>
-                        </div>
+
+                    <!-- Fotos dos clientes: rolam de lado com o dedo (só o carrossel rola); o toque abre a foto grande com a avaliação. -->
+                    <div v-if="fotosCarrossel.length" class="av-carrossel" role="list" aria-label="Fotos dos clientes">
+                        <button v-for="(foto, indice) in fotosCarrossel" :key="foto.id" type="button" class="av-foto" role="listitem"
+                            :aria-label="`${ehVideo(foto) ? 'Assistir vídeo' : 'Ver foto'} de ${foto.avaliacao?.nome ?? 'cliente'}`" @click="abrirFoto(fotosCarrossel, indice)">
+                            <img v-if="!ehVideo(foto) || foto.thumb_url" :src="foto.thumb_url || miniaturaAvaliacao(foto.image_url)" alt="" width="120" height="120" loading="lazy" decoding="async">
+                            <span v-else class="video-sem-capa"></span>
+                            <span v-if="ehVideo(foto)" class="play-video" aria-hidden="true"><i class="fas fa-play"></i></span>
+                        </button>
                     </div>
 
-                    <div v-if="reviews.length" class="aval-grade">
-                        <div v-for="review in reviewsNaTela" :key="review.id" class="aval-item">
+                    <div v-if="reviews.length" class="av-painel">
+                        <div class="av-nota">
+                            <strong>{{ notaFormatada }}</strong>
+                            <span class="av-estrelas" :aria-label="`Nota ${notaFormatada} de 5`"><i v-for="n in 5" :key="n" :class="n <= stars(ratingAvg) ? 'fas fa-star' : 'far fa-star'"></i></span>
+                            <span class="av-qtd">{{ reviewsCount }} avaliaç{{ reviewsCount === 1 ? 'ão' : 'ões' }}</span>
+                        </div>
+                        <div class="av-barras">
+                            <div v-for="row in ratingRows" :key="row.star" class="av-linha">
+                                <span class="av-n">{{ row.star }} <i class="fas fa-star" aria-hidden="true"></i></span>
+                                <span class="av-trilho"><span :style="{ width: row.percent + '%' }"></span></span>
+                                <span class="av-cont">{{ row.count }}</span>
+                            </div>
+                        </div>
+                        <div class="av-acoes">
+                            <button v-if="podeEscrever" type="button" class="av-btn" @click="showReviewModal = true">Escrever avaliação</button>
+                            <a v-else-if="linkEscrever" :href="linkEscrever" class="av-btn">Escrever avaliação</a>
+                            <label class="av-ordem">
+                                <span class="sr-only">Ordenar avaliações</span>
+                                <select v-model="ordemAvaliacoes" :disabled="buscandoAvaliacoes" @change="trocarOrdem">
+                                    <option v-for="opcao in opcoesDeOrdem" :key="opcao.valor" :value="opcao.valor">{{ opcao.rotulo }}</option>
+                                </select>
+                            </label>
+                        </div>
+                    </div>
+                    <div v-else-if="podeEscrever" class="av-acoes av-acoes-so">
+                        <button type="button" class="av-btn" @click="showReviewModal = true">Escrever avaliação</button>
+                    </div>
+
+                    <!-- Resumo escrito a partir das avaliações reais (products.resumo_avaliacoes); sem texto, some. -->
+                    <div v-if="reviews.length && reviewsResumo?.texto" class="av-resumo">
+                        <strong>Resumo das avaliações</strong>
+                        <p>{{ reviewsResumo.texto }}</p>
+                    </div>
+
+                    <div v-if="reviews.length" class="aval-grade av-grade" :aria-busy="buscandoAvaliacoes">
+                        <div v-for="review in reviewsNaTela" :key="review.id" class="aval-item av-card">
                             <span v-if="brinquedo && review.produto_rotulo" class="pb-aval-produto">{{ review.produto_rotulo }}</span>
-                            <div class="autor"><i class="fas fa-user"></i> {{ review.reviewer_display_name }}
+                            <div class="autor">{{ review.reviewer_display_name }}
                                 <!-- Avaliação do mesmo modelo trazida de outro marketplace (outra_loja = 1 no banco):
                                      linha de origem para não parecer compra na KazaKora (OK do Lira 19/11, tarefa 4215). -->
                                 <!-- Página de brinquedo sem o selo "outro marketplace" (pedido do Lira 25/11/2026, para ver o cartão sem ele). -->
                                 <span v-if="review.outra_loja && !brinquedo" class="selo-outra-loja">Comprador do mesmo modelo em outro marketplace</span>
                             </div>
-                            <div class="nota-data">
-                                <span class="estrelas"><i v-for="n in 5" :key="n" :class="n <= review.rating ? 'fas fa-star' : 'far fa-star'"></i></span>
-                            </div>
+                            <!-- Sem data no cartão (pedido do Lira 01/12/2026: "tira data"). -->
+                            <span class="av-estrelas pequenas" :aria-label="`Nota ${review.rating} de 5`"><i v-for="n in 5" :key="n" :class="n <= review.rating ? 'fas fa-star' : 'far fa-star'"></i></span>
                             <template v-if="review.comment">
                                 <p :class="{ 'texto-cortado': textoComprido(review) && !avaliacoesAbertas[review.id] }">{{ review.comment }}</p>
                                 <button v-if="textoComprido(review)" type="button" class="ver-mais" :aria-expanded="!!avaliacoesAbertas[review.id]"
                                     @click="avaliacoesAbertas[review.id] = !avaliacoesAbertas[review.id]">{{ avaliacoesAbertas[review.id] ? 'ver menos' : 'ver mais' }}</button>
                             </template>
                             <div v-if="review.images?.length" class="fotos-avaliacao">
-                                <button v-for="(image, indice) in review.images" :key="image.id" type="button" class="foto-btn"
-                                    :aria-label="`${ehVideo(image) ? 'Assistir vídeo' : 'Ver foto'} ${indice + 1} da avaliação`" @click="abrirFoto(review.images, indice)">
+                                <button v-for="(image, indice) in review.images" :key="image.id" type="button" class="foto-btn" :class="{ 'av-foto-grande': indice === 0 }"
+                                    :aria-label="`${ehVideo(image) ? 'Assistir vídeo' : 'Ver foto'} ${indice + 1} da avaliação`" @click="abrirFotoDaAvaliacao(review, indice)">
                                     <img v-if="ehVideo(image) && image.thumb_url" :src="image.thumb_url" alt="" width="60" height="60" loading="lazy" decoding="async">
                                     <span v-else-if="ehVideo(image) && ehCelular" class="video-sem-capa"></span>
                                     <video v-else-if="ehVideo(image)" v-video-preguicoso :src="image.image_url + '#t=0.1'" muted playsinline preload="none"></video>
@@ -1656,6 +1737,12 @@ const escolherKit = (kit, rolar = false) => {
                         <img v-else :src="fotoAvaliacaoAmpliada(fotoAberta.imagens[fotoAberta.indice].image_url)" :alt="fotoAberta.imagens[fotoAberta.indice].alt ?? 'Foto da avaliação'" @click.self="fotoAberta.largo && fecharFoto()">
                         <button v-if="fotoAberta.imagens.length > 1" type="button" class="lb-seta lb-dir" aria-label="Próxima foto" @click="passarFoto(1)"><i class="fas fa-chevron-right"></i></button>
                         <span v-if="fotoAberta.imagens.length > 1" class="lb-contador">{{ fotoAberta.indice + 1 }} / {{ fotoAberta.imagens.length }}</span>
+                        <!-- Foto de cliente: nome, estrelas e texto da avaliação de onde ela veio (01/12/2026). -->
+                        <div v-if="legendaAberta" class="lb-legenda">
+                            <b>{{ legendaAberta.nome }}</b>
+                            <span class="lb-estrelas" :aria-label="`Nota ${legendaAberta.rating} de 5`"><i v-for="n in 5" :key="n" :class="n <= legendaAberta.rating ? 'fas fa-star' : 'far fa-star'"></i></span>
+                            <p v-if="legendaAberta.comment">{{ legendaAberta.comment }}</p>
+                        </div>
                     </div>
                 </Teleport>
 
@@ -2073,6 +2160,104 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 .aval-lightbox .lb-esq { left: 10px; top: 50%; transform: translateY(-50%); }
 .aval-lightbox .lb-dir { right: 10px; top: 50%; transform: translateY(-50%); }
 .aval-lightbox .lb-contador { position: absolute; bottom: 18px; left: 50%; transform: translateX(-50%); color: #fff; font-size: 13px; opacity: .85; }
+/* Legenda da foto de cliente no lightbox: nome, estrelas e texto da avaliação (01/12/2026). */
+.aval-lightbox:has(.lb-legenda) { padding-bottom: 150px; }
+.aval-lightbox:has(.lb-legenda) img, .aval-lightbox:has(.lb-legenda) video { max-height: calc(100vh - 220px); }
+.aval-lightbox:has(.lb-legenda) .lb-contador { top: 26px; bottom: auto; }
+.aval-lightbox .lb-legenda { position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); width: min(92vw, 620px); max-height: 124px; overflow-y: auto; padding: 12px 14px; border-radius: 12px; background: rgba(255, 255, 255, .96); color: #1a1a1a; font: 400 14px/1.45 Nunito, Poppins, system-ui, sans-serif; text-align: left; }
+.aval-lightbox .lb-legenda b { display: block; font-weight: 700; }
+.aval-lightbox .lb-legenda p { margin: 4px 0 0; }
+.aval-lightbox .lb-estrelas { color: #f5a623; font-size: 12px; letter-spacing: 1px; }
+
+/* ---------- Seção de avaliações no estilo da referência (pedido do Lira 01/12/2026) ----------
+   Medidas da referência em 1440 px: fotos de 120 px com 8 px entre elas, nota de 130 px, barras de
+   8 px, botão e seletor de 170 px, resumo em caixa clara e cartões com borda e cantos de 18 px.
+   No celular os blocos empilham e só o carrossel rola de lado. */
+.pd2 .av-sec {
+    --av-ink: #1a1a1a; --av-muted: #6b7280; --av-linha: #ececec; --av-borda: #e3e3e3; --av-claro: #fafafa; --av-cinza: #efefef;
+    --av-estrela: #f5a623; --av-verde: #21a346; --av-sombra: #17182c; --av-vermelho: #ef4136; --av-btn: #1a1a1a; --av-btn-txt: #fff;
+    --av-display: Fredoka, 'Fredoka One', Poppins, system-ui, sans-serif;
+    min-width: 0; color: var(--av-ink);
+}
+.dark .pd2:not(.pg-brinquedo) .av-sec {
+    --av-ink: #f3f4f6; --av-muted: #9ca3af; --av-linha: #273042; --av-borda: #2c3548; --av-claro: #1a2130; --av-cinza: #1f2736;
+    --av-sombra: #000; --av-vermelho: #ff7a70; --av-btn: #f3f4f6; --av-btn-txt: #111827;
+}
+.pd2 .av-cab { display: flex; flex-direction: column; align-items: center; width: fit-content; max-width: 100%; margin: 0 0 18px; text-align: center; }
+.pd2 .av-sobre { display: inline-flex; align-items: center; gap: 8px; margin: 0 0 8px !important; color: var(--av-vermelho); font: 800 12px/1 Nunito, Poppins, system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase; }
+.pd2 .av-icones { display: inline-flex; gap: 0; }
+.pd2 .av-icones-estrela { gap: 2px; font-size: 11px; }
+.pd2 .av-icones-estrela i:nth-child(1) { color: var(--av-vermelho); }
+.pd2 .av-icones-estrela i:nth-child(2) { color: #ffc21a; }
+.pd2 .av-icones-estrela i:nth-child(3) { color: #2f80ed; }
+.pd2 h2.av-titulo { margin: 0 !important; color: var(--av-ink); font: 600 clamp(28px, 4.2vw, 46px)/1.15 var(--av-display); letter-spacing: -.015em; }
+.pd2 .av-titulo em { display: inline-block; margin: 0 .04em; padding: 0 .2em .04em; border-radius: .22em; background: var(--av-verde); color: #fff; font-style: normal; box-shadow: 0 .1em 0 var(--av-sombra); transform: rotate(-1.5deg); }
+
+.pd2 .av-carrossel { display: flex; gap: 8px; margin: 0 0 24px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; scrollbar-width: none; padding-bottom: 2px; }
+.pd2 .av-carrossel::-webkit-scrollbar { display: none; }
+.pd2 .av-foto { position: relative; flex: 0 0 120px; width: 120px; height: 120px; padding: 0; border: 0; border-radius: 8px; overflow: hidden; background: var(--av-cinza); cursor: zoom-in; scroll-snap-align: start; line-height: 0; }
+.pd2 .av-foto img, .pd2 .av-foto .video-sem-capa { width: 100%; height: 100%; object-fit: cover; border-radius: 0; }
+.pd2 .av-foto:focus-visible { outline-offset: -3px; }
+
+.pd2 .av-painel { display: grid; grid-template-columns: 130px minmax(0, 1fr) 170px; gap: 32px; align-items: center; margin: 0 0 20px; }
+.pd2 .av-nota { display: flex; flex-direction: column; align-items: center; gap: 4px; padding-right: 32px; border-right: 1px solid var(--av-linha); box-sizing: content-box; }
+.pd2 .av-nota strong { color: var(--av-ink); font: 700 48px/1 Nunito, Poppins, system-ui, sans-serif; }
+.pd2 .av-estrelas { color: var(--av-estrela); font-size: 18px; letter-spacing: 1px; white-space: nowrap; }
+.pd2 .av-estrelas.pequenas { font-size: 12px; }
+.pd2 .av-qtd { color: var(--av-muted); font-size: 13.6px; white-space: nowrap; }
+.pd2 .av-barras { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pd2 .av-linha { display: grid; grid-template-columns: 30px minmax(0, 1fr) 34px; gap: 8px; align-items: center; color: var(--av-ink); font-size: 13px; }
+.pd2 .av-n { white-space: nowrap; }
+.pd2 .av-n i { font-size: 9px; }
+.pd2 .av-trilho { position: relative; height: 8px; border-radius: 4px; background: var(--av-linha); overflow: hidden; }
+.pd2 .av-trilho > span { position: absolute; inset: 0 auto 0 0; border-radius: 4px; background: var(--av-estrela); }
+.pd2 .av-cont { text-align: left; }
+.pd2 .av-acoes { display: flex; flex-direction: column; gap: 10px; }
+.pd2 .av-acoes-so { max-width: 220px; margin: 0 0 20px; }
+.pd2 .av-btn { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 9px 16px; border: 0; border-radius: 8px; background: var(--av-btn); color: var(--av-btn-txt) !important; font: 600 14.4px/1.2 Nunito, Poppins, system-ui, sans-serif; text-decoration: none; cursor: pointer; transition: opacity .15s; }
+.pd2 .av-btn:hover { opacity: .88; }
+.pd2 .av-ordem select { width: 100%; min-height: 40px; padding: 8px 32px 8px 14px; border: 0; border-radius: 8px; background-color: var(--av-cinza); color: var(--av-ink); font: 400 14px/1.2 Nunito, Poppins, system-ui, sans-serif; cursor: pointer; }
+.pd2 .av-ordem select:disabled { opacity: .6; cursor: progress; }
+
+.pd2 .av-resumo { margin: 0 0 18px; padding: 12px 14px; border: 1px solid var(--av-linha); border-radius: 8px; background: var(--av-claro); color: var(--av-ink); font-size: 14.4px; line-height: 1.5; }
+.pd2 .av-resumo strong { display: block; margin-bottom: 2px; font-weight: 700; }
+.pd2 .av-resumo p { margin: 0 !important; }
+
+/* Cartões: borda clara, cantos de 18 px, nome, estrelas, texto e fotos (a primeira grande). */
+.pd2 .av-sec .aval-grade.av-grade { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 14px; align-items: start; }
+.pd2 .av-sec .aval-item.av-card { display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 1px solid var(--av-borda); border-radius: 18px; background: var(--av-claro); box-shadow: none; color: var(--av-ink); font-size: 14.7px; }
+.pd2 .av-sec .aval-item.av-card:hover { box-shadow: none; }
+.pd2 .av-card .autor { color: var(--av-ink); font-weight: 600; }
+.pd2 .av-card p { margin: 0 !important; font-weight: 400; line-height: 1.5; }
+.pd2 .av-card .fotos-avaliacao { margin: 4px 0 0; }
+.pd2 .av-card .foto-btn.av-foto-grande { flex: 0 0 100%; border-radius: 8px; overflow: hidden; background: var(--av-cinza); }
+.pd2 .av-card .av-foto-grande img, .pd2 .av-card .av-foto-grande video, .pd2 .av-card .av-foto-grande .video-sem-capa { width: 100%; height: 200px; object-fit: contain; border-radius: 0; background: var(--av-cinza); }
+.pd2 .av-card .fotos-avaliacao .foto-btn:not(.av-foto-grande) img, .pd2 .av-card .fotos-avaliacao .foto-btn:not(.av-foto-grande) video { width: 64px; height: 64px; border-radius: 6px; }
+
+@media (max-width: 1023px) {
+    .pd2 .av-painel { grid-template-columns: 120px minmax(0, 1fr) 160px; gap: 20px; }
+    .pd2 .av-nota { padding-right: 20px; }
+    .pd2 .av-sec .aval-grade.av-grade { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 767px) {
+    .pd2 .av-cab { width: 100%; }
+    .pd2 h2.av-titulo { font-size: clamp(26px, 7.6vw, 32px); }
+    .pd2 .av-sobre { font-size: 11px; letter-spacing: .12em; }
+    /* O carrossel vai até a borda do cartão e só ele rola de lado. */
+    .pd2 .av-carrossel { margin-left: -20px; margin-right: -20px; padding: 0 20px 2px; scroll-padding: 0 20px; }
+    .pd2 .av-foto { flex-basis: 112px; width: 112px; height: 112px; }
+    .pd2 .av-painel { grid-template-columns: 1fr; gap: 16px; }
+    .pd2 .av-nota { padding: 0; border: 0; }
+    .pd2 .av-nota strong { font-size: 64px; }
+    .pd2 .av-estrelas { font-size: 28px; }
+    .pd2 .av-qtd { font-size: 15px; }
+    .pd2 .av-linha { font-size: 14px; }
+    .pd2 .av-acoes-so { max-width: none; }
+    .pd2 .av-sec .aval-grade.av-grade { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+    .pd2 .av-sec .aval-item.av-card { padding: 14px; font-size: 14.5px; }
+    .pd2 .av-card .av-foto-grande img, .pd2 .av-card .av-foto-grande video, .pd2 .av-card .av-foto-grande .video-sem-capa { height: 220px; }
+    .pd2 .av-card .fotos-avaliacao .foto-btn:not(.av-foto-grande) img, .pd2 .av-card .fotos-avaliacao .foto-btn:not(.av-foto-grande) video { width: 64px; height: 64px; }
+}
 
 .pd2 details { border-bottom: 1px solid #d5d8dc; }
 .dark .pd2 details { border-color: var(--line); }

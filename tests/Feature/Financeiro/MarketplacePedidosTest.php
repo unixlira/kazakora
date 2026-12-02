@@ -250,7 +250,7 @@ class MarketplacePedidosTest extends TestCase
         $this->actingAs($admin)->get('/admin/painel/marketplaces/shopee?periodo=personalizado&de=2026-11-01&ate=2026-11-30')
             ->assertOk()
             ->assertInertia(fn ($page) => $page
-                ->component('Admin/MarketplacePedidos/Index')
+                ->component('Admin/MarketplacePedidos/Index', false)
                 ->where('canal.chave', 'shopee')
                 ->where('totais.pedidos', 2)
                 ->has('pedidos.data', 2)

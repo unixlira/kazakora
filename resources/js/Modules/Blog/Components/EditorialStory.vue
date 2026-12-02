@@ -4,8 +4,10 @@ import InlineVideo from './InlineVideo.vue';
 import ContextualProducts from './ContextualProducts.vue';
 import SocialActions from './SocialActions.vue';
 import { typeLabel, TYPES, longDate, readingMinutes, paragraphs, blogUrl } from '../blogFormat';
-const props=defineProps({post:Object,products:{type:Array,default:()=>[]},comments:{type:Array,default:()=>[]},interaction:{type:Object,default:()=>({})}});
+const props=defineProps({post:Object,products:{type:Array,default:()=>[]},comments:{type:Array,default:()=>[]},interaction:{type:Object,default:()=>({})},latest:{type:Array,default:()=>[]},vitrine:{type:Array,default:()=>[]}});
 const linked=computed(()=>props.products.length?props.products:props.post.products || []);
+const doArtigo=computed(()=>linked.value.length>0);
+const produtosColuna=computed(()=>doArtigo.value?linked.value:props.vitrine);
 const blocks=computed(()=>paragraphs(props.post.body));
 const minutes=computed(()=>readingMinutes(props.post.body));
 const commentDate=iso=>longDate(iso);
@@ -33,7 +35,7 @@ const commentDate=iso=>longDate(iso);
         </div>
         <p v-if="post.source_url" class="article-source">Fonte: <a :href="post.source_url" rel="noopener noreferrer" target="_blank">{{ post.source_name || 'consultar fonte' }}</a></p>
 
-        <div class="article-products-mobile"><ContextualProducts :products="linked" label="Nesta matéria"/></div>
+        <div class="article-products-mobile"><ContextualProducts :products="produtosColuna" :label="doArtigo ? 'Nesta matéria' : 'Da loja KazaKora'" :limit="4"/></div>
 
         <SocialActions :post="post" :interaction="interaction">
           <section id="comentarios" class="comments" aria-labelledby="comments-title">
@@ -48,7 +50,20 @@ const commentDate=iso=>longDate(iso);
           </section>
         </SocialActions>
       </div>
-      <div class="article-aside"><ContextualProducts :products="linked" label="Nesta matéria" note="Produtos citados no texto, à venda na KazaKora."/></div>
+      <div class="article-aside">
+        <section v-if="latest.length" class="aside-news" aria-labelledby="aside-news-title">
+          <p id="aside-news-title" class="vitrine-label">Mais notícias</p>
+          <ul class="aside-news-list">
+            <li v-for="n in latest" :key="n.id">
+              <a :href="`/blog/${n.slug}`" class="aside-news-item">
+                <span class="aside-news-thumb"><img v-if="n.poster_url" :src="n.poster_url" :alt="n.title" width="64" height="64" loading="lazy"></span>
+                <span class="aside-news-text"><span class="aside-news-kicker">{{ typeLabel(n.type) }}</span><span class="aside-news-title">{{ n.title }}</span><time :datetime="n.published_at">{{ longDate(n.published_at) }}</time></span>
+              </a>
+            </li>
+          </ul>
+        </section>
+        <ContextualProducts :products="produtosColuna" :label="doArtigo ? 'Nesta matéria' : 'Da loja KazaKora'" :note="doArtigo ? 'Produtos citados no texto, à venda na KazaKora.' : ''" :limit="4"/>
+      </div>
     </div>
   </article>
 </template>

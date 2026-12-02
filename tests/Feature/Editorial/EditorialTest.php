@@ -168,6 +168,19 @@ class EditorialTest extends TestCase
         $this->get('/blog/teste')->assertOk()->assertInertia(fn ($page) => $page->component('Blog/Show', false)->where('post.body', 'Texto editorial seguro')->has('products', 1)->where('products.0.id', $product->id)->where('products.0.price', 120)->missing('products.0.cost_price')->where('interaction.canInteract', false));
     }
 
+    public function test_coluna_da_materia_tem_outras_noticias_e_produtos_da_loja_mesmo_sem_produto_citado(): void
+    {
+        // Lira 02/12/2026: a coluna da direita ficava vazia na matéria sem produto.
+        $this->editorial();
+        $this->editorial(['slug' => 'outra', 'title' => 'Outra notícia', 'published_at' => now()->subHour()]);
+        $produto = Product::factory()->create(['is_active' => true, 'so_ferrakora' => false, 'stock' => 3, 'price' => 90]);
+
+        $this->get('/blog/teste')->assertOk()->assertInertia(fn ($page) => $page->component('Blog/Show', false)
+            ->has('products', 0)
+            ->has('latest', 1)->where('latest.0.slug', 'outra')
+            ->has('vitrine', 1)->where('vitrine.0.id', $produto->id)->missing('vitrine.0.cost_price'));
+    }
+
     public function test_only_admin_can_manage(): void
     {
         $this->actingAs(User::factory()->create(['role' => 'manager']))->get('/admin/editorial/posts')->assertForbidden();

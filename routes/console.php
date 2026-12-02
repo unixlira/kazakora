@@ -466,10 +466,18 @@ Schedule::command('zaio:planilha')->dailyAt('06:50')->withoutOverlapping(30);
 // Resumo do blog por e-mail para a newsletter (pedido do Lira 24/11/2026).
 // DESLIGADO por padrão: liga com NEWSLETTER_BLOG_AGENDADO=true no .env
 // (frequência em NEWSLETTER_BLOG_FREQUENCIA=diario|semanal, hora em
-// NEWSLETTER_BLOG_HORA). Semanal sai na sexta. Ver config/newsletter.php.
+// NEWSLETTER_BLOG_HORA). Semanal sai na sexta. Diário pode sair só em alguns
+// dias da semana com NEWSLETTER_BLOG_DIAS (Lira 02/12/2026: seg, qua e sex às
+// 7h30, com as notícias do dia; o blog publica às 7h). Ver config/newsletter.php.
 if (config('newsletter.blog_agendado')) {
     $resumoBlog = Schedule::command('newsletter:blog')->timezone('America/Sao_Paulo')->withoutOverlapping(30);
-    config('newsletter.blog_frequencia') === 'semanal'
-        ? $resumoBlog->weeklyOn(5, (string) config('newsletter.blog_hora', '10:00'))
-        : $resumoBlog->dailyAt((string) config('newsletter.blog_hora', '10:00'));
+    $horaBlog = (string) config('newsletter.blog_hora', '10:00');
+    $diasBlog = (array) config('newsletter.blog_dias', []);
+    if (config('newsletter.blog_frequencia') === 'semanal') {
+        $resumoBlog->weeklyOn(5, $horaBlog);
+    } elseif ($diasBlog !== []) {
+        $resumoBlog->days($diasBlog)->at($horaBlog);
+    } else {
+        $resumoBlog->dailyAt($horaBlog);
+    }
 }

@@ -6,7 +6,8 @@
 |
 | COMO LIGAR O E-MAIL AUTOMÁTICO DO BLOG (vem desligado):
 |   1. No .env do servidor: NEWSLETTER_BLOG_AGENDADO=true
-|      (opcional) NEWSLETTER_BLOG_FREQUENCIA=diario|semanal e NEWSLETTER_BLOG_HORA=10:00
+|      (opcional) NEWSLETTER_BLOG_FREQUENCIA=diario|semanal, NEWSLETTER_BLOG_HORA=10:00
+|      e NEWSLETTER_BLOG_DIAS=1,3,5 (diário só em seg, qua e sex)
 |   2. php artisan config:cache (o deploy já faz).
 |   3. Conferir com: php artisan schedule:list | grep newsletter
 | Antes, rode à mão sem enviar: php artisan newsletter:blog --dry-run
@@ -21,6 +22,10 @@ return [
 
     // Hora do envio (horário de Brasília). O blog publica às 7h.
     'blog_hora' => env('NEWSLETTER_BLOG_HORA', '10:00'),
+
+    // Só no diário: dias da semana do envio (0 = domingo ... 6 = sábado), ex. "1,3,5"
+    // para segunda, quarta e sexta. Vazio = todo dia.
+    'blog_dias' => array_values(array_map('intval', array_filter(explode(',', (string) env('NEWSLETTER_BLOG_DIAS', '')), fn ($d) => trim($d) !== '' && is_numeric(trim($d)) && (int) $d >= 0 && (int) $d <= 6))),
 
     // Máximo de matérias no resumo.
     'blog_max_materias' => (int) env('NEWSLETTER_BLOG_MAX_MATERIAS', 6),

@@ -98,6 +98,14 @@ class ConciliacaoMercadoPago
                 ->where(fn ($q) => $q->where('external_order_id', $mlOrderId)->orWhere('channel_pack_id', $mlOrderId))
                 ->orderBy('id')
                 ->value('id');
+        } elseif (($pedidoDoSite = $this->pedidoDoSitePelaReferencia($p['external_reference'] ?? null)) !== null) {
+            // Cartão do site (auditoria de 02/12/2026): o checkout guarda o
+            // número da ORDEM do Mercado Pago (PAY01...) e não o do
+            // pagamento, então a busca não achava a transação e o pagamento
+            // caía em "outro", sem taxa. A referência externa é nossa
+            // ("order-{pedido}-payment-N"), igual no Pix, cartão e boleto.
+            $canal = MercadoPagoPagamento::CANAL_LOJA;
+            $orderId = $pedidoDoSite;
         } elseif (($p['operation_type'] ?? null) === 'money_transfer' && str_starts_with($descricao, 'bonificaciones')) {
             $canal = MercadoPagoPagamento::CANAL_BONIFICACAO;
         } else {
@@ -125,6 +133,23 @@ class ConciliacaoMercadoPago
         ]);
 
         return $canal;
+    }
+
+    /**
+     * Pedido do site pela referência externa que o próprio checkout manda ao
+     * Mercado Pago ("order-123-payment-1", "order-123-novo-pix-..."). Só vale
+     * pedido que existe e é do site (origin loja: KazaKora, FerraKora, Beauty
+     * Kora); qualquer outra coisa continua "outro".
+     */
+    private function pedidoDoSitePelaReferencia(mixed $referencia): ?int
+    {
+        if (! is_string($referencia) || ! preg_match('/^order-(\d+)-/', $referencia, $m)) {
+            return null;
+        }
+
+        $id = Order::query()->whereKey((int) $m[1])->where('origin', Order::ORIGIN_STORE)->value('id');
+
+        return $id !== null ? (int) $id : null;
     }
 
     /**

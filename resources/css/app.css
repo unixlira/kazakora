@@ -240,6 +240,22 @@
 }
 
 /*
+ * Abaixo do rodapé do admin (Lira 02/12/2026: o fim da tela de Leitura da Meta
+ * aparecia amarelo, depois preto). Quando algo passa do fim da página, o que
+ * aparece é o fundo do html/body, que no admin não tinha cor. Agora ele tem a
+ * cor do rodapé (--surface: branco no claro, grafite no escuro) e o rodapé
+ * fica colado no fim, sem faixa colorida embaixo.
+ */
+html:has(.admin-shell),
+html:has(.admin-shell) body {
+    background-color: #ffffff;
+}
+html.dark:has(.admin-shell),
+html.dark:has(.admin-shell) body {
+    background-color: #2a2d30;
+}
+
+/*
  * Card branco nos dois temas (Lira, 2026-10-14: card Total das Avaliações).
  * Não usa .bg-white porque no escuro ela vira o grafite do --surface.
  */

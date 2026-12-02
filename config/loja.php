@@ -146,6 +146,18 @@ return [
     'zaio' => [
         // Só no .env: com o ID qualquer um abre a planilha.
         'planilha_id' => env('LOJA_ZAIO_PLANILHA_ID', ''),
+
+        // Comissão da Zaio sobre o preço de venda (nota; sem nota, a venda),
+        // em %, nos canais que ela administra (pedido do Lira em 02/12/2026:
+        // "dentro desse valor que eu pago todo mundo"). A tela de pedidos de
+        // cada marketplace mostra a linha por pedido.
+        'percentual' => (float) env('ZAIO_PERCENTUAL', 2),
+        'canais' => array_values(array_filter(array_map('trim', explode(',', (string) env('ZAIO_CANAIS', 'shopee,mercado_livre,tiktok_shop'))))),
+
+        // O painel (ContributionMargin::periodo/porCanal) NÃO desconta a Zaio
+        // desde o revert do #1795. true passa a descontar a mesma linha da
+        // tela de pedidos no lucro de todas as telas. Só com OK do Lira.
+        'no_painel' => (bool) env('ZAIO_NO_PAINEL', false),
     ],
 
     /*

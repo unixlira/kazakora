@@ -5,12 +5,18 @@
  * tabela de porCanal() embaixo, com linha de total.
  */
 import ChartCanvas from '@/Shared/Components/ChartCanvas.vue';
+import { Link } from '@inertiajs/vue3';
 import { formatCompact, formatPercent, formatPrice, useTemaEscuro, valorNasBarras } from '@/Shared/graficos';
 import { computed } from 'vue';
 
 const props = defineProps({
     canais: { type: Array, default: () => [] },
 });
+
+// Pedidos de cada marketplace (Lira, 02/12/2026): o nome do canal abre a
+// lista de pedidos dele. Só marketplaces; site próprio não tem a tela.
+const PEDIDOS_DO_CANAL = { shopee: 'shopee', mercado_livre: 'mercado-livre', tiktok_shop: 'tiktok-shop', amazon: 'amazon', shein: 'shein' };
+const linkPedidos = (canal) => (PEDIDOS_DO_CANAL[canal] ? `/admin/painel/marketplaces/${PEDIDOS_DO_CANAL[canal]}` : null);
 
 const { chrome, channelColor, tooltip, axisStyle } = useTemaEscuro();
 
@@ -78,7 +84,11 @@ const descricao = computed(() => comVenda.value.map((c) => `${c.nome} ${formatPr
                 <tbody>
                     <tr v-for="c in canais" :key="c.canal" class="border-b border-[var(--surface-muted)]">
                         <th scope="row" class="coluna-fixa py-1.5 pr-2 text-left font-medium whitespace-nowrap">
-                            <span class="inline-flex items-center gap-1.5"><i class="inline-block h-2.5 w-2.5 rounded-sm" :style="{ background: channelColor(c.canal) }" aria-hidden="true"></i>{{ c.nome }}</span>
+                            <component :is="linkPedidos(c.canal) ? Link : 'span'" :href="linkPedidos(c.canal) ?? undefined"
+                                class="inline-flex items-center gap-1.5" :class="{ 'text-primary hover:underline': linkPedidos(c.canal) }"
+                                :title="linkPedidos(c.canal) ? `Ver os pedidos de ${c.nome}` : undefined">
+                                <i class="inline-block h-2.5 w-2.5 rounded-sm" :style="{ background: channelColor(c.canal) }" aria-hidden="true"></i>{{ c.nome }}
+                            </component>
                         </th>
                         <template v-if="c.receita === 0 && c.pedidos === 0 && c.ads === 0">
                             <td colspan="10" class="px-2 py-1.5 text-left text-[var(--texto-suave)]">sem vendas</td>

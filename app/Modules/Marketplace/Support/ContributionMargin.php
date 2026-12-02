@@ -450,7 +450,8 @@ class ContributionMargin
             ->where('date', '<', $ate->toDateString())
             ->sum('spend') + array_sum(self::adsDoExtrato($desde, $ate)), 2);
 
-        $margem = round($receita - $custo - $taxas - $frete - $insumos - $ads + $bonificacoes, 2);
+        $zaio = self::zaioNoPainel() ? round(array_sum(self::zaio($desde, $ate)), 2) : 0.0;
+        $margem = round($receita - $custo - $taxas - $frete - $insumos - $ads + $bonificacoes - $zaio, 2);
         $imposto = round(array_sum(self::imposto($desde, $ate)), 2);
 
         return [
@@ -463,6 +464,7 @@ class ContributionMargin
             'insumos_lancados' => $lancados,
             'ads' => $ads,
             'bonificacoes' => $bonificacoes,
+            'zaio' => $zaio,
             'margem' => $margem,
             'imposto' => $imposto,
             'lucro' => round($margem - $imposto, 2),
@@ -519,6 +521,7 @@ class ContributionMargin
         $imposto = self::imposto($desde, $ate);
         $flex = app(FlexDeliveryService::class)->summaryForPeriod($desde, $ate->copy()->subSecond())['total'];
         $bonus = self::bonificacoes($desde, $ate);
+        $zaio = self::zaioNoPainel() ? self::zaio($desde, $ate) : [];
 
         $canais = collect([$receita->keys(), $custo->keys(), $taxas->keys(), array_keys($correios), array_keys($lancados), $ads->keys(), array_keys($cobrancas)])
             ->flatten()->filter()->unique()->values();
@@ -526,7 +529,7 @@ class ContributionMargin
             $canais->push(Order::ORIGIN_MERCADO_LIVRE);
         }
 
-        return $canais->unique()->mapWithKeys(function ($canal) use ($receita, $custo, $taxas, $cobrancas, $correios, $lancados, $ads, $imposto, $flex, $bonus) {
+        return $canais->unique()->mapWithKeys(function ($canal) use ($receita, $custo, $taxas, $cobrancas, $correios, $lancados, $ads, $imposto, $flex, $bonus, $zaio) {
             $ml = $canal === Order::ORIGIN_MERCADO_LIVRE;
             $linha = [
                 'pedidos' => (int) ($receita->get($canal)?->pedidos ?? 0),
@@ -539,8 +542,9 @@ class ContributionMargin
                 'insumos_lancados' => round((float) ($lancados[$canal] ?? 0), 2),
                 'ads' => round((float) ($ads[$canal] ?? 0), 2),
                 'bonificacoes' => $ml ? $bonus : 0.0,
+                'zaio' => round((float) ($zaio[$canal] ?? 0), 2),
             ];
-            $linha['margem'] = round($linha['receita'] - $linha['custo_produtos'] - $linha['taxas'] - $linha['frete'] - $linha['insumos'] - $linha['ads'] + $linha['bonificacoes'], 2);
+            $linha['margem'] = round($linha['receita'] - $linha['custo_produtos'] - $linha['taxas'] - $linha['frete'] - $linha['insumos'] - $linha['ads'] + $linha['bonificacoes'] - $linha['zaio'], 2);
             $linha['imposto'] = round((float) ($imposto[$canal] ?? 0), 2);
             $linha['lucro'] = round($linha['margem'] - $linha['imposto'], 2);
 
@@ -818,6 +822,55 @@ class ContributionMargin
         return array_filter(array_map(fn (float $v) => round($v, 2), $total), fn (float $v) => $v != 0.0);
     }
 
+    /**
+     * Comissão da Zaio (agência dos marketplaces), em % do preço de venda
+     * (config loja.zaio.percentual, env ZAIO_PERCENTUAL; pedido do Lira em
+     * 02/12/2026). Só nos canais de loja.zaio.canais.
+     */
+    public static function zaioPercentual(): float
+    {
+        return max(0.0, (float) config('loja.zaio.percentual', 2));
+    }
+
+    /** Canal administrado pela Zaio (a linha só existe nele). */
+    public static function zaioNoCanal(string $canal): bool
+    {
+        return in_array($canal, (array) config('loja.zaio.canais', []), true);
+    }
+
+    /**
+     * O painel desconta a Zaio? Desligado desde o revert do #1795: o lucro
+     * das telas não tem a Zaio, e a tela de pedidos de cada marketplace
+     * mostra a linha à parte. ZAIO_NO_PAINEL=true liga nas duas.
+     */
+    public static function zaioNoPainel(): bool
+    {
+        return (bool) config('loja.zaio.no_painel', false);
+    }
+
+    /**
+     * Zaio por canal: percentual × preço de venda (a mesma base do imposto:
+     * nota de venda autorizada, sem nota a receita), só nos canais da Zaio.
+     *
+     * @return array<string, float>
+     */
+    public static function zaio(Carbon $desde, Carbon $ate): array
+    {
+        $percentual = self::zaioPercentual();
+        if ($percentual <= 0) {
+            return [];
+        }
+
+        $zaio = [];
+        foreach (self::basePorCanal($desde, $ate) as $canal => $base) {
+            if (self::zaioNoCanal((string) $canal)) {
+                $zaio[$canal] = round($base * $percentual / 100, 2);
+            }
+        }
+
+        return $zaio;
+    }
+
     /** Alíquota efetiva do Simples (%), informada pelo contador. */
     public static function aliquotaSimples(): float
     {
@@ -903,7 +956,7 @@ class ContributionMargin
     {
         return ['pedidos' => 0, 'receita' => 0.0, 'custo_produtos' => 0.0, 'taxas' => 0.0, 'frete' => 0.0,
             'insumos' => 0.0, 'insumos_embalagem' => 0.0, 'insumos_lancados' => 0.0, 'ads' => 0.0,
-            'bonificacoes' => 0.0, 'margem' => 0.0, 'imposto' => 0.0, 'lucro' => 0.0];
+            'bonificacoes' => 0.0, 'zaio' => 0.0, 'margem' => 0.0, 'imposto' => 0.0, 'lucro' => 0.0];
     }
 
     /**

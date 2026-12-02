@@ -39,6 +39,7 @@ class Product extends Model
         'variation',
         'layout_pagina',
         'avaliacoes_de',
+        'resumo_avaliacoes',
         'pagina_brinquedo',
         'escada_kits',
         'kit_itens',
@@ -80,7 +81,7 @@ class Product extends Model
      * Só serve para calcular o preco_vitrine; não vai no JSON. Fornecedor e
      * link (28/11/2026) são internos: o admin mostra com makeVisible().
      */
-    protected $hidden = ['variacoesAtivas', 'avaliacoes_de', 'pagina_brinquedo', 'escada_kits', 'cartoes_opcoes', 'fornecedor', 'fornecedor_link', 'preco_catalogo_fornecedor', 'repasse_marketplace_fornecedor'];
+    protected $hidden = ['variacoesAtivas', 'avaliacoes_de', 'resumo_avaliacoes', 'pagina_brinquedo', 'escada_kits', 'cartoes_opcoes', 'fornecedor', 'fornecedor_link', 'preco_catalogo_fornecedor', 'repasse_marketplace_fornecedor'];
 
     protected function casts(): array
     {

@@ -385,6 +385,7 @@ class CatalogController extends Controller
             'vendidos' => $this->vendidos($product),
             'resumo' => $this->resumoDasAvaliacoes($product),
             'avaliacoes' => $this->paginaDeAvaliacoes($product, 0, self::AVALIACOES_NA_PAGINA)->toArray(),
+            'fotos' => $this->fotosDasAvaliacoes($product),
         ]);
         $salesCount = $publico['vendidos'];
 
@@ -545,6 +546,8 @@ class CatalogController extends Controller
             'reviews' => $reviews,
             // Barras por estrela e total, contados no servidor (a lista vem em partes).
             'reviewsResumo' => $publico['resumo'],
+            // Carrossel de fotos dos clientes no topo da seção de avaliações (01/12/2026).
+            'fotosAvaliacoes' => $publico['fotos'],
             'shippingMethods' => ShippingMethod::query()
                 ->where('is_active', true)
                 ->orderBy('price')
@@ -631,7 +634,8 @@ class CatalogController extends Controller
     /** Cache dos dados públicos da página (vendidos e avaliações), por produto. */
     public static function chaveCacheDoProduto(int $productId): string
     {
-        return "pagina-produto:{$productId}:avaliacoes";
+        // v2 (01/12/2026): o cache passou a guardar também as fotos do carrossel e o resumo em texto.
+        return "pagina-produto:{$productId}:avaliacoes:v2";
     }
 
     /**
@@ -644,10 +648,111 @@ class CatalogController extends Controller
         abort_unless($product->naKazaKora(), 404);
 
         $pular = max(0, (int) $request->query('pular', 0));
+        $ordem = in_array($request->query('ordem'), self::ORDENS, true) ? $request->query('ordem') : self::ORDEM_PADRAO;
+
+        if ($ordem === self::ORDEM_PADRAO) {
+            return response()->json([
+                'avaliacoes' => $this->paginaDeAvaliacoes($product, $pular, self::AVALIACOES_POR_VEZ),
+            ]);
+        }
+
+        // Seletor "Mais recentes" / "Com fotos" da seção de avaliações (01/12/2026).
+        $quantidade = max(1, min(self::AVALIACOES_NA_PAGINA, (int) $request->query('quantidade', self::AVALIACOES_POR_VEZ)));
+        $consulta = $this->consultaOrdenada($product, $ordem);
 
         return response()->json([
-            'avaliacoes' => $this->paginaDeAvaliacoes($product, $pular, self::AVALIACOES_POR_VEZ),
+            'avaliacoes' => $this->rotular($product, (clone $consulta)->skip($pular)->take($quantidade)->get()),
+            'total' => (clone $consulta)->count(),
         ]);
+    }
+
+    /** Ordens do seletor da seção de avaliações; a padrão é a da vitrine (com foto e comentário primeiro). */
+    private const ORDEM_PADRAO = 'relevantes';
+
+    private const ORDENS = ['relevantes', 'recentes', 'com_fotos'];
+
+    /** Avaliações da página da mais nova para a mais antiga; "com_fotos" só as que têm foto ou vídeo. */
+    private function consultaOrdenada(Product $product, string $ordem)
+    {
+        return Review::query()
+            ->whereIn('product_id', self::idsDasAvaliacoes($product))
+            ->with(['user:id,name', 'images'])
+            ->when($ordem === 'com_fotos', fn ($query) => $query->has('images'))
+            ->latest()
+            ->orderByDesc('id');
+    }
+
+    /**
+     * Nome oculto fora do JSON e etiqueta do produto avaliado (avaliacoes_de e palavras do texto),
+     * igual às listas da página.
+     */
+    private function rotular(Product $product, $avaliacoes)
+    {
+        $rotulos = self::avaliacoesDeOutros($product);
+        $porTexto = self::rotulosPorTexto($product);
+
+        return $avaliacoes->each(function (Review $review) use ($rotulos, $porTexto) {
+            if ($review->ocultar_nome) {
+                $review->setRelation('user', null);
+            }
+            $rotulo = $rotulos[$review->product_id] ?? '';
+            foreach ($porTexto[$review->product_id] ?? [] as $palavra => $outro) {
+                if (mb_stripos((string) $review->comment, (string) $palavra) !== false) {
+                    $rotulo = $outro;
+                    break;
+                }
+            }
+            if ($rotulo !== '') {
+                $review->setAttribute('produto_rotulo', $rotulo);
+            }
+        })->values();
+    }
+
+    /** Fotos que o carrossel da seção de avaliações mostra (as mais bem avaliadas e recentes primeiro). */
+    private const FOTOS_NO_CARROSSEL = 30;
+
+    /**
+     * Fotos e vídeos dos clientes para o carrossel do topo da seção (pedido do Lira 01/12/2026):
+     * cada mídia leva a avaliação de onde veio (nome, nota e texto), que o lightbox mostra junto.
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function fotosDasAvaliacoes(Product $product): array
+    {
+        $avaliacoes = Review::query()
+            ->whereIn('product_id', self::idsDasAvaliacoes($product))
+            ->has('images')
+            ->with(['user:id,name', 'images'])
+            ->orderByDesc('rating')
+            ->latest()
+            ->orderByDesc('id')
+            ->limit(self::FOTOS_NO_CARROSSEL)
+            ->get();
+
+        $fotos = [];
+        foreach ($avaliacoes as $review) {
+            if ($review->ocultar_nome) {
+                $review->setRelation('user', null);
+            }
+            foreach ($review->images as $imagem) {
+                $fotos[] = [
+                    'id' => $imagem->id,
+                    'image_url' => $imagem->image_url,
+                    'thumb_url' => $imagem->thumb_url,
+                    'avaliacao' => [
+                        'id' => $review->id,
+                        'nome' => $review->reviewer_display_name,
+                        'rating' => (int) $review->rating,
+                        'comment' => $review->comment,
+                    ],
+                ];
+                if (count($fotos) >= self::FOTOS_NO_CARROSSEL) {
+                    return $fotos;
+                }
+            }
+        }
+
+        return $fotos;
     }
 
     /** Produto e variações dele: as avaliações e as vendas somam o grupo. */
@@ -731,6 +836,9 @@ class CatalogController extends Controller
             'total' => $total,
             'media' => $total ? round($soma / $total, 4) : null,
             'estrelas' => $estrelas,
+            // Quantas têm foto ou vídeo (opção "Com fotos" do seletor) e o resumo em texto (01/12/2026).
+            'comFotos' => $total ? Review::query()->whereIn('product_id', self::idsDasAvaliacoes($product))->has('images')->count() : 0,
+            'texto' => $total ? (trim((string) ($product->resumo_avaliacoes ?: $product->parent?->resumo_avaliacoes)) ?: null) : null,
         ];
     }
 

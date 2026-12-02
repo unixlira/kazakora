@@ -4,7 +4,7 @@ namespace App\Modules\Marketplace\Support;
 
 use App\Modules\Admin\Support\Publicidade\PlataformaDeAnuncio;
 use App\Modules\Checkout\Models\Order;
-use App\Modules\Checkout\Support\FreteEmbutido;
+use App\Modules\Checkout\Models\Payment;
 use App\Modules\Marketplace\Models\ChannelAdSpend;
 use App\Modules\Marketplace\Models\CorreiosPrePostagem;
 use App\Modules\Marketplace\Models\MarketplaceReturn;
@@ -165,6 +165,105 @@ class ContributionMargin
         return $total;
     }
 
+    /**
+     * Taxa do pagamento do site que a conciliação do Mercado Pago ainda não
+     * trouxe (auditoria de 02/12/2026). Pedido pago no site sem linha em
+     * order_channel_fees ficava com taxa ZERO no painel, e o card "Últimos
+     * pedidos dos sites" (LucroPorPedido) já estimava: as duas telas não
+     * batiam, e o pedido de hoje aparecia sem a taxa do gateway. Mesma
+     * estimativa do card, pelo meio do pagamento aprovado: Pix 0,99%,
+     * cartão 4,98%, boleto R$ 3,49. Some quando a taxa real chega
+     * (mercadopago:conciliar, toda madrugada). Pedido sem pagamento aprovado
+     * no gateway (lançado à mão, entrega em mãos sem cobrança) não tem taxa.
+     *
+     * @param  string|list<string>|null  $canal  canal de métrica ou lista (grupo)
+     * @return array<int, array{canal: string, valor: float}> por pedido
+     */
+    public static function taxasEstimadasDoSite(Carbon $desde, Carbon $ate, string|array|null $canal = null): array
+    {
+        $pedidos = DB::table('orders')
+            ->where('orders.origin', Order::ORIGIN_STORE)
+            ->whereIn('orders.status', self::REVENUE_STATUSES)
+            ->where('orders.created_at', '>=', $desde)
+            ->where('orders.created_at', '<', $ate)
+            ->when($canal !== null, fn ($q) => Order::filtrarCanal($q, $canal))
+            ->tap(fn ($q) => self::semDevolucao($q))
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('order_channel_fees')->whereColumn('order_channel_fees.order_id', 'orders.id'))
+            ->selectRaw('orders.id, orders.total, '.Order::canalSql().' as canal')
+            ->get();
+        if ($pedidos->isEmpty()) {
+            return [];
+        }
+
+        $meios = self::meiosDePagamento($pedidos->pluck('id')->all());
+        $estimadas = [];
+        foreach ($pedidos as $pedido) {
+            $meio = $meios[(int) $pedido->id] ?? null;
+            if ($meio === null) {
+                continue;
+            }
+            $estimadas[(int) $pedido->id] = [
+                'canal' => (string) $pedido->canal,
+                'valor' => self::taxaEstimadaDoPagamento($meio, (float) $pedido->total),
+            ];
+        }
+
+        return $estimadas;
+    }
+
+    /**
+     * Meio do pagamento APROVADO de cada pedido (capturado ou autorizado).
+     * Pedido sem pagamento aprovado fica de fora.
+     *
+     * @param  list<int>  $ids
+     * @return array<int, string>
+     */
+    public static function meiosDePagamento(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+
+        return DB::table('payments')
+            ->whereIn('order_id', $ids)
+            ->whereIn('status', [Payment::STATUS_CAPTURED, Payment::STATUS_AUTHORIZED, 'succeeded'])
+            ->orderBy('id')
+            ->get(['order_id', 'method_type'])
+            ->groupBy('order_id')
+            ->mapWithKeys(fn ($pagamentos, $orderId) => [(int) $orderId => (string) $pagamentos->first()->method_type])
+            ->all();
+    }
+
+    /**
+     * Taxa estimada do gateway: Pix e cartão pelas taxas das Ofertas do dia
+     * (config/ofertas.php), boleto pela tarifa fixa. Meio desconhecido:
+     * cartão (pior caso).
+     */
+    public static function taxaEstimadaDoPagamento(?string $meio, float $pago): float
+    {
+        return round(match ($meio) {
+            Payment::METHOD_PIX => $pago * (float) config('ofertas.taxa_pix', 0.99) / 100,
+            Payment::METHOD_BOLETO => (float) config('ofertas.taxa_boleto', 3.49),
+            default => $pago * (float) config('ofertas.taxa_cartao', 4.98) / 100,
+        }, 2);
+    }
+
+    /**
+     * Taxas estimadas do site somadas por canal.
+     *
+     * @param  array<int, array{canal: string, valor: float}>  $estimadas
+     * @return array<string, float>
+     */
+    private static function somarPorCanal(array $estimadas): array
+    {
+        $total = [];
+        foreach ($estimadas as $linha) {
+            $total[$linha['canal']] = round(($total[$linha['canal']] ?? 0.0) + $linha['valor'], 2);
+        }
+
+        return $total;
+    }
+
     /** Filtro da etiqueta do Melhor Envio que a loja pagou (MELHOR_ENVIO_PAGAS). */
     public static function etiquetaMelhorEnvioPaga($query, string $tabela = 'melhor_envio_envios'): void
     {
@@ -174,18 +273,25 @@ class ContributionMargin
     }
 
     /**
-     * TURBO do site (2026-10-12): o cliente paga só a diferença SEDEX − PAC e
-     * a loja paga o SEDEX inteiro na pré-postagem. O que o cliente pagou NÃO
-     * é receita: abate o frete do pedido. Só de pedido com pré-postagem
-     * gerada (ou etiqueta paga do Melhor Envio, pedido do Lira em
-     * 12/11/2026), para o frete não ficar negativo antes da etiqueta.
+     * Frete que o cliente do SITE pagou à parte (TURBO, 2026-10-12: o cliente
+     * paga só a diferença SEDEX − PAC e a loja paga o SEDEX inteiro). O que o
+     * cliente pagou NÃO é receita: abate o frete do pedido. Só de pedido com
+     * pré-postagem gerada (ou etiqueta paga do Melhor Envio, pedido do Lira
+     * em 12/11/2026), para o frete não ficar negativo antes da etiqueta.
+     *
+     * Auditoria de 02/12/2026: vale para todo frete cobrado do cliente do
+     * site, não só o TURBO. O pedido #4562 ("Frete Grátis" com R$ 4,05 de
+     * frete pago pelo cliente) tinha a etiqueta inteira como custo e os
+     * R$ 4,05 recebidos em lugar nenhum. Nos marketplaces o frete do
+     * comprador é do canal e não passa por aqui.
      *
      * @return array<string, float> por canal
      */
     public static function turboCobrado(?Carbon $desde, ?Carbon $ate = null): array
     {
         return DB::table('orders')
-            ->where('orders.shipping_carrier_name', FreteEmbutido::TURBO)
+            ->where('orders.origin', Order::ORIGIN_STORE)
+            ->where('orders.shipping_cost', '>', 0)
             ->whereIn('orders.status', self::REVENUE_STATUSES)
             ->when($desde, fn ($q) => $q->where('orders.created_at', '>=', $desde))
             ->when($ate, fn ($q) => $q->where('orders.created_at', '<', $ate))
@@ -329,7 +435,8 @@ class ContributionMargin
             ->where('orders.created_at', '>=', $desde)
             ->where('orders.created_at', '<', $ate)
             ->tap(fn ($q) => self::semDevolucao($q))
-            ->sum('order_channel_fees.fee_amount') + array_sum(self::cobrancasSemPedido($desde, $ate)), 2);
+            ->sum('order_channel_fees.fee_amount') + array_sum(self::cobrancasSemPedido($desde, $ate))
+            + array_sum(array_column(self::taxasEstimadasDoSite($desde, $ate), 'valor')), 2);
 
         $flex = app(FlexDeliveryService::class)->summaryForPeriod($desde, $ate->copy()->subSecond())['total'];
         $frete = round(self::correios($desde, $ate) + $flex, 2);
@@ -391,6 +498,9 @@ class ContributionMargin
             ->selectRaw(Order::canalSql().' as canal, COALESCE(SUM(order_channel_fees.fee_amount), 0) as total')
             ->groupBy('canal')->pluck('total', 'canal');
         $cobrancas = self::cobrancasSemPedido($desde, $ate);
+        foreach (self::somarPorCanal(self::taxasEstimadasDoSite($desde, $ate)) as $canalSite => $estimada) {
+            $cobrancas[$canalSite] = round(($cobrancas[$canalSite] ?? 0.0) + $estimada, 2);
+        }
         $correios = self::correios($desde, $ate, porCanal: true);
         $lancados = self::insumosLancadosPorCanal($desde, $ate);
         $ads = ChannelAdSpend::query()
@@ -468,6 +578,8 @@ class ContributionMargin
         $melhorEnvio = DB::table('melhor_envio_envios')
             ->tap(fn ($q) => self::etiquetaMelhorEnvioPaga($q))
             ->selectRaw('order_id, SUM(preco) as total')->groupBy('order_id');
+        // Taxa do gateway do site ainda não conciliada: a mesma estimativa de periodo()/porCanal().
+        $estimadasSite = self::taxasEstimadasDoSite($desde, $ate, $canal);
         $linhas = DB::table('orders')
             ->leftJoin('order_items', 'order_items.order_id', '=', 'orders.id')
             ->leftJoin('products', 'products.id', '=', 'order_items.product_id')
@@ -489,16 +601,22 @@ class ContributionMargin
                 CASE WHEN order_items.id IS NULL THEN 0 ELSE '.self::custoSql().' END as custo,
                 COALESCE(taxa_pedido.total, 0) as taxa_pedido,
                 COALESCE(correios_pedido.total, 0) + COALESCE(me_pedido.total, 0)
-                    - CASE WHEN (correios_pedido.total IS NOT NULL OR me_pedido.total IS NOT NULL) AND orders.shipping_carrier_name = ?
-                    THEN COALESCE(orders.shipping_cost, 0) ELSE 0 END as frete_pedido', [FreteEmbutido::TURBO])
+                    - CASE WHEN (correios_pedido.total IS NOT NULL OR me_pedido.total IS NOT NULL) AND orders.origin = ? AND orders.shipping_cost > 0
+                    THEN orders.shipping_cost ELSE 0 END as frete_pedido', [Order::ORIGIN_STORE])
             ->orderBy('orders.id')->orderBy('order_items.id')
             ->get()
             ->groupBy('order_id')
-            ->flatMap(function ($itens) {
+            ->flatMap(function ($itens) use ($estimadasSite) {
                 $somaSubtotal = (float) $itens->sum('subtotal');
                 $somaQuantidade = (float) $itens->sum('quantidade');
+                $estimadaSite = $estimadasSite[(int) $itens->first()->order_id]['valor'] ?? null;
 
-                return $itens->map(function ($item) use ($itens, $somaSubtotal, $somaQuantidade) {
+                return $itens->map(function ($item) use ($itens, $somaSubtotal, $somaQuantidade, $estimadaSite) {
+                    if ($estimadaSite !== null && ! $item->tem_taxa) {
+                        $item->taxa_pedido = $estimadaSite;
+                        $item->tem_taxa = 1;
+                        $item->taxa_estimada = 1;
+                    }
                     $peso = match (true) {
                         $somaSubtotal > 0 => (float) $item->subtotal / $somaSubtotal,
                         $somaQuantidade > 0 => (float) $item->quantidade / $somaQuantidade,
@@ -865,7 +983,7 @@ class ContributionMargin
      */
     public static function qualidadeTaxas(Carbon $desde, Carbon $ate): array
     {
-        return DB::table('orders')
+        $qualidade = DB::table('orders')
             ->join('order_channel_fees', 'order_channel_fees.order_id', '=', 'orders.id')
             ->whereIn('orders.status', self::REVENUE_STATUSES)
             ->where('orders.created_at', '>=', $desde)
@@ -886,6 +1004,16 @@ class ContributionMargin
                 'pedidos_estimada' => (int) $l->pedidos_estimada,
             ]])
             ->all();
+
+        // Taxa do site ainda sem conciliação (taxasEstimadasDoSite) é estimada.
+        foreach (self::taxasEstimadasDoSite($desde, $ate) as $estimada) {
+            $linha = $qualidade[$estimada['canal']] ?? ['real' => 0.0, 'estimada' => 0.0, 'pedidos_real' => 0, 'pedidos_estimada' => 0];
+            $linha['estimada'] = round($linha['estimada'] + $estimada['valor'], 2);
+            $linha['pedidos_estimada']++;
+            $qualidade[$estimada['canal']] = $linha;
+        }
+
+        return $qualidade;
     }
 
     /**

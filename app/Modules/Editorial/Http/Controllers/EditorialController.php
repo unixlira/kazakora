@@ -164,7 +164,7 @@ class EditorialController extends Controller
             ? Product::query()->where('is_active', true)->whereIn('products.id', FerraKoraProduto::query()->where('ativo', true)->select('product_id'))->comEstoque()
             : Product::query()->naKazaKora()->comEstoque();
 
-        return $query->forCard()->orderByDesc('products.is_featured')->orderByDesc('products.id')->limit($limite * 3)->get()
+        return $query->whereNull('products.parent_product_id')->forCard()->orderByDesc('products.is_featured')->orderByDesc('products.id')->limit($limite * 3)->get()
             ->map(fn ($p) => ['id' => $p->id, 'name' => $p->name, 'slug' => $p->slug, 'url' => '/produtos/'.$p->slug, 'image_url' => $p->images->first()?->url, 'price' => (float) ($p->preco_vitrine['final_price'] ?? $p->final_price)])
             ->filter(fn ($p) => $p['price'] > 0)->take($limite)->values()->all();
     }

@@ -2228,6 +2228,8 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 .pd2 .av-sec .aval-item.av-card { display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 1px solid var(--av-borda); border-radius: 18px; background: var(--av-claro); box-shadow: none; color: var(--av-ink); font-size: 14.7px; }
 .pd2 .av-sec .aval-item.av-card:hover { box-shadow: none; }
 .pd2 .av-card .autor { color: var(--av-ink); font-weight: 600; }
+/* Selo de outro marketplace numa linha própria, alinhado ao nome (nas páginas que mostram o selo). */
+.pd2 .av-card .selo-outra-loja { display: table; margin: 4px 0 0; font-weight: 600; }
 .pd2 .av-card p { margin: 0 !important; font-weight: 400; line-height: 1.5; }
 .pd2 .av-card .fotos-avaliacao { margin: 4px 0 0; }
 .pd2 .av-card .foto-btn.av-foto-grande { flex: 0 0 100%; border-radius: 8px; overflow: hidden; background: var(--av-cinza); }

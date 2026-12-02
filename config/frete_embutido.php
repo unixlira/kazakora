@@ -69,7 +69,8 @@ return [
     // Checkout dos outros sites (Beauty Kora, pedido do Lira em 2026-10-14):
     // além dos Correios do contrato, as opções destas transportadoras no
     // Melhor Envio, cobrando só o que passar do frete já embutido no preço.
-    'transportadoras_melhor_envio' => ['Loggi'],
+    // Loggi desligada de vez (Lira 01/12/2026: atrasos, caso do pedido #4345). Vazio = só Correios.
+    'transportadoras_melhor_envio' => [],
 
     // Caixa cotada no Melhor Envio (C x L x A, cm); o peso é o tarifável somado.
     'caixa_cm' => [16, 11, 5],

@@ -36,6 +36,7 @@ class BoletoMercadoPagoTest extends TestCase
         parent::setUp();
 
         config([
+            'loja.boleto_ativo' => true,
             'services.mercadopago.access_token' => 'token-de-teste',
             'services.mercadopago.api_base_url' => 'https://api.mercadopago.com',
             'services.mercadopago.modo_teste' => false,
@@ -176,6 +177,22 @@ class BoletoMercadoPagoTest extends TestCase
 
         Mail::assertSent(BoletoAguardandoPagamento::class, fn (BoletoAguardandoPagamento $mail) => $mail->hasTo('cliente@exemplo.com')
             && $mail->pdf === null && $mail->linhaDigitavel === self::LINHA);
+    }
+
+    public function test_com_boleto_desligado_a_compra_no_boleto_e_recusada(): void
+    {
+        // Lira 02/12/2026: "deixar só cartão e pix".
+        config(['loja.boleto_ativo' => false]);
+        Http::fake();
+        [$user, $product, $metodo, $address] = $this->cenario();
+
+        $this->actingAs($user)->post('/carrinho', ['product_id' => $product->id, 'quantity' => 1]);
+        $this->actingAs($user)->withSession(['checkout_draft' => ['shipping_method_id' => $metodo->id, 'address_id' => $address->id]])
+            ->post('/finalizacao/pagamento', ['payment_method' => 'boleto', 'terms_accepted' => true])
+            ->assertSessionHasErrors('payment_method');
+
+        $this->assertSame(0, Order::count());
+        Http::assertNothingSent();
     }
 
     public function test_boleto_nao_pode_ser_dividido_com_cartao(): void

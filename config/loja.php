@@ -112,6 +112,9 @@ return [
     */
     'blackfriday_preco_principal_produtos' => [413],
 
+    // Boleto desligado no checkout (Lira 02/12/2026: "deixar só cartão e pix").
+    // Os boletos já emitidos seguem conferidos (mercadopago:conferir-boletos).
+    'boleto_ativo' => (bool) env('LOJA_BOLETO_ATIVO', false),
     'boleto_dias_vencimento' => (int) env('LOJA_BOLETO_DIAS_VENCIMENTO', 3),
     'boleto_cancelar_apos_dias' => (int) env('LOJA_BOLETO_CANCELAR_APOS_DIAS', 7),
 

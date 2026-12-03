@@ -129,6 +129,7 @@ class AmazonReportsImportTest extends TestCase
     public function test_relatorio_por_datas_em_ingles(): void
     {
         $pedido = $this->pedido('701-0913603-4733012');
+        $pedido->update(['subtotal' => 1055.90, 'total' => 1073.92]);
         $csv = implode("\n", [
             '"Includes Amazon Marketplace, Fulfillment by Amazon (FBA), and Amazon Webstore transactions"',
             '"date/time","settlement id","type","order id","sku","description","quantity","marketplace","fulfillment","product sales","shipping credits","promotional rebates","selling fees","fba fees","other transaction fees","other","total"',

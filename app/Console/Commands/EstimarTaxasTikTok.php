@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Marketplace\Models\OrderChannelFee;
+use App\Modules\Marketplace\Support\ImportadorDemonstrativoTikTok;
 use App\Modules\Marketplace\Support\TikTokFeeEstimator;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Schema;
@@ -13,7 +14,12 @@ use Illuminate\Support\Facades\Schema;
  * não têm taxa real, e atualiza as estimativas já gravadas — as médias do
  * extrato mudam conforme novos extratos entram. Nunca toca taxa real
  * (extrato importado, API, lançada à mão). Pedido que já aparece no
- * extrato perde a estimativa: quem vale ali é o extrato.
+ * extrato ganha a taxa real do extrato no lugar da estimativa.
+ *
+ * Auditoria de 03/12/2026: antes a estimativa só era APAGADA. Pedido que
+ * chega do Bling depois de o extrato ser importado (o importador só grava
+ * a taxa real dos pedidos que já existem) ficava sem taxa nenhuma, e a
+ * conta usava a venda inteira como repasse.
  *
  * Roda a cada 10 min (routes/console.php) — pedido novo do TikTok ganha
  * taxa estimada logo depois de importado.
@@ -24,7 +30,7 @@ class EstimarTaxasTikTok extends Command
 
     protected $description = 'Grava a taxa estimada do TikTok Shop nos pedidos sem taxa real';
 
-    public function handle(TikTokFeeEstimator $estimator): int
+    public function handle(TikTokFeeEstimator $estimator, ImportadorDemonstrativoTikTok $importador): int
     {
         $temExtrato = Schema::hasTable('marketplace_settlement_details');
 
@@ -39,7 +45,7 @@ class EstimarTaxasTikTok extends Command
             ->get();
 
         $gravados = 0;
-        $removidos = 0;
+        $liquidados = [];
 
         foreach ($pedidos as $pedido) {
             $liquidado = $temExtrato && $pedido->external_order_id && \Illuminate\Support\Facades\DB::table('marketplace_settlement_details')
@@ -49,10 +55,7 @@ class EstimarTaxasTikTok extends Command
                 ->exists();
 
             if ($liquidado) {
-                if ($pedido->channelFee?->source === OrderChannelFee::SOURCE_ESTIMATE) {
-                    $pedido->channelFee->delete();
-                    $removidos++;
-                }
+                $liquidados[] = (string) $pedido->external_order_id;
 
                 continue;
             }
@@ -72,6 +75,8 @@ class EstimarTaxasTikTok extends Command
 
             $gravados++;
         }
+
+        $removidos = $liquidados ? $importador->aplicarTaxasReais($liquidados) : 0;
 
         $medias = $estimator->medias();
         $this->info(sprintf(

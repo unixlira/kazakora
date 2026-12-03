@@ -24,6 +24,16 @@ class GestaoAccessTest extends TestCase
         }
     }
 
+    public function test_dashboard_financeiro_abre_na_aba_marketplaces(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+
+        $this->actingAs($admin)->get('/admin/dashboard-financeiro')->assertOk()
+            ->assertInertia(fn ($page) => $page->where('grupo', 'marketplaces'));
+        $this->actingAs($admin)->get('/admin/dashboard-financeiro?grupo=todos')->assertOk()
+            ->assertInertia(fn ($page) => $page->where('grupo', 'todos'));
+    }
+
     public function test_customer_cannot_reach_any_gestao_or_operacional_route(): void
     {
         $customer = User::factory()->create(['role' => User::ROLE_CUSTOMER]);

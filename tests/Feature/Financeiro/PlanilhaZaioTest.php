@@ -83,7 +83,7 @@ CSV;
         $this->assertSame($antes['lucro'], $depois['lucro'], 'a planilha da Zaio não muda o lucro');
 
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
-        $this->actingAs($admin)->get('/admin/dashboard-financeiro')->assertOk()->assertInertia(fn ($page) => $page
+        $this->actingAs($admin)->get('/admin/dashboard-financeiro?grupo=todos')->assertOk()->assertInertia(fn ($page) => $page
             ->where('grupo', 'todos')
             ->where('zaio.linhas.0.anuncio', '58219448684')
             ->where('zaio.linhas.0.unidades', 1)

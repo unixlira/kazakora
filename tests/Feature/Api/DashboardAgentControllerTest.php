@@ -146,6 +146,8 @@ class DashboardAgentControllerTest extends TestCase
             'packed_today' => 0,
             'shipped_today' => 0,
         ]);
+        // Lucro do dia também separado por grupo (nunca marketplaces + sites juntos).
+        $response->assertJsonStructure(['net_profit_today_marketplaces', 'net_profit_today_ecommerces']);
     }
 
     /**

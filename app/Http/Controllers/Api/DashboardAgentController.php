@@ -4,6 +4,7 @@ namespace App\Http\Controllers\Api;
 
 use App\Modules\Catalog\Support\ComposicaoKit;
 use Illuminate\Support\Facades\DB;
+use App\Modules\Financeiro\Support\GruposDeCanais;
 use App\Modules\Marketplace\Support\ContributionMargin;
 use App\Http\Controllers\Controller;
 use App\Modules\Cart\Models\CartSnapshot;
@@ -402,6 +403,9 @@ class DashboardAgentController extends Controller
         // taxa só, sem custo de produto nenhum.
         $margemHoje = app(ContributionMargin::class)->periodo($today, $today->copy()->addDay());
         $netProfitToday = $margemHoje['lucro'];
+        // Marketplaces e e-commerces separados (regra do Lira: nunca somar os
+        // dois grupos), pela mesma porCanal() do painel — auditoria de 03/12/2026.
+        $gruposHoje = GruposDeCanais::agrupar(app(ContributionMargin::class)->porCanal($today, $today->copy()->addDay()));
 
         // "Cancelamentos e devoluções do mês" do KoraSync v2.0 (pedido
         // explícito 2026-08-29) — soma cancelamento (canal cancelou o
@@ -447,6 +451,8 @@ class DashboardAgentController extends Controller
             // Nome antigo mantido pro KoraSync desktop, que desserializa
             // este campo; o valor já é a margem de contribuição.
             'net_profit_today' => $netProfitToday,
+            'net_profit_today_marketplaces' => (float) ($gruposHoje[GruposDeCanais::PLATAFORMAS]['total']['lucro'] ?? 0),
+            'net_profit_today_ecommerces' => (float) ($gruposHoje[GruposDeCanais::ECOMMERCES]['total']['lucro'] ?? 0),
             'contribution_margin_today' => $margemHoje,
             'revenue_month' => $revenueMonth,
             'revenue_month_variation_pct' => $this->variationPct($revenueMonth, $revenueMonthPrev),

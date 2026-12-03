@@ -287,8 +287,11 @@ class ConciliacaoMercadoPago
         // Frete que a loja pagou de fato: a cobrança de envio do pagamento menos o
         // frete do comprador creditado; sem cobrança, o da API (descontado na
         // liberação); no Flex, nenhum (a entrega é paga à parte, linha Flex).
+        // O frete que o comprador pagou DENTRO do pagamento (shipping_amount,
+        // #2876: cobrança 73,64, comprador 51,99, loja 21,65) também abate.
+        $doComprador = round((float) $principais->sum(fn ($p) => (float) ($p->frete_comprador ?? 0)), 2);
         $freteDaLoja = fn (float $creditado) => $comCobrancaDeEnvio
-            ? round(max(0.0, (float) $principais->sum(fn ($p) => (float) ($p->frete_mp ?? 0)) - $creditado), 2)
+            ? round(max(0.0, (float) $principais->sum(fn ($p) => (float) ($p->frete_mp ?? 0)) - $creditado - $doComprador), 2)
             : ($flex ? 0.0 : $freteApi);
 
         $razao = LiberacoesMercadoPago::liquidoPorPagamento($pagamentos->pluck('mp_payment_id'));

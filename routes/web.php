@@ -814,6 +814,10 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
     // Gestão
     Route::middleware('permission:relatorios.view')->group(function () {
         Route::get('relatorios', [ReportController::class, 'index'])->name('relatorios.ver');
+        // Relatório mensal do Mercado Livre (03/12/2026): vendas, visitas, ADS, lucro, anúncios e reputação.
+        Route::get('relatorios/mercado-livre', [\App\Modules\Admin\Http\Controllers\RelatorioMercadoLivreController::class, 'index'])->name('relatorios.mercado-livre');
+        Route::post('relatorios/mercado-livre/gerar', [\App\Modules\Admin\Http\Controllers\RelatorioMercadoLivreController::class, 'gerar'])->middleware('throttle:6,1')->name('relatorios.mercado-livre.gerar');
+        Route::put('relatorios/mercado-livre/{relatorio}/otimizacoes', [\App\Modules\Admin\Http\Controllers\RelatorioMercadoLivreController::class, 'otimizacoes'])->whereNumber('relatorio')->name('relatorios.mercado-livre.otimizacoes');
         // Marketplaces x E-commerces (Lira, 17/11/2026): Indicadores é sempre
         // de um grupo; o endereço antigo leva para o grupo do canal.
         Route::get('indicadores', [KpiController::class, 'antigo'])->name('indicadores.ver');

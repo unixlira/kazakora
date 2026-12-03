@@ -159,6 +159,62 @@ class ConciliacaoMercadoPagoTest extends TestCase
         $this->assertEqualsWithDelta(29.56, $canal['taxas'], 0.001);
     }
 
+    public function test_carrinho_com_um_pagamento_por_pedido_usa_o_pagamento_de_cada_pedido(): void
+    {
+        // Pacote 2000016422602059 (03/12/2026): ML mostra Total 33,34 no pacote.
+        // Cada pedido tem o seu pagamento: alicate 36,00 (líquido 25,50, sem frete)
+        // e limpador 40,90 (líquido 7,84, com os 20,80 de frete). Antes: rateio
+        // pela receita (15,61 e 17,73).
+        $limpador = $this->pedido(['external_order_id' => '2000019958601344', 'channel_pack_id' => '2000016422602059', 'subtotal' => 40.90, 'total' => 40.90]);
+        $alicate = $this->pedido(['external_order_id' => '2000019958601346', 'channel_pack_id' => '2000016422602059', 'subtotal' => 36.00, 'total' => 36.00]);
+        foreach ([$limpador, $alicate] as $o) {
+            $this->envio($o, '48714682554', 'xd_drop_off');
+        }
+        OrderChannelFee::create(['order_id' => $limpador->id, 'channel' => 'mercado_livre', 'gross_amount' => 40.90, 'fee_amount' => 14.68,
+            'commission_fee' => 4.28, 'shipping_fee' => 10.40, 'source' => 'api', 'computed_at' => now()]);
+        OrderChannelFee::create(['order_id' => $alicate->id, 'channel' => 'mercado_livre', 'gross_amount' => 36.00, 'fee_amount' => 13.88,
+            'commission_fee' => 3.48, 'shipping_fee' => 10.40, 'source' => 'api', 'computed_at' => now()]);
+
+        $this->conciliar([
+            $this->pagamento(193047397914, ['order' => ['type' => 'mercadolibre', 'id' => '2000016422602059'], 'transaction_amount' => 40.90,
+                'money_release_date' => '2027-01-01T09:04:50.000-04:00', 'money_release_status' => 'pending',
+                'transaction_details' => ['net_received_amount' => 7.84],
+                'charges_details' => [
+                    $this->cobranca('coupon', 'coupon_fee', 7.98),
+                    $this->cobranca('fee', 'financing_fee', 4.02),
+                    $this->cobranca('shipping', 'shp_cross_docking', 20.80, 0, 48714682554),
+                    $this->cobranca('fee', 'mp_processing_fee', 1.12),
+                    $this->cobranca('fee', 'ml_sale_fee', 3.16),
+                ]]),
+            $this->pagamento(193047567524, ['order' => ['type' => 'mercadolibre', 'id' => '2000016422602059'], 'transaction_amount' => 36.00,
+                'money_release_date' => '2027-01-01T09:04:50.000-04:00', 'money_release_status' => 'pending',
+                'transaction_details' => ['net_received_amount' => 25.50],
+                'charges_details' => [
+                    $this->cobranca('coupon', 'coupon_fee', 7.02),
+                    $this->cobranca('fee', 'financing_fee', 3.54),
+                    $this->cobranca('fee', 'mp_processing_fee', 0.99),
+                    $this->cobranca('fee', 'ml_sale_fee', 2.49),
+                ]]),
+        ]);
+
+        $this->assertSame($alicate->id, MercadoPagoPagamento::query()->where('mp_payment_id', '193047567524')->value('order_id'));
+        $this->assertSame($limpador->id, MercadoPagoPagamento::query()->where('mp_payment_id', '193047397914')->value('order_id'));
+
+        $a = $alicate->fresh()->channelFee;
+        $l = $limpador->fresh()->channelFee;
+        $this->assertEqualsWithDelta(25.50, (float) $a->payout_amount, 0.001);
+        $this->assertEqualsWithDelta(0.00, (float) $a->shipping_fee, 0.001);
+        $this->assertEqualsWithDelta(7.02, (float) $a->seller_discount, 0.001);
+        $this->assertEqualsWithDelta(7.84, (float) $l->payout_amount, 0.001);
+        $this->assertEqualsWithDelta(20.80, (float) $l->shipping_fee, 0.001);
+        $this->assertEqualsWithDelta(7.98, (float) $l->seller_discount, 0.001);
+        $this->assertEqualsWithDelta(33.34, (float) $a->payout_amount + (float) $l->payout_amount, 0.001);
+        $this->assertSame('pagamento_do_pedido', $a->breakdown['rateio']);
+        // linha a linha fecha: preço − comissão − frete − cupom = pago
+        $this->assertEqualsWithDelta(25.50, 36.00 - 3.48 - 0 - 7.02, 0.001);
+        $this->assertEqualsWithDelta(7.84, 40.90 - 4.28 - 20.80 - 7.98, 0.001);
+    }
+
     public function test_ml_devolve_a_cobranca_de_frete_sem_reembolsar_o_comprador(): void
     {
         // Pedido #3459: o ML devolveu os 15,05 de frete (refund 15,05 no razão) e o

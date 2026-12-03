@@ -3,6 +3,7 @@
 namespace App\Modules\Marketplace\Support;
 
 use App\Modules\Checkout\Models\Order;
+use App\Modules\Marketplace\Models\OrderChannelFee;
 use App\Services\Amazon\AmazonClient;
 use App\Services\Amazon\Exceptions\AmazonException;
 use Illuminate\Support\Carbon;
@@ -37,14 +38,16 @@ use Illuminate\Support\Sleep;
  *   apontando para a primeira), com os mesmos valores: as duas viram um
  *   lançamento só (fica o de status mais avançado). Pedido com mais de um
  *   envio soma os envios.
- * - Reembolso NÃO muda a taxa da venda (igual ao relatório: a taxa só olha
- *   as linhas Order). A venda sai da receita pela regra de sempre
- *   (estornado_em / nota de devolução, Order::vendaEfetiva()). A parte da
- *   comissão que a Amazon não devolve (~20%) fica de fora da margem; os
- *   reembolsos de pedidos que ainda contam como venda saem no resumo para
- *   conferência.
- * - Só pedidos criados dentro da janela (--dias): transação de pedido mais
- *   antigo pode ter um envio fora da janela e a soma ficaria pela metade.
+ * - Desde 03/12/2026 (auditoria pedido a pedido contra a Amazon) o
+ *   reembolso ENTRA no repasse do pedido: taxa = receita da conta − (venda
+ *   + reembolsos), então receita − taxa é o que a Amazon pagou de fato.
+ *   Pedido que saiu da venda (estorno/devolução) leva o repasse que sobrou
+ *   para ContributionMargin::cobrancasSemPedido(). Os reembolsos de pedidos
+ *   que ainda contam como venda continuam no resumo para conferência.
+ * - Pedido criado antes da janela (--dias) com lançamento novo nela é
+ *   buscado inteiro pelo número (buscarDoPedido), para a soma não ficar
+ *   pela metade.
+ * - Venda sem lançamento ainda: taxa estimada (estimarPendentes).
  * - Pedido que já tem liquidação oficial importada (Flat File V2, linha com
  *   statement_id) não é tocado: as duas somariam em dobro.
  * - Taxa manual nunca é sobrescrita; taxa igual não é regravada.
@@ -89,6 +92,36 @@ class TaxasAmazonSpApi
             array_push($transacoes, ...($payload['transactions'] ?? []));
             $proxima = $payload['nextToken'] ?? null;
         } while ($proxima && ++$paginas < 200);
+
+        return $transacoes;
+    }
+
+    /**
+     * Todas as transações de UM pedido, de qualquer data (a Finances API
+     * filtra pelo ORDER_ID). Usado quando cai na janela um lançamento de
+     * pedido mais antigo que ela (reembolso, A-to-z, envio atrasado): sem a
+     * venda junto, a soma do pedido ficaria pela metade.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function buscarDoPedido(string $pedido): array
+    {
+        $transacoes = [];
+        $proxima = null;
+        $paginas = 0;
+
+        do {
+            Sleep::for(2)->seconds();
+            $query = [
+                'relatedIdentifierName' => 'ORDER_ID',
+                'relatedIdentifierValue' => $pedido,
+                'marketplaceId' => (string) config('services.amazon.marketplace_id'),
+            ] + ($proxima ? ['nextToken' => $proxima] : []);
+
+            $payload = $this->comRetentativa(fn () => $this->client->get('/finances/2024-06-19/transactions', $query))['payload'] ?? [];
+            array_push($transacoes, ...($payload['transactions'] ?? []));
+            $proxima = $payload['nextToken'] ?? null;
+        } while ($proxima && ++$paginas < 20);
 
         return $transacoes;
     }
@@ -194,6 +227,20 @@ class TaxasAmazonSpApi
     {
         $desde = now()->subDays($dias)->startOfDay();
         $transacoes = $this->buscar($desde);
+
+        // Lançamento de pedido criado ANTES da janela (reembolso, A-to-z,
+        // envio atrasado): busca todas as transações dele, de qualquer data,
+        // para o pedido fechar inteiro (auditoria de 03/12/2026, pedido #2694:
+        // a reclamação A-to-z de 07/11 de um pedido de 30/09 nunca entrava).
+        $completados = [];
+        foreach ($this->pedidosAnterioresAJanela($transacoes, $desde) as $externo) {
+            $transacoes = [
+                ...array_values(array_filter($transacoes, fn ($t) => ($this->identificadores($t)['ORDER_ID'] ?? null) !== $externo)),
+                ...$this->buscarDoPedido($externo),
+            ];
+            $completados[] = $externo;
+        }
+
         $linhas = $this->linhasPorPedido($transacoes);
 
         $externos = array_values(array_unique(array_column($linhas, 'external_order_id')));
@@ -207,7 +254,7 @@ class TaxasAmazonSpApi
             'desde' => $desde->toDateString(), 'transacoes' => count($transacoes),
             'por_tipo' => collect($transacoes)->countBy(fn ($t) => ($t['transactionType'] ?? '?').'/'.($t['transactionStatus'] ?? '?'))->sortKeys()->all(),
             'pedidos_api' => 0, 'linhas_gravadas' => 0, 'linhas_iguais' => 0,
-            'sem_pedido' => [], 'fora_da_janela' => [], 'com_liquidacao' => [], 'reembolsos_contando_como_venda' => [],
+            'sem_pedido' => [], 'fora_da_janela' => $completados, 'com_liquidacao' => [], 'reembolsos_contando_como_venda' => [], 'estimadas' => [],
             'taxas' => ['novas' => 0, 'alteradas' => 0, 'iguais' => 0, 'manuais' => 0, 'mudancas' => []],
             'conferencia' => [],
         ];
@@ -230,20 +277,13 @@ class TaxasAmazonSpApi
 
                 continue;
             }
-            if ($pedido->created_at && $pedido->created_at->lt($desde)) {
-                $resumo['fora_da_janela'][$externo] = "#{$pedido->id}";
-
-                continue;
-            }
             if (isset($comLiquidacao[$externo])) {
                 $resumo['com_liquidacao'][$externo] = "#{$pedido->id}";
 
                 continue;
             }
 
-            if ($linha['transaction_type'] === 'Order') {
-                $aplicar[$externo] = $pedido->id;
-            }
+            $aplicar[$externo] = $pedido->id;
             if ($this->linhaIgual($linha)) {
                 $resumo['linhas_iguais']++;
 
@@ -274,6 +314,8 @@ class TaxasAmazonSpApi
             $resumo['taxas'] = $this->importador->aplicarTaxasReaisDetalhado(array_keys($aplicar));
         }
 
+        $resumo['estimadas'] = $this->estimarPendentes($desde, $seco);
+
         $resumo['sem_pedido'] = array_values($resumo['sem_pedido']);
         $resumo['fora_da_janela'] = array_values($resumo['fora_da_janela']);
         $resumo['com_liquidacao'] = array_values($resumo['com_liquidacao']);
@@ -292,19 +334,110 @@ class TaxasAmazonSpApi
     {
         $atuais = DB::table('order_channel_fees')->where('channel', Order::ORIGIN_AMAZON)
             ->whereIn('order_id', array_values($aplicar))->get(['order_id', 'fee_amount', 'source'])->keyBy('order_id');
+        $receitas = DB::table('orders')->whereIn('id', array_values($aplicar))
+            ->selectRaw('id, '.ContributionMargin::receitaSql().' as receita')->pluck('receita', 'id');
 
         $saida = [];
         foreach ($aplicar as $externo => $orderId) {
-            $l = $linhas["{$externo}|Order"];
+            $l = $linhas["{$externo}|Order"] ?? null;
+            if ($l === null) {
+                continue;
+            }
             $api = ImportadorRelatorioAmazon::taxaDoPedido((object) [
                 'produto' => $l['product_net_sales'], 'frete_cliente' => $l['customer_shipping_fee'], 'liquido' => $l['payout_amount'],
+                'reembolsos' => $linhas["{$externo}|Refund"]['payout_amount'] ?? 0,
                 'comissao' => $l['platform_commission_fee'], 'servico' => $l['service_fees'], 'frete' => $l['shipping_cost'],
                 'desconto' => $l['seller_discounts'], 'impostos' => $l['taxes'],
-            ])['fee_amount'];
+            ], isset($receitas[$orderId]) ? (float) $receitas[$orderId] : null)['fee_amount'];
             $atual = $atuais[$orderId] ?? null;
             $sistema = $atual ? round((float) $atual->fee_amount, 2) : null;
             $saida[] = ['order_id' => $orderId, 'pedido' => $externo, 'api' => $api, 'sistema' => $sistema, 'fonte' => $atual?->source,
                 'igual' => $sistema !== null && abs($sistema - $api) < 0.005, 'status' => $l['status']];
+        }
+
+        return $saida;
+    }
+
+    /**
+     * Pedidos com lançamento na janela, mas criados antes dela e sem
+     * liquidação oficial importada (no máximo 40 por execução, cota da API).
+     *
+     * @param  list<array<string, mixed>>  $transacoes
+     * @return list<string>
+     */
+    private function pedidosAnterioresAJanela(array $transacoes, Carbon $desde): array
+    {
+        $externos = array_values(array_unique(array_filter(array_map(fn ($t) => $this->identificadores($t)['ORDER_ID'] ?? null, $transacoes))));
+        if ($externos === []) {
+            return [];
+        }
+
+        return Order::query()->where('origin', Order::ORIGIN_AMAZON)->whereIn('external_order_id', $externos)
+            ->where('created_at', '<', $desde)
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('marketplace_settlement_details as l')
+                ->where('l.channel', Order::ORIGIN_AMAZON)->where('l.statement_id', '!=', '')
+                ->whereColumn('l.external_order_id', 'orders.external_order_id'))
+            ->orderBy('id')->limit(40)->pluck('external_order_id')->all();
+    }
+
+    /**
+     * Venda da Amazon ainda sem nenhum lançamento financeiro (a Amazon só
+     * lança quando o pedido é enviado): taxa ESTIMADA, nunca zero, para o
+     * lucro não sair inflado (auditoria de 03/12/2026, pedido #5013). A
+     * conta usa o que a Amazon cobrou de verdade: a fração taxa ÷ receita
+     * do último pedido liquidado do mesmo produto (comissão da categoria,
+     * Amazon For All e DBA iguais); sem histórico do produto, a fração de
+     * todos os pedidos liquidados dos últimos 90 dias. Fica com source
+     * `estimate`, que a taxa real substitui quando o pedido liquida.
+     *
+     * @return list<string> "#pedido taxa"
+     */
+    public function estimarPendentes(Carbon $desde, bool $seco = false): array
+    {
+        $pendentes = Order::query()->where('orders.origin', Order::ORIGIN_AMAZON)
+            ->whereIn('orders.status', ContributionMargin::REVENUE_STATUSES)
+            ->where('orders.created_at', '>=', $desde)
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('order_channel_fees as f')
+                ->whereColumn('f.order_id', 'orders.id')->where('f.source', '!=', OrderChannelFee::SOURCE_ESTIMATE))
+            ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('marketplace_settlement_details as d')
+                ->where('d.channel', Order::ORIGIN_AMAZON)->whereColumn('d.external_order_id', 'orders.external_order_id'))
+            ->selectRaw('orders.id, orders.external_order_id, '.ContributionMargin::receitaSql().' as receita')
+            ->get();
+        if ($pendentes->isEmpty()) {
+            return [];
+        }
+
+        $liquidados = fn () => DB::table('order_channel_fees as f')->join('orders', 'orders.id', '=', 'f.order_id')
+            ->where('orders.origin', Order::ORIGIN_AMAZON)->where('f.source', OrderChannelFee::SOURCE_REPORT)
+            ->whereIn('orders.status', ContributionMargin::REVENUE_STATUSES)->whereNull('orders.estornado_em')
+            ->where('f.gross_amount', '>', 0);
+        $geral = $liquidados()->where('orders.created_at', '>=', now()->subDays(90))
+            ->selectRaw('SUM(f.fee_amount) taxa, SUM(f.gross_amount) venda, COUNT(*) n')->first();
+        $fracaoGeral = $geral && (float) $geral->venda > 0 ? (float) $geral->taxa / (float) $geral->venda : null;
+
+        $saida = [];
+        foreach ($pendentes as $pedido) {
+            $receita = round((float) $pedido->receita, 2);
+            $produtos = DB::table('order_items')->where('order_id', $pedido->id)->whereNotNull('product_id')->pluck('product_id');
+            $base = $produtos->isEmpty() ? null : $liquidados()
+                ->whereExists(fn ($q) => $q->selectRaw('1')->from('order_items as i')->whereColumn('i.order_id', 'orders.id')->whereIn('i.product_id', $produtos))
+                ->orderByDesc('orders.created_at')->first(['orders.id', 'f.fee_amount', 'f.gross_amount']);
+            $fracao = $base ? (float) $base->fee_amount / (float) $base->gross_amount : $fracaoGeral;
+            if ($fracao === null || $receita <= 0) {
+                continue;
+            }
+
+            $taxa = round($receita * $fracao, 2);
+            $saida[] = "#{$pedido->id} ".number_format($taxa, 2, ',', '.');
+            if ($seco) {
+                continue;
+            }
+            OrderChannelFee::query()->updateOrCreate(['order_id' => $pedido->id, 'channel' => Order::ORIGIN_AMAZON], [
+                'gross_amount' => $receita, 'fee_amount' => $taxa, 'payout_amount' => round($receita - $taxa, 2),
+                'commission_fee' => null, 'service_fee' => null, 'shipping_fee' => null, 'seller_discount' => null,
+                'breakdown' => ['estimativa' => $base ? 'mesmo produto' : 'média 90 dias', 'base_pedido' => $base?->id, 'fracao' => round($fracao, 4)],
+                'source' => OrderChannelFee::SOURCE_ESTIMATE, 'computed_at' => now(),
+            ]);
         }
 
         return $saida;

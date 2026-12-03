@@ -266,3 +266,24 @@ o lucro do canal em `porCanal()`; a tela mostra essa ponte.
 **Zaio:** `ZAIO_PERCENTUAL` (padrão 2) sobre o preço de venda, nos canais de
 `ZAIO_CANAIS` (padrão Shopee, ML e TikTok). A tela de pedidos mostra a linha;
 o painel só desconta com `ZAIO_NO_PAINEL=true` (desligado: revertido no #1795).
+
+## Amazon pedido a pedido contra a SP-API (03/12/2026)
+
+Auditoria de todos os pedidos da Amazon desde 01/10 (e dos anteriores com
+lançamento depois de 15/09) contra a Finances API: todos os liquidados
+batem; três casos de setembro não batiam e a regra mudou:
+
+- **Repasse = tudo o que a Amazon lançou com o número do pedido** (venda,
+  tarifa do DBA, reembolso, reclamação A-to-z). Taxa = receita da conta
+  (`receitaSql`, produto + frete do cliente) − repasse, então receita − taxa
+  é o valor da Amazon centavo a centavo, mesmo com frete do Bling diferente
+  (#2126: 18,27 × 18,29). Antes o reembolso não entrava (#2694: A-to-z de
+  R$ 112,71, a Amazon pagou −4,29 e o sistema mostrava 108,42).
+- **Pedido antigo com lançamento novo** (reembolso de pedido criado antes da
+  janela de 30 dias) é buscado inteiro pelo número (`buscarDoPedido`).
+- **Pedido fora da venda** (estorno/devolução) com repasse real: o que sobrou
+  entra em `cobrancasSemPedido` (#1872: −2,45 de comissão não devolvida).
+- **Venda sem lançamento ainda:** taxa `estimate` pela fração taxa ÷ receita do
+  último pedido liquidado do mesmo produto (sem histórico: média de 90 dias);
+  a real substitui quando a Amazon lança.
+- Shein: nenhum pedido desde 01/10/2026.

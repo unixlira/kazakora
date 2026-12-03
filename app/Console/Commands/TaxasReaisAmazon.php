@@ -74,7 +74,7 @@ class TaxasReaisAmazon extends Command
             ], array_values($mudancas)));
         }
 
-        foreach (['sem_pedido' => 'Na API sem pedido no sistema', 'fora_da_janela' => 'Pedido criado antes da janela (não mexido)', 'com_liquidacao' => 'Já tem liquidação oficial importada (não mexido)', 'reembolsos_contando_como_venda' => 'Reembolsados na Amazon que ainda contam como venda (conferir estorno/devolução)'] as $chave => $titulo) {
+        foreach (['sem_pedido' => 'Na API sem pedido no sistema', 'fora_da_janela' => 'Pedido criado antes da janela, com lançamento novo (buscado inteiro pelo número)', 'com_liquidacao' => 'Já tem liquidação oficial importada (não mexido)', 'reembolsos_contando_como_venda' => 'Reembolsados na Amazon que ainda contam como venda (conferir estorno/devolução)', 'estimadas' => 'Sem lançamento da Amazon ainda: taxa ESTIMADA'] as $chave => $titulo) {
             if ($r[$chave] !== []) {
                 $this->warn("{$titulo}: ".count($r[$chave]).' ('.implode(', ', array_slice($r[$chave], 0, 15)).(count($r[$chave]) > 15 ? '...' : '').')');
             }

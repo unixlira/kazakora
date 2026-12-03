@@ -966,6 +966,20 @@ class ContributionMargin
         return array_map(fn (float $base) => round($base, 2), self::basePorCanal($desde, $ate));
     }
 
+    /**
+     * Pedido sem nota própria num carrinho do ML cuja nota única (emitida em
+     * outro pedido do pacote) cobre o pacote inteiro: a base dele já está na
+     * nota do irmão (03/12/2026: pacote 2000016422602059, nota 76,90 no #5020
+     * cobre o #5021; antes o #5021 pagava imposto e Zaio de novo sobre 36,00).
+     */
+    public static function notaDoPacoteSql(string $orders = 'orders'): string
+    {
+        return "({$orders}.channel_pack_id IS NOT NULL AND EXISTS (SELECT 1 FROM orders cm_pk JOIN invoices cm_pk_nf ON cm_pk_nf.order_id = cm_pk.id"
+            ." AND cm_pk_nf.status = 'authorized' AND cm_pk_nf.operation_type = 'saida' AND cm_pk_nf.cancelada_em IS NULL"
+            ." WHERE cm_pk.channel_pack_id = {$orders}.channel_pack_id AND cm_pk.id <> {$orders}.id"
+            ." AND cm_pk_nf.valor_total >= (SELECT SUM(cm_pk_t.total) FROM orders cm_pk_t WHERE cm_pk_t.channel_pack_id = {$orders}.channel_pack_id) - 0.05))";
+    }
+
     /** @return array<string, float> */
     private static function basePorCanal(Carbon $desde, Carbon $ate): array
     {
@@ -977,7 +991,7 @@ class ContributionMargin
             ->where('orders.created_at', '>=', $desde)
             ->where('orders.created_at', '<', $ate)
             ->tap(fn ($q) => self::semDevolucao($q))
-            ->selectRaw(Order::canalSql().' as canal, COALESCE(SUM(COALESCE(('.$nota.'), '.self::receitaSql().')), 0) as base')
+            ->selectRaw(Order::canalSql().' as canal, COALESCE(SUM(COALESCE(('.$nota.'), CASE WHEN '.self::notaDoPacoteSql().' THEN 0 ELSE '.self::receitaSql().' END)), 0) as base')
             ->groupBy('canal')
             ->pluck('base', 'canal')
             ->map(fn ($base) => (float) $base)

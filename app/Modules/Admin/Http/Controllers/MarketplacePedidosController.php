@@ -44,6 +44,16 @@ class MarketplacePedidosController extends Controller
         $busca = trim((string) $request->query('busca', ''));
         $cancelados = $request->boolean('cancelados');
 
+        // Buscar um pedido pelo número acha em qualquer data (03/12/2026: o
+        // Lira procurou um pedido de novembro com o filtro em dezembro e não
+        // achou). Com busca, o período vira os últimos 12 meses.
+        $buscaAmpliada = $busca !== '';
+        if ($buscaAmpliada) {
+            $filtro['de'] = Carbon::today()->subDays(365);
+            $filtro['ate'] = Carbon::today();
+            $filtro['fim'] = Carbon::tomorrow();
+        }
+
         $lista = $this->pedidos->listar($filtro['de'], $filtro['fim'], $canalMetrica, $cancelados);
 
         $linhas = collect($lista['linhas']);
@@ -68,6 +78,7 @@ class MarketplacePedidosController extends Controller
                 'canal' => ['slug' => $canal, 'nome' => PedidosDoMarketplace::NOMES[$canalMetrica]],
                 'pedidos' => $paginador,
                 'totais' => $lista['totais'],
+                'busca_ampliada' => $buscaAmpliada,
             ]);
         }
 
@@ -84,6 +95,7 @@ class MarketplacePedidosController extends Controller
                 'de' => $filtro['de']->toDateString(),
                 'ate' => $filtro['ate']->toDateString(),
                 'busca' => $busca,
+                'busca_ampliada' => $buscaAmpliada,
                 'cancelados' => $cancelados,
                 'hoje' => Carbon::today()->toDateString(),
             ],

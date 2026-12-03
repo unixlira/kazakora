@@ -146,7 +146,8 @@ const fechar = () => { aberto.value = false; };
                     </label>
                 </div>
             </div>
-            <p class="mt-2 text-xs text-[var(--texto-suave)]">{{ rotuloPeriodo }} · pedidos criados no período, pela data da venda.</p>
+            <p v-if="filtro.busca_ampliada" class="mt-2 text-xs font-semibold text-primary">Buscando “{{ filtro.busca }}” nos últimos 12 meses, em qualquer data.</p>
+            <p v-else class="mt-2 text-xs text-[var(--texto-suave)]">{{ rotuloPeriodo }} · pedidos criados no período, pela data da venda.</p>
         </section>
 
         <div :class="{ 'opacity-60 transition-opacity': carregando }">

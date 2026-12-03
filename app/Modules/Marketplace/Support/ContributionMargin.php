@@ -5,6 +5,7 @@ namespace App\Modules\Marketplace\Support;
 use App\Modules\Admin\Support\Publicidade\PlataformaDeAnuncio;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\Payment;
+use App\Modules\Financeiro\Support\ConciliacaoShopee;
 use App\Modules\Marketplace\Models\ChannelAdSpend;
 use App\Modules\Marketplace\Models\CorreiosPrePostagem;
 use App\Modules\Marketplace\Models\MarketplaceReturn;
@@ -786,6 +787,25 @@ class ContributionMargin
                 ->whereNotIn('orders.id', fn ($q) => $efetiva($q->from('orders')->select('orders.id')))
                 ->sum('d.payout_amount');
             $somar(Order::ORIGIN_TIKTOK_SHOP, -$foraDaVenda);
+        }
+
+        if (Schema::hasTable('shopee_carteira_lancamentos')) {
+            // Shopee fora da venda (auditoria de 03/12/2026): o que a carteira
+            // creditou ou debitou de pedido cancelado/devolvido (frete de
+            // devolução, compensação, venda que a Shopee concluiu e pagou mas
+            // ficou cancelada aqui). Quando a Shopee pagou (saldo positivo), o
+            // produto ficou com o comprador: o custo dele sai junto.
+            $somar(Order::ORIGIN_SHOPEE, -ConciliacaoShopee::foraDaVenda($desde, $ate, $efetiva));
+            $somar(Order::ORIGIN_SHOPEE, (float) DB::table('orders')
+                ->join('order_items', 'order_items.order_id', '=', 'orders.id')
+                ->leftJoin('products', 'products.id', '=', 'order_items.product_id')
+                ->where('orders.origin', Order::ORIGIN_SHOPEE)
+                ->where('orders.created_at', '>=', $desde)
+                ->where('orders.created_at', '<', $ate)
+                ->whereNotIn('orders.id', fn ($q) => $efetiva($q->from('orders')->select('orders.id')))
+                ->whereIn('orders.external_order_id', fn ($q) => $q->from('shopee_carteira_lancamentos')->select('order_sn')
+                    ->whereNotNull('order_sn')->groupBy('order_sn')->havingRaw('SUM(valor) > 0'))
+                ->sum(DB::raw(self::custoSql())));
         }
 
         if (Schema::hasTable('mercado_pago_pagamentos') && Schema::hasTable('mercado_pago_liberacoes')) {

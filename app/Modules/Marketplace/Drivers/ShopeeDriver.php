@@ -1273,7 +1273,12 @@ class ShopeeDriver extends AbstractMarketplaceDriver
         // Frete que a loja paga: o que a Shopee cobrou do envio menos o que
         // ela mesma subsidiou e o que o comprador pagou.
         $frete = max(0.0, round($valor('actual_shipping_fee') - $valor('shopee_shipping_rebate', 'buyer_paid_shipping_fee', 'shipping_fee_discount_from_3pl'), 2));
-        $repasse = isset($income['escrow_amount']) && (float) $income['escrow_amount'] > 0 ? $valor('escrow_amount') : null;
+        // Repasse depois dos ajustes (auditoria de 03/12/2026): a Shopee lança
+        // ajuste de devolução/reembolso depois do escrow (#3333: escrow 35,42,
+        // ajuste −82,79, carteira −47,37) e o escrow_amount sozinho não muda.
+        $repasse = isset($income['escrow_amount']) && (float) $income['escrow_amount'] > 0
+            ? (isset($income['escrow_amount_after_adjustment']) ? $valor('escrow_amount_after_adjustment') : $valor('escrow_amount'))
+            : null;
 
         return [
             'fee_amount' => $repasse !== null ? round($subtotal - $repasse, 2) : round($comissao + $servico, 2),

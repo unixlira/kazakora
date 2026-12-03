@@ -81,7 +81,7 @@ class MarketplacePedidosTest extends TestCase
         $this->nota($a, 150);
         OrderChannelFee::create(['order_id' => $a->id, 'channel' => 'shopee', 'gross_amount' => 150, 'fee_amount' => 52.15,
             'commission_fee' => 18.33, 'service_fee' => 29.32, 'shipping_fee' => 0, 'seller_discount' => 4.50, 'platform_discount' => 7.27,
-            'payout_amount' => 97.85, 'breakdown' => ['escrow_amount' => 97.85, 'commission_fee' => 18.33], 'source' => OrderChannelFee::SOURCE_API, 'computed_at' => now()]);
+            'payout_amount' => 97.85, 'breakdown' => ['escrow_amount' => 97.85, 'commission_fee' => 18.33, 'liquidado' => true], 'source' => OrderChannelFee::SOURCE_REPORT, 'computed_at' => now()]);
 
         $b = $this->pedido(Order::ORIGIN_SHOPEE, 80, 30, '2026-11-12 10:00:00', ['external_order_id' => 'SHP-B'], 'Pente Alisador');
 

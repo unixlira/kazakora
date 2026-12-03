@@ -5,7 +5,6 @@ namespace Tests\Feature\Marketplace;
 use App\Models\MercadoLivreToken;
 use App\Models\User;
 use App\Modules\Checkout\Models\Order;
-use App\Modules\Checkout\Models\OrderItem;
 use App\Modules\Marketplace\Jobs\GerarRelatorioMercadoLivreJob;
 use App\Modules\Marketplace\Support\Relatorio\RelatorioMercadoLivre;
 use App\Modules\Marketplace\Support\Relatorio\TextoRelatorioMercadoLivre;
@@ -49,7 +48,7 @@ class RelatorioMercadoLivreTest extends TestCase
         ]);
         $o->forceFill(['created_at' => Carbon::parse($quando)])->save();
         foreach ($itens as [$anuncio, $qtd, $valor]) {
-            OrderItem::create(['order_id' => $o->id, 'external_item_id' => $anuncio, 'product_name' => "Produto {$anuncio}",
+            $o->items()->create(['external_item_id' => $anuncio, 'product_name' => "Produto {$anuncio}",
                 'product_price' => $valor / $qtd, 'quantity' => $qtd, 'subtotal' => $valor]);
         }
 

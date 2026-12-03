@@ -45,14 +45,23 @@ class TikTokFeeEstimator
     {
         $order->loadMissing('items');
         $medias = $this->medias();
-        $venda = round((float) $order->subtotal, 2);
+        // Base = venda líquida, a mesma da receita do pedido (ContributionMargin::
+        // receitaSql: total − frete). O subtotal é o preço CHEIO, antes do
+        // desconto que a loja dá (auditoria de 03/12/2026, #4875: subtotal
+        // 1.660,90, cliente pagou 391,58; a taxa estimada era 285,26 sobre a
+        // venda cheia). O TikTok cobra sobre a venda líquida.
+        $cheio = round((float) $order->subtotal, 2);
+        $liquida = round((float) $order->total - (float) ($order->shipping_cost ?? 0), 2);
+        $venda = $liquida > 0 ? $liquida : $cheio;
+        $fator = $cheio > 0 ? min(1.0, $venda / $cheio) : 1.0;
 
         $servico = 0.0;
 
         foreach ($order->items as $item) {
             $quantidade = max(1, (int) $item->quantity);
-            $unitario = (float) $item->subtotal / $quantidade;
-            $servico += ($unitario >= 50 ? 6 : 4) * $quantidade + 0.06 * (float) $item->subtotal;
+            $doItem = (float) $item->subtotal * $fator;
+            $unitario = $doItem / $quantidade;
+            $servico += ($unitario >= 50 ? 6 : 4) * $quantidade + 0.06 * $doItem;
         }
 
         $servico = round($servico, 2);
@@ -75,6 +84,7 @@ class TikTokFeeEstimator
                 'taxa_afiliado' => round($medias['afiliado'], 4),
                 'frete_medio' => $frete,
                 'base_pedidos_extrato' => $medias['pedidos'],
+                'venda_base' => $venda,
             ],
         ];
     }

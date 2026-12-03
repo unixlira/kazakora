@@ -61,6 +61,24 @@ class TikTokFeeEstimateTest extends TestCase
         $this->assertSame(84.8, $estimativa['payout_amount']);
     }
 
+    public function test_estimativa_usa_a_venda_liquida_e_nao_o_preco_cheio(): void
+    {
+        // #4875 (auditoria de 03/12/2026): preço cheio 1.660,90, cliente pagou
+        // 391,58 (desconto da loja). A taxa era estimada sobre os 1.660,90.
+        $this->extrato();
+        $pedido = $this->pedido([[1, 1660.90]], 'TT4875');
+        $pedido->forceFill(['total' => 391.58])->save();
+
+        $estimativa = app(TikTokFeeEstimator::class)->estimate($pedido->fresh());
+
+        // fixo 6 + 6% de 391,58 = 29,49; afiliado 5% = 19,58; frete 8.
+        $this->assertSame(29.49, $estimativa['service_fee']);
+        $this->assertSame(19.58, $estimativa['breakdown']['afiliado_esperado']);
+        $this->assertSame(57.07, $estimativa['fee_amount']);
+        $this->assertSame(334.51, $estimativa['payout_amount']);
+        $this->assertSame(391.58, $estimativa['breakdown']['venda_base']);
+    }
+
     public function test_without_enough_statement_it_uses_the_calibrated_defaults(): void
     {
         $this->extrato(3);

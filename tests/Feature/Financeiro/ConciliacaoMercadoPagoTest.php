@@ -128,6 +128,34 @@ class ConciliacaoMercadoPagoTest extends TestCase
         $this->assertEqualsWithDelta(9.15, (float) $taxa->shipping_fee, 0.001);
     }
 
+    public function test_ml_com_frete_do_comprador_dentro_do_pagamento_nao_soma_duas_vezes(): void
+    {
+        // Pedido #3843: o comprador pagou 13,99 de frete DENTRO do pagamento;
+        // o ML mostra 116,30 − 9,31 − 17,65 = 89,34, igual ao líquido do MP.
+        config(['services.mercadopago.access_token' => 'token-teste']);
+        $venda = $this->pedido(['external_order_id' => '2000003843', 'subtotal' => 116.30, 'total' => 116.30]);
+        OrderChannelFee::create(['order_id' => $venda->id, 'channel' => 'mercado_livre', 'gross_amount' => 116.30, 'fee_amount' => 26.96,
+            'commission_fee' => 9.31, 'shipping_fee' => 17.65, 'payout_amount' => 89.34, 'source' => 'api', 'computed_at' => now()]);
+        $cobranca = fn ($tipo, $nome, $valor) => ['accounts' => ['from' => 'collector', 'to' => 'ml'], 'amounts' => ['original' => $valor, 'refunded' => 0], 'name' => $nome, 'type' => $tipo];
+
+        Http::fake(['api.mercadopago.com/*' => Http::sequence()
+            ->push(['paging' => ['total' => 1], 'results' => [
+                $this->pagamento(3843, ['order' => ['type' => 'mercadolibre', 'id' => '2000003843'], 'transaction_amount' => 116.30, 'shipping_amount' => 13.99,
+                    'transaction_details' => ['net_received_amount' => 89.34],
+                    'charges_details' => [
+                        $cobranca('shipping', 'shp_cross_docking', 31.64),
+                        $cobranca('fee', 'mp_processing_fee', 0.09),
+                        $cobranca('fee', 'ml_sale_fee', 9.22),
+                    ]]),
+            ]])
+            ->whenEmpty(Http::response(['paging' => ['total' => 0], 'results' => []])),
+        ]);
+
+        $this->artisan('mercadopago:conciliar', ['--desde' => '2026-09-08', '--ate' => '2026-09-12'])->assertSuccessful();
+
+        $this->assertEqualsWithDelta(89.34, (float) $venda->fresh()->channelFee->payout_amount, 0.001);
+    }
+
     public function test_nota_avulsa_nao_conta_como_venda(): void
     {
         $venda = $this->pedido(['external_order_id' => '2000009']);

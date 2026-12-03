@@ -78,6 +78,9 @@ class PedidosDoMarketplace
         'adjustment_amount' => 'Ajuste',
     ];
 
+    /** Junta os pedidos de um carrinho (pacote do ML) numa venda só, como o ML mostra. */
+    private bool $agruparPacotes = true;
+
     public function __construct(private ContributionMargin $margem) {}
 
     /** Canal de métrica a partir do slug do endereço; null se não for marketplace. */
@@ -148,7 +151,10 @@ class PedidosDoMarketplace
             $origem = self::origemDoRepasse($canal, $taxas->get((int) $orderId), (bool) $partes->contains('tem_taxa', true));
             $linhas[] = [
                 'id' => (int) $p->id,
+                'pacote' => $p->channel_pack_id ? (string) $p->channel_pack_id : null,
+                'pedidos' => [(int) $p->id],
                 'numero' => (string) ($p->external_order_id ?: '#'.$p->id),
+                'numeros' => (string) ($p->external_order_id ?: ''),
                 'criado_em' => Carbon::parse($p->created_at)->toIso8601String(),
                 'status' => (string) $p->status,
                 'situacao' => 'venda',
@@ -171,6 +177,10 @@ class PedidosDoMarketplace
                 'margem' => round($margem, 2),
                 'margem_pct' => $precoVenda > 0 ? round($margem / $precoVenda * 100, 1) : null,
             ];
+        }
+
+        if ($this->agruparPacotes) {
+            $linhas = $this->juntarPacotes($linhas, $itens);
         }
 
         if ($incluirCancelados) {
@@ -196,6 +206,66 @@ class PedidosDoMarketplace
      */
     public function detalhe(Order $order, ?Carbon $desde = null, ?Carbon $ate = null): array
     {
+        $doPacote = $order->channel_pack_id
+            ? Order::query()->where('origin', $order->origin)->where('channel_pack_id', $order->channel_pack_id)->orderBy('id')->get()
+            : collect();
+        if ($doPacote->count() > 1) {
+            return $this->detalheDoPacote($doPacote, $desde, $ate);
+        }
+
+        return $this->detalheDoPedido($order, $desde, $ate);
+    }
+
+    /**
+     * Carrinho do ML (vários pedidos num pacote): o olho mostra a venda inteira,
+     * como o detalhe da venda no ML, somando as linhas de cada pedido.
+     *
+     * @param  Collection<int, Order>  $pedidos
+     * @return array<string, mixed>
+     */
+    private function detalheDoPacote(Collection $pedidos, ?Carbon $desde, ?Carbon $ate): array
+    {
+        $antes = $this->agruparPacotes;
+        $this->agruparPacotes = false;
+        try {
+            $partes = $pedidos->map(fn (Order $o) => $this->detalheDoPedido($o, $desde, $ate))->values();
+        } finally {
+            $this->agruparPacotes = $antes;
+        }
+
+        $base = $partes[0];
+        $base['pedido']['numero'] = (string) $pedidos->first()->channel_pack_id;
+        $base['pedido']['pacote'] = $pedidos->map(fn ($o) => ['id' => $o->id, 'numero' => (string) $o->external_order_id])->values()->all();
+        $base['pedido']['efetiva'] = $partes->contains(fn ($d) => $d['pedido']['efetiva']);
+        $base['itens'] = $partes->flatMap(fn ($d) => $d['itens'])->values()->all();
+        $origens = $partes->pluck('origem.origem');
+        $base['origem'] = $partes->first(fn ($d) => $d['origem']['origem'] === ($origens->contains('estimado') ? 'estimado' : ($origens->contains('a_liberar') ? 'a_liberar' : $d['origem']['origem'])))['origem'];
+
+        $cascata = [];
+        foreach ($partes as $d) {
+            foreach ($d['cascata'] as $l) {
+                $chave = $l['rotulo'];
+                if (! isset($cascata[$chave])) {
+                    $cascata[$chave] = $l + ['valor' => 0.0];
+                    $cascata[$chave]['valor'] = 0.0;
+                }
+                $cascata[$chave]['valor'] = round($cascata[$chave]['valor'] + (float) $l['valor'], 2);
+            }
+        }
+        // "Pago pela plataforma" e o resultado no fim, na ordem da cascata de um pedido
+        $ordem = ['base' => 0, 'desconto' => 1, 'subtotal' => 2, 'custo' => 3, 'resultado' => 4];
+        $linhas = array_values($cascata);
+        usort($linhas, fn ($a, $b) => ($ordem[$a['tipo']] ?? 3) <=> ($ordem[$b['tipo']] ?? 3));
+        $base['cascata'] = $linhas;
+        $base['informativo'] = $partes->flatMap(fn ($d) => $d['informativo'])->values()->all();
+        unset($base['linha']);
+
+        return $base;
+    }
+
+    /** @return array<string, mixed> */
+    private function detalheDoPedido(Order $order, ?Carbon $desde, ?Carbon $ate): array
+    {
         $canal = (string) DB::table('orders')->where('id', $order->id)->value(DB::raw(Order::canalSql()));
         $this->garantirMarketplace($canal);
 
@@ -205,7 +275,13 @@ class PedidosDoMarketplace
             $ate = $desde->copy()->addMonthNoOverflow();
         }
 
-        $lista = $this->listar($desde, $ate, $canal, true);
+        $antes = $this->agruparPacotes;
+        $this->agruparPacotes = false;
+        try {
+            $lista = $this->listar($desde, $ate, $canal, true);
+        } finally {
+            $this->agruparPacotes = $antes;
+        }
         $linha = collect($lista['linhas'])->firstWhere('id', $order->id);
         $taxa = DB::table('order_channel_fees')->where('order_id', $order->id)->first();
         $itens = $this->itens([$order->id])->get($order->id, collect());
@@ -456,7 +532,7 @@ class PedidosDoMarketplace
             ->whereNotIn('orders.id', $efetivos ?: [0])
             ->where(fn ($q) => $q->whereNotIn('orders.fiscal_operation_type', ['purchase_return', 'sales_return'])->orWhereNull('orders.fiscal_operation_type'))
             ->selectRaw('orders.id, orders.external_order_id, orders.status, orders.created_at, orders.estornado_em, orders.amostra_em, orders.subtotal, '
-                .'(SELECT i.valor_total FROM invoices i WHERE i.order_id = orders.id AND i.status = \'authorized\' AND i.operation_type = \'saida\' AND i.cancelada_em IS NULL LIMIT 1) as nota')
+                .'orders.channel_pack_id, (SELECT i.valor_total FROM invoices i WHERE i.order_id = orders.id AND i.status = \'authorized\' AND i.operation_type = \'saida\' AND i.cancelada_em IS NULL LIMIT 1) as nota')
             ->get();
         $itens = $this->itens($pedidos->pluck('id')->map(fn ($id) => (int) $id)->all());
 
@@ -606,5 +682,48 @@ class PedidosDoMarketplace
         if (! in_array($canal, self::CANAIS, true)) {
             throw new \InvalidArgumentException("Canal {$canal} não é marketplace.");
         }
+    }
+
+    /**
+     * Junta numa linha os pedidos do mesmo pacote (carrinho do ML), como o ML
+     * mostra a venda: 1 pacote, os itens de todos os pedidos e os valores
+     * somados (03/12/2026, pacote 2000016422602059: limpador + alicate).
+     *
+     * @param  list<array<string, mixed>>  $linhas
+     * @return list<array<string, mixed>>
+     */
+    private function juntarPacotes(array $linhas, Collection $itens): array
+    {
+        $grupos = collect($linhas)->filter(fn ($l) => $l['pacote'] !== null)->groupBy('pacote')->filter(fn ($g) => $g->count() > 1);
+        if ($grupos->isEmpty()) {
+            return $linhas;
+        }
+        $juntos = collect($grupos->flatten(1))->pluck('id')->all();
+        $saida = array_values(array_filter($linhas, fn ($l) => ! in_array($l['id'], $juntos, true)));
+
+        $somar = ['preco_venda', 'receita', 'custo', 'repasse', 'descontos', 'frete', 'imposto', 'zaio', 'insumo', 'margem'];
+        foreach ($grupos as $pacote => $g) {
+            $g = $g->sortBy('id')->values();
+            $linha = $g[0];
+            foreach ($somar as $campo) {
+                $linha[$campo] = round((float) $g->sum($campo), 2);
+            }
+            $origens = $g->pluck('repasse_origem');
+            $linha['repasse_origem'] = $origens->contains('estimado') ? 'estimado' : ($origens->contains('sem_dado') ? 'sem_dado' : ($origens->contains('a_liberar') ? 'a_liberar' : 'real'));
+            $linha['repasse_estimado'] = $g->contains('repasse_estimado', true);
+            $linha['repasse_a_liberar'] = ! $linha['repasse_estimado'] && $g->contains('repasse_a_liberar', true);
+            $linha['preco_sem_nota'] = $g->contains('preco_sem_nota', true);
+            $linha['sem_custo'] = $g->contains('sem_custo', true);
+            $linha['numero'] = (string) $pacote;
+            $linha['pedidos'] = $g->pluck('id')->all();
+            $linha['numeros'] = $g->pluck('numeros')->implode(' ');
+            $linha['criado_em'] = $g->min('criado_em');
+            $todos = $g->flatMap(fn ($l) => $itens->get($l['id'], collect()))->values();
+            $linha = array_merge($linha, self::resumoProduto($todos));
+            $linha['margem_pct'] = $linha['preco_venda'] > 0 ? round($linha['margem'] / $linha['preco_venda'] * 100, 1) : null;
+            $saida[] = $linha;
+        }
+
+        return $saida;
     }
 }

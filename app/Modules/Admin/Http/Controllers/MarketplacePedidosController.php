@@ -59,7 +59,7 @@ class MarketplacePedidosController extends Controller
         $linhas = collect($lista['linhas']);
         if ($busca !== '') {
             $termo = Str::lower(Str::ascii($busca));
-            $linhas = $linhas->filter(fn ($l) => str_contains(Str::lower(Str::ascii($l['numero'].' '.$l['id'].' '.$l['produto'])), $termo));
+            $linhas = $linhas->filter(fn ($l) => str_contains(Str::lower(Str::ascii($l['numero'].' '.($l['numeros'] ?? '').' '.$l['id'].' '.$l['produto'])), $termo));
         }
 
         $pagina = max(1, (int) $request->query('page', 1));

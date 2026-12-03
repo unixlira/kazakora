@@ -271,6 +271,34 @@ class MarketplacePedidosTest extends TestCase
         \Illuminate\Support\Carbon::setTestNow();
     }
 
+    public function test_pacote_do_ml_vira_uma_venda_com_os_itens_e_valores_somados(): void
+    {
+        $de = \Illuminate\Support\Carbon::parse('2026-11-01');
+        $ate = \Illuminate\Support\Carbon::parse('2026-12-01');
+        $a = $this->pedido(\App\Modules\Checkout\Models\Order::ORIGIN_MERCADO_LIVRE, 40.90, 16, '2026-11-12 10:00:00', ['external_order_id' => 'MLA', 'channel_pack_id' => 'PACK1'], 'Limpador');
+        $b = $this->pedido(\App\Modules\Checkout\Models\Order::ORIGIN_MERCADO_LIVRE, 36.00, 14, '2026-11-12 10:00:00', ['external_order_id' => 'MLB', 'channel_pack_id' => 'PACK1'], 'Alicate');
+        \App\Modules\Marketplace\Models\OrderChannelFee::create(['order_id' => $a->id, 'channel' => 'mercado_livre', 'gross_amount' => 40.90, 'fee_amount' => 33.06, 'payout_amount' => 7.84, 'source' => 'report', 'computed_at' => now()]);
+        \App\Modules\Marketplace\Models\OrderChannelFee::create(['order_id' => $b->id, 'channel' => 'mercado_livre', 'gross_amount' => 36.00, 'fee_amount' => 10.50, 'payout_amount' => 25.50, 'source' => 'report', 'computed_at' => now()]);
+
+        $lista = app(\App\Modules\Marketplace\Support\PedidosDoMarketplace::class)->listar($de, $ate, 'mercado_livre');
+        $pacote = collect($lista['linhas'])->firstWhere('numero', 'PACK1');
+        $this->assertNotNull($pacote);
+        $this->assertSame([$a->id, $b->id], $pacote['pedidos']);
+        $this->assertEqualsWithDelta(76.90, $pacote['preco_venda'], 0.001);
+        $this->assertEqualsWithDelta(33.34, $pacote['repasse'], 0.001);
+        $this->assertEqualsWithDelta(30.00, $pacote['custo'], 0.001);
+        $this->assertSame(1, $pacote['mais_itens']);
+        $this->assertNull(collect($lista['linhas'])->firstWhere('numero', 'MLA'));
+
+        $d = app(\App\Modules\Marketplace\Support\PedidosDoMarketplace::class)->detalhe($b, $de, $ate);
+        $this->assertSame('PACK1', $d['pedido']['numero']);
+        $this->assertCount(2, $d['itens']);
+        $pago = collect($d['cascata'])->firstWhere('rotulo', 'Pago pela plataforma');
+        $this->assertEqualsWithDelta(33.34, $pago['valor'], 0.001);
+        $resultado = collect($d['cascata'])->firstWhere('tipo', 'resultado');
+        $this->assertEqualsWithDelta($pacote['margem'], $resultado['valor'], 0.01);
+    }
+
     public function test_valor_informado_pela_plataforma_aparece_como_a_liberar_e_nao_estimado(): void
     {
         $o = fn (array $a) => (object) ($a + ['payout_amount' => 10.0, 'breakdown' => null]);

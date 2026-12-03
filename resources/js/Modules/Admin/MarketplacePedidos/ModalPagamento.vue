@@ -68,7 +68,8 @@ const ORIGEM = {
                 <dt class="text-[var(--texto-suave)]">Venda</dt><dd>{{ dataLonga(detalhe.pedido.criado_em) }}</dd>
                 <dt class="text-[var(--texto-suave)]">Liquidação</dt><dd>{{ detalhe.pedido.liquidado_em ? dataCurta(detalhe.pedido.liquidado_em) : 'a plataforma não informa' }}</dd>
                 <dt class="text-[var(--texto-suave)]">Situação</dt><dd>{{ detalhe.pedido.status }}</dd>
-                <dt class="text-[var(--texto-suave)]">Pedido no sistema</dt><dd><Link :href="detalhe.pedido.link" class="text-primary hover:underline">#{{ detalhe.pedido.id }}</Link></dd>
+                <template v-if="detalhe.pedido.pacote"><dt class="text-[var(--texto-suave)]">Pacote com</dt><dd>{{ detalhe.pedido.pacote.length }} pedidos: {{ detalhe.pedido.pacote.map((x) => x.numero).join(', ') }}</dd></template>
+                    <dt class="text-[var(--texto-suave)]">Pedido no sistema</dt><dd><Link :href="detalhe.pedido.link" class="text-primary hover:underline">#{{ detalhe.pedido.id }}</Link></dd>
             </dl>
             <p class="text-xs text-[var(--texto-suave)]">{{ detalhe.origem.texto }}</p>
 

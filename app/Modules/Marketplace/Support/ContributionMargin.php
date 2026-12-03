@@ -788,6 +788,21 @@ class ContributionMargin
             $somar(Order::ORIGIN_TIKTOK_SHOP, -$foraDaVenda);
         }
 
+        // Amazon (auditoria de 03/12/2026): pedido que saiu da venda (estorno,
+        // devolução, cancelado depois de enviado) mas teve dinheiro lançado
+        // pela Amazon. O repasse real dele (venda + reembolso; ex. #1872:
+        // 61,95 − 64,40 = −2,45, a comissão que a Amazon não devolve) não
+        // aparecia em lugar nenhum. Pelo mês da venda, como a taxa.
+        $somar(Order::ORIGIN_AMAZON, -(float) DB::table('order_channel_fees')
+            ->join('orders', 'orders.id', '=', 'order_channel_fees.order_id')
+            ->where('orders.origin', Order::ORIGIN_AMAZON)
+            ->where('order_channel_fees.source', OrderChannelFee::SOURCE_REPORT)
+            ->whereNotNull('order_channel_fees.payout_amount')
+            ->where('orders.created_at', '>=', $desde)
+            ->where('orders.created_at', '<', $ate)
+            ->whereNotIn('orders.id', fn ($q) => $efetiva($q->from('orders')->select('orders.id')))
+            ->sum('order_channel_fees.payout_amount'));
+
         if (Schema::hasTable('mercado_pago_pagamentos')) {
             $somar(Order::ORIGIN_MERCADO_LIVRE, -(float) DB::table('mercado_pago_pagamentos')
                 ->whereNull('order_id')

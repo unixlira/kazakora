@@ -5,6 +5,7 @@ namespace App\Modules\Marketplace\Support;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Marketplace\Models\OrderChannelFee;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -142,29 +143,24 @@ class ImportadorRelatorioAmazon
      */
     public function aplicarTaxasReaisDetalhado(?array $ids = null): array
     {
-        $porPedido = DB::table('marketplace_settlement_details')
-            ->where('channel', Order::ORIGIN_AMAZON)
-            ->where('transaction_type', 'Order')
-            ->where('external_order_id', '!=', '')
-            ->when($ids !== null, fn ($q) => $q->whereIn('external_order_id', $ids))
-            ->groupBy('external_order_id')
-            ->selectRaw('external_order_id, SUM(product_net_sales) produto, SUM(customer_shipping_fee) frete_cliente, SUM(payout_amount) liquido, SUM(platform_commission_fee) comissao, SUM(service_fees) servico, SUM(shipping_cost) frete, SUM(seller_discounts) desconto, SUM(taxes) impostos')
-            ->get();
+        $porPedido = $this->linhasPorPedido($ids);
 
         $pedidos = Order::query()->where('origin', Order::ORIGIN_AMAZON)
             ->whereIn('external_order_id', $porPedido->pluck('external_order_id'))
-            ->pluck('id', 'external_order_id');
+            ->selectRaw('id, external_order_id, '.ContributionMargin::receitaSql().' as receita')
+            ->get()->keyBy('external_order_id');
 
         $atuais = OrderChannelFee::query()->where('channel', Order::ORIGIN_AMAZON)
-            ->whereIn('order_id', $pedidos->values())->get()->keyBy('order_id');
+            ->whereIn('order_id', $pedidos->pluck('id'))->get()->keyBy('order_id');
 
         $r = ['novas' => 0, 'alteradas' => 0, 'iguais' => 0, 'manuais' => 0, 'mudancas' => []];
         foreach ($porPedido as $l) {
-            $orderId = $pedidos[$l->external_order_id] ?? null;
-            if ($orderId === null) {
+            $pedido = $pedidos[$l->external_order_id] ?? null;
+            if ($pedido === null) {
                 continue;
             }
-            $taxa = self::taxaDoPedido($l);
+            $orderId = (int) $pedido->id;
+            $taxa = self::taxaDoPedido($l, (float) $pedido->receita);
             $atual = $atuais[$orderId] ?? null;
 
             if ($atual?->source === OrderChannelFee::SOURCE_MANUAL) {
@@ -174,7 +170,8 @@ class ImportadorRelatorioAmazon
             }
             if ($atual?->source === OrderChannelFee::SOURCE_REPORT
                 && abs((float) $atual->fee_amount - $taxa['fee_amount']) < 0.005
-                && abs((float) $atual->payout_amount - $taxa['payout_amount']) < 0.005) {
+                && abs((float) $atual->payout_amount - $taxa['payout_amount']) < 0.005
+                && abs((float) $atual->gross_amount - $taxa['gross_amount']) < 0.005) {
                 $r['iguais']++;
 
                 continue;
@@ -192,25 +189,75 @@ class ImportadorRelatorioAmazon
     }
 
     /**
-     * Taxa de um pedido a partir das somas das linhas "Order" dele:
-     * venda (produto + frete do cliente) − líquido recebido.
+     * Somas do extrato por pedido que tem venda ("Order"). O líquido é TUDO o
+     * que a Amazon lançou com o número do pedido: venda, tarifa do DBA,
+     * reembolso, reclamação A-to-z, ajuste (auditoria de 03/12/2026: o
+     * reembolso de R$ 112,71 do pedido #2694 ficava de fora e o pedido
+     * aparecia com repasse de R$ 108,42, quando a Amazon pagou −R$ 4,29).
+     * Se o pedido tem linhas da liquidação oficial (statement_id), só elas
+     * contam; senão, as da SP-API/relatório por datas — nunca as duas.
+     *
+     * @param  list<string>|null  $ids
+     * @return Collection<int, object>
+     */
+    public function linhasPorPedido(?array $ids = null): Collection
+    {
+        return DB::table('marketplace_settlement_details as d')
+            ->where('d.channel', Order::ORIGIN_AMAZON)
+            ->where('d.external_order_id', '!=', '')
+            ->when($ids !== null, fn ($q) => $q->whereIn('d.external_order_id', $ids))
+            ->whereExists(fn ($q) => $q->selectRaw('1')->from('marketplace_settlement_details as v')
+                ->where('v.channel', Order::ORIGIN_AMAZON)->where('v.transaction_type', 'Order')
+                ->whereColumn('v.external_order_id', 'd.external_order_id'))
+            // Liquidação oficial importada: as linhas provisórias do pedido não contam.
+            ->where(fn ($q) => $q->where('d.statement_id', '!=', '')
+                ->orWhereNotExists(fn ($s) => $s->selectRaw('1')->from('marketplace_settlement_details as l')
+                    ->where('l.channel', Order::ORIGIN_AMAZON)->where('l.statement_id', '!=', '')
+                    ->whereColumn('l.external_order_id', 'd.external_order_id')))
+            ->groupBy('d.external_order_id')
+            ->selectRaw("d.external_order_id,
+                SUM(CASE WHEN d.transaction_type = 'Order' THEN d.product_net_sales ELSE 0 END) produto,
+                SUM(CASE WHEN d.transaction_type = 'Order' THEN d.customer_shipping_fee ELSE 0 END) frete_cliente,
+                SUM(CASE WHEN d.transaction_type = 'Order' THEN d.payout_amount ELSE 0 END) liquido,
+                SUM(CASE WHEN d.transaction_type = 'Order' THEN 0 ELSE d.payout_amount END) reembolsos,
+                SUM(CASE WHEN d.transaction_type = 'Order' THEN d.platform_commission_fee ELSE 0 END) comissao,
+                SUM(CASE WHEN d.transaction_type = 'Order' THEN d.service_fees ELSE 0 END) servico,
+                SUM(CASE WHEN d.transaction_type = 'Order' THEN d.shipping_cost ELSE 0 END) frete,
+                SUM(CASE WHEN d.transaction_type = 'Order' THEN d.seller_discounts ELSE 0 END) desconto,
+                SUM(CASE WHEN d.transaction_type = 'Order' THEN d.taxes ELSE 0 END) impostos")
+            ->get();
+    }
+
+    /**
+     * Taxa de um pedido: receita do pedido na conta de lucro
+     * (ContributionMargin::receitaSql, produto + frete do cliente) − tudo o
+     * que a Amazon pagou por ele (venda + reembolsos/ajustes). Assim
+     * receita − taxa é, centavo a centavo, o repasse da Amazon, mesmo quando
+     * o pedido do Bling tem frete diferente do extrato (pedido #2126: frete
+     * 18,27 no Bling, 18,29 na Amazon). Sem receita, vale a venda do extrato.
      *
      * @param  object{produto: mixed, frete_cliente: mixed, liquido: mixed, comissao: mixed, servico: mixed, frete: mixed, desconto: mixed, impostos: mixed}  $l
      * @return array<string, mixed>
      */
-    public static function taxaDoPedido(object $l): array
+    public static function taxaDoPedido(object $l, ?float $receita = null): array
     {
-        $venda = (float) $l->produto + (float) $l->frete_cliente;
+        $vendaExtrato = round((float) $l->produto + (float) $l->frete_cliente, 2);
+        $venda = $receita !== null && $receita > 0 ? round($receita, 2) : $vendaExtrato;
+        $reembolsos = round((float) ($l->reembolsos ?? 0), 2);
+        $liquido = round((float) $l->liquido + $reembolsos, 2);
 
         return [
-            'gross_amount' => round($venda, 2),
-            'fee_amount' => round($venda - (float) $l->liquido, 2),
+            'gross_amount' => $venda,
+            'fee_amount' => round($venda - $liquido, 2),
             'commission_fee' => round(abs((float) $l->comissao), 2),
             'service_fee' => round(abs((float) $l->servico), 2),
             'shipping_fee' => round(abs((float) $l->frete), 2),
             'seller_discount' => round(abs((float) $l->desconto), 2),
-            'payout_amount' => round((float) $l->liquido, 2),
-            'breakdown' => ['produto' => round((float) $l->produto, 2), 'frete_cliente' => round((float) $l->frete_cliente, 2), 'impostos' => round((float) $l->impostos, 2)],
+            'payout_amount' => $liquido,
+            'breakdown' => array_filter([
+                'produto' => round((float) $l->produto, 2), 'frete_cliente' => round((float) $l->frete_cliente, 2), 'impostos' => round((float) $l->impostos, 2),
+                'venda_extrato' => $vendaExtrato, 'liquido_venda' => round((float) $l->liquido, 2), 'reembolsos' => $reembolsos,
+            ], fn ($v) => $v != 0),
         ];
     }
 

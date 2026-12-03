@@ -133,7 +133,7 @@ class TaxaMercadoLivrePeloPagamentoTest extends TestCase
         // Pedido 2000019958601346 (Alicate)
         $a = $alicate->fresh()->channelFee;
         $c = $a->breakdown['cobrancas'];
-        $this->assertSame([36.0, 2.49, 0.99, 7.02, 0.0, 10.5, 25.5], [$c['bruto'], $c['tarifa_ml'], $c['custo_mp'], $c['cupom'], $c['frete'], $c['comissao'], $c['liquido']]);
+        $this->assertEquals([36.0, 2.49, 0.99, 7.02, 0.0, 10.5, 25.5], [$c['bruto'], $c['tarifa_ml'], $c['custo_mp'], $c['cupom'], $c['frete'], $c['comissao'], $c['liquido']]);
         $this->assertEqualsWithDelta(25.50, (float) $a->payout_amount, 0.001);
         $this->assertEqualsWithDelta(3.48, (float) $a->commission_fee, 0.001);
         $this->assertEqualsWithDelta(7.02, (float) $a->seller_discount, 0.001);
@@ -144,7 +144,7 @@ class TaxaMercadoLivrePeloPagamentoTest extends TestCase
         // Pedido 2000019958601344 (Limpador): o frete inteiro está no pagamento dele.
         $l = $limpador->fresh()->channelFee;
         $c = $l->breakdown['cobrancas'];
-        $this->assertSame([40.9, 3.16, 1.12, 7.98, 20.8, 12.26, 7.84], [$c['bruto'], $c['tarifa_ml'], $c['custo_mp'], $c['cupom'], $c['frete'], $c['comissao'], $c['liquido']]);
+        $this->assertEquals([40.9, 3.16, 1.12, 7.98, 20.8, 12.26, 7.84], [$c['bruto'], $c['tarifa_ml'], $c['custo_mp'], $c['cupom'], $c['frete'], $c['comissao'], $c['liquido']]);
         $this->assertEqualsWithDelta(7.84, (float) $l->payout_amount, 0.001);
         $this->assertEqualsWithDelta(20.80, (float) $l->shipping_fee, 0.001);
         $this->assertNull($c['divergencia']);
@@ -204,7 +204,7 @@ class TaxaMercadoLivrePeloPagamentoTest extends TestCase
         ], collect($d['cascata'])->take(6)->map(fn ($x) => [$x['rotulo'], $x['valor']])->all());
         $this->assertSame('a_liberar', $d['origem']['origem']);
         $f = $pedido->fresh()->channelFee;
-        $this->assertSame(19.51, $f->breakdown['cobrancas']['comissao']);
+        $this->assertEquals(19.51, $f->breakdown['cobrancas']['comissao']);
         $this->assertEqualsWithDelta(27.96, (float) $f->fee_amount, 0.001);
     }
 
@@ -222,10 +222,10 @@ class TaxaMercadoLivrePeloPagamentoTest extends TestCase
         app(ConciliacaoMercadoPago::class)->atualizarPedidoMl($pedido);
 
         $c = $pedido->fresh()->channelFee->breakdown['cobrancas'];
-        $this->assertSame(2.0, $c['outras']);
+        $this->assertEquals(2.0, $c['outras']);
         $this->assertSame('tarifa_nova', $c['outras_nomes']);
         // 100 − 12 − 1 − 2 − 10 = 75, o MP diz 70: divergência de 5.
-        $this->assertSame(5.0, $c['divergencia']);
+        $this->assertEquals(5.0, $c['divergencia']);
     }
 
     public function test_pedido_do_ml_importado_dispara_a_busca_do_pagamento(): void

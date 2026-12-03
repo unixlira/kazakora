@@ -1528,7 +1528,10 @@ const escolherKit = (kit, rolar = false) => {
                              direita. Sem "preço vendido separadamente": os guias não são vendidos, seria preço inventado. -->
                         <section v-if="!brinquedo && livrosDigitais.length" class="card promo-livros">
                             <div class="livros-vitrine">
-                                <h2 v-if="quadrosPromocao.pdfs?.titulo">{{ quadrosPromocao.pdfs.titulo }}</h2>
+                                <!-- Título próprio do produto (comparativo.quadro_brinde.titulo, Lira 03/12/2026: no compressor
+                                     o quadro chama "GANHE 1 BRINDE ESPECIAL", nunca "livro digital") vence o geral da promoção. -->
+                                <h2 v-if="anuncio?.comparativo?.quadro_brinde?.titulo">{{ anuncio.comparativo.quadro_brinde.titulo }}</h2>
+                                <h2 v-else-if="quadrosPromocao.pdfs?.titulo">{{ quadrosPromocao.pdfs.titulo }}</h2>
                                 <h2 v-else>Compre Hoje E Receba {{ livrosDigitais.length === 1 ? '1 Livro Digital' : `${livrosDigitais.length} Livros Digitais` }} GRÁTIS!</h2>
                                 <!-- Clique amplia a imagem no mesmo lightbox das fotos de avaliação (pedido 2026-10-21). -->
                                 <button type="button" class="livros-zoom" aria-label="Ampliar imagem dos livros"
@@ -1539,7 +1542,8 @@ const escolherKit = (kit, rolar = false) => {
                             <div class="livros-oferta">
                                 <!-- Texto das costas só com a imagem padrão; grupo com imagem própria (ferramentas, Natal) usa texto neutro. -->
                                 <!-- Texto do quadro (admin › Promoções, 2026-10-21) no lugar do texto de sempre. -->
-                                <template v-if="quadrosPromocao.pdfs?.texto?.length">
+                                <p v-if="anuncio?.comparativo?.quadro_brinde?.texto" class="promo-texto-livre">{{ anuncio.comparativo.quadro_brinde.texto }}</p>
+                                <template v-else-if="quadrosPromocao.pdfs?.texto?.length">
                                     <p v-for="(paragrafo, i) in quadrosPromocao.pdfs.texto" :key="`lt-${i}`" class="promo-texto-livre">{{ paragrafo }}</p>
                                 </template>
                                 <p v-else-if="livrosQuadro">Guias em PDF com orientações práticas para você aproveitar melhor a sua compra.</p>

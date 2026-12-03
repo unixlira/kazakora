@@ -131,6 +131,7 @@ class ConciliacaoMercadoPago
             'reembolsado' => round((float) ($p['transaction_amount_refunded'] ?? 0), 2),
             'frete_mp' => $this->cobrado($p, fn ($c) => ($c['type'] ?? null) === 'shipping'),
             'cupom_mp' => $this->cobrado($p, fn ($c) => ($c['type'] ?? null) === 'coupon'),
+            'frete_comprador' => round((float) ($p['shipping_amount'] ?? 0), 2),
             'order_id' => $orderId,
         ]);
 
@@ -161,17 +162,20 @@ class ConciliacaoMercadoPago
      * (shp_cross_docking, R$ 29,14) e não soma o frete pago pelo comprador
      * (R$ 19,99), que o ML credita à parte. O "Total" do detalhe da venda no
      * ML é o líquido com o frete LÍQUIDO da API do ML (shipping_fee, R$ 9,15).
-     * Então: líquido do MP + frete cobrado no MP − frete líquido do ML.
-     * Sem o detalhe de frete do MP ou sem o frete da API, fica o líquido do MP.
+     * Quando o frete do comprador VEM no pagamento (shipping_amount, pedido
+     * #3843), o líquido do MP já o soma e não se soma de novo.
+     * Então: líquido do MP + frete cobrado no MP − frete do comprador que veio
+     * no pagamento − frete líquido do ML. Sem o detalhe de frete do MP ou sem
+     * o frete da API, fica o líquido do MP.
      */
     private function liquidoComFreteDoMl(Collection $pagamentos, ?float $freteMl): float
     {
         $liquido = (float) $pagamentos->sum(fn ($p) => (float) $p->liquido - (float) $p->reembolsado);
-        if ($freteMl === null || $pagamentos->contains(fn ($p) => $p->frete_mp === null)) {
+        if ($freteMl === null || $pagamentos->contains(fn ($p) => $p->frete_mp === null || $p->frete_comprador === null)) {
             return round($liquido, 2);
         }
 
-        return round($liquido + (float) $pagamentos->sum('frete_mp') - $freteMl, 2);
+        return round($liquido + (float) $pagamentos->sum('frete_mp') - (float) $pagamentos->sum('frete_comprador') - $freteMl, 2);
     }
 
     /**

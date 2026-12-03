@@ -532,7 +532,7 @@ class PedidosDoMarketplace
             ->whereNotIn('orders.id', $efetivos ?: [0])
             ->where(fn ($q) => $q->whereNotIn('orders.fiscal_operation_type', ['purchase_return', 'sales_return'])->orWhereNull('orders.fiscal_operation_type'))
             ->selectRaw('orders.id, orders.external_order_id, orders.status, orders.created_at, orders.estornado_em, orders.amostra_em, orders.subtotal, '
-                .'orders.channel_pack_id, (SELECT i.valor_total FROM invoices i WHERE i.order_id = orders.id AND i.status = \'authorized\' AND i.operation_type = \'saida\' AND i.cancelada_em IS NULL LIMIT 1) as nota')
+                .'(SELECT i.valor_total FROM invoices i WHERE i.order_id = orders.id AND i.status = \'authorized\' AND i.operation_type = \'saida\' AND i.cancelada_em IS NULL LIMIT 1) as nota')
             ->get();
         $itens = $this->itens($pedidos->pluck('id')->map(fn ($id) => (int) $id)->all());
 
@@ -620,7 +620,7 @@ class PedidosDoMarketplace
         return DB::table('orders')
             ->whereIn('orders.id', $ids ?: [0])
             ->selectRaw('orders.id, orders.external_order_id, orders.status, orders.created_at, '
-                .'(SELECT i.valor_total FROM invoices i WHERE i.order_id = orders.id AND i.status = \'authorized\' AND i.operation_type = \'saida\' AND i.cancelada_em IS NULL LIMIT 1) as nota')
+                .'orders.channel_pack_id, (SELECT i.valor_total FROM invoices i WHERE i.order_id = orders.id AND i.status = \'authorized\' AND i.operation_type = \'saida\' AND i.cancelada_em IS NULL LIMIT 1) as nota')
             ->get()
             ->keyBy('id');
     }

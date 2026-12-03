@@ -35,7 +35,7 @@ class MarketplacePedidosController extends Controller
 
     public function __construct(private PedidosDoMarketplace $pedidos) {}
 
-    public function index(Request $request, string $canal): Response
+    public function index(Request $request, string $canal): Response|JsonResponse
     {
         $canalMetrica = PedidosDoMarketplace::canalDoSlug($canal);
         abort_if($canalMetrica === null, 404);
@@ -60,6 +60,16 @@ class MarketplacePedidosController extends Controller
             $pagina,
             ['path' => $request->url(), 'query' => $request->query()],
         );
+
+        // A lista embutida no Dashboard financeiro (03/12/2026) busca a mesma
+        // lista em JSON; a navegação Inertia continua recebendo a página.
+        if ($request->wantsJson() && ! $request->header('X-Inertia')) {
+            return response()->json([
+                'canal' => ['slug' => $canal, 'nome' => PedidosDoMarketplace::NOMES[$canalMetrica]],
+                'pedidos' => $paginador,
+                'totais' => $lista['totais'],
+            ]);
+        }
 
         return Inertia::render('Admin/MarketplacePedidos/Index', [
             'canal' => [

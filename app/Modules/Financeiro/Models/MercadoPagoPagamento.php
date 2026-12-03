@@ -28,7 +28,7 @@ class MercadoPagoPagamento extends Model
 
     protected $fillable = [
         'mp_payment_id', 'data_criacao', 'data_aprovacao', 'data_liberacao', 'status', 'status_detalhe',
-        'tipo_operacao', 'canal', 'ml_order_id', 'referencia_externa', 'descricao', 'meio_pagamento',
+        'tipo_operacao', 'canal', 'ml_order_id', 'envio_id', 'referencia_externa', 'descricao', 'meio_pagamento', 'status_liberacao', 'cobrancas_devolvidas',
         'valor', 'liquido', 'reembolsado', 'frete_mp', 'cupom_mp', 'frete_comprador', 'order_id',
     ];
 

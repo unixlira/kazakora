@@ -5,6 +5,7 @@ namespace App\Modules\Financeiro\Support;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\Payment;
 use App\Modules\Financeiro\Models\MercadoPagoPagamento;
+use App\Modules\Marketplace\Models\ChannelShipment;
 use App\Modules\Marketplace\Models\OrderChannelFee;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
@@ -30,6 +31,9 @@ use RuntimeException;
 class ConciliacaoMercadoPago
 {
     private const API = 'https://api.mercadopago.com/v1/payments/search';
+
+    /** Descrição do pagamento do frete que o comprador pagou à parte do produto. */
+    public const FRETE_DO_COMPRADOR = 'marketplace_shipment';
 
     /** @return array{baixados: int, por_canal: array<string, int>} */
     public function baixar(Carbon $desde, Carbon $ate): array
@@ -93,11 +97,14 @@ class ConciliacaoMercadoPago
         } elseif (($ordem['type'] ?? null) === 'mercadolibre' && ! empty($ordem['id'])) {
             $canal = MercadoPagoPagamento::CANAL_MERCADO_LIVRE;
             $mlOrderId = (string) $ordem['id'];
-            $orderId = Order::query()
-                ->where('origin', Order::ORIGIN_MERCADO_LIVRE)
-                ->where(fn ($q) => $q->where('external_order_id', $mlOrderId)->orWhere('channel_pack_id', $mlOrderId))
-                ->orderBy('id')
-                ->value('id');
+            $orderId = $descricao === self::FRETE_DO_COMPRADOR
+                // Frete do comprador pago à parte: o "pedido" do MP é o envio do ML.
+                ? $this->pedidoDoEnvio($mlOrderId)
+                : Order::query()
+                    ->where('origin', Order::ORIGIN_MERCADO_LIVRE)
+                    ->where(fn ($q) => $q->where('external_order_id', $mlOrderId)->orWhere('channel_pack_id', $mlOrderId))
+                    ->orderBy('id')
+                    ->value('id');
         } elseif (($pedidoDoSite = $this->pedidoDoSitePelaReferencia($p['external_reference'] ?? null)) !== null) {
             // Cartão do site (auditoria de 02/12/2026): o checkout guarda o
             // número da ORDEM do Mercado Pago (PAY01...) e não o do
@@ -118,11 +125,13 @@ class ConciliacaoMercadoPago
             'data_criacao' => $data($p['date_created'] ?? null),
             'data_aprovacao' => $data($p['date_approved'] ?? null),
             'data_liberacao' => $data($p['money_release_date'] ?? null),
+            'status_liberacao' => isset($p['money_release_status']) ? mb_substr((string) $p['money_release_status'], 0, 20) : null,
             'status' => (string) ($p['status'] ?? ''),
             'status_detalhe' => isset($p['status_detail']) ? mb_substr((string) $p['status_detail'], 0, 60) : null,
             'tipo_operacao' => $p['operation_type'] ?? null,
             'canal' => $canal,
             'ml_order_id' => $mlOrderId,
+            'envio_id' => $descricao === self::FRETE_DO_COMPRADOR ? $mlOrderId : $this->envioDaCobranca($p),
             'referencia_externa' => isset($p['external_reference']) ? mb_substr((string) $p['external_reference'], 0, 120) : null,
             'descricao' => mb_substr($descricao, 0, 190) ?: null,
             'meio_pagamento' => $p['payment_method_id'] ?? null,
@@ -132,6 +141,7 @@ class ConciliacaoMercadoPago
             'frete_mp' => $this->cobrado($p, fn ($c) => ($c['type'] ?? null) === 'shipping'),
             'cupom_mp' => $this->cobrado($p, fn ($c) => ($c['type'] ?? null) === 'coupon'),
             'frete_comprador' => round((float) ($p['shipping_amount'] ?? 0), 2),
+            'cobrancas_devolvidas' => $this->devolvido($p),
             'order_id' => $orderId,
         ]);
 
@@ -157,25 +167,114 @@ class ConciliacaoMercadoPago
     }
 
     /**
-     * Líquido de pagamentos do ML com o frete certo (03/12/2026, pedido
-     * #5019): o net_received_amount do MP desconta a tarifa CHEIA de envio
-     * (shp_cross_docking, R$ 29,14) e não soma o frete pago pelo comprador
-     * (R$ 19,99), que o ML credita à parte. O "Total" do detalhe da venda no
-     * ML é o líquido com o frete LÍQUIDO da API do ML (shipping_fee, R$ 9,15).
-     * Quando o frete do comprador VEM no pagamento (shipping_amount, pedido
-     * #3843), o líquido do MP já o soma e não se soma de novo.
-     * Então: líquido do MP + frete cobrado no MP − frete do comprador que veio
-     * no pagamento − frete líquido do ML. Sem o detalhe de frete do MP ou sem
-     * o frete da API, fica o líquido do MP.
+     * Cobranças da loja (tarifa, frete, financiamento) que o MP devolveu. O
+     * reembolso bruto do pagamento (transaction_amount_refunded) não as
+     * desconta: no pedido #3459 o ML devolveu os 15,05 de frete sem
+     * reembolsar nada do comprador e o razão creditou 15,05.
+     *
+     * @param  array<string, mixed>  $p
      */
-    private function liquidoComFreteDoMl(Collection $pagamentos, ?float $freteMl): float
+    private function devolvido(array $p): ?float
     {
-        $liquido = (float) $pagamentos->sum(fn ($p) => (float) $p->liquido - (float) $p->reembolsado);
-        if ($freteMl === null || $pagamentos->contains(fn ($p) => $p->frete_mp === null || $p->frete_comprador === null)) {
-            return round($liquido, 2);
+        if (! isset($p['charges_details']) || ! is_array($p['charges_details'])) {
+            return null;
         }
 
-        return round($liquido + (float) $pagamentos->sum('frete_mp') - (float) $pagamentos->sum('frete_comprador') - $freteMl, 2);
+        return round((float) collect($p['charges_details'])
+            ->filter(fn ($c) => ($c['accounts']['from'] ?? null) === 'collector')
+            ->sum(fn ($c) => (float) ($c['amounts']['refunded'] ?? 0)), 2);
+    }
+
+    /** Envio do ML da cobrança de frete do pagamento (charges_details tipo shipping). */
+    private function envioDaCobranca(array $p): ?string
+    {
+        $envio = collect($p['charges_details'] ?? [])
+            ->first(fn ($c) => ($c['type'] ?? null) === 'shipping' && ! empty($c['metadata']['shipment_id']));
+
+        return $envio ? (string) $envio['metadata']['shipment_id'] : null;
+    }
+
+    /** Pedido do ML pelo número do envio (channel_shipments). */
+    private function pedidoDoEnvio(string $envio): ?int
+    {
+        $id = ChannelShipment::query()
+            ->join('orders', 'orders.id', '=', 'channel_shipments.order_id')
+            ->where('orders.origin', Order::ORIGIN_MERCADO_LIVRE)
+            ->where('channel_shipments.external_shipment_id', $envio)
+            ->orderBy('orders.id')
+            ->value('orders.id');
+
+        return $id !== null ? (int) $id : null;
+    }
+
+    /**
+     * O que o Mercado Livre paga por uma venda (ou carrinho), auditoria de
+     * 03/12/2026, conferida contra o razão do MP em 286 de 286 vendas
+     * liberadas de out a dez/2026:
+     *
+     *  - LIBERADO (todos os pagamentos aprovados, liberados e no razão): a
+     *    soma do razão dos pagamentos e do frete do comprador creditado à
+     *    parte. É o dinheiro que entrou, com reembolso de tarifa/frete e
+     *    mediação.
+     *  - A LIBERAR: o líquido de cada pagamento − o reembolsado + as
+     *    cobranças devolvidas (#3459: frete de 15,05 devolvido), mais o frete
+     *    do comprador pago à parte quando o pagamento TEM a cobrança de envio
+     *    (#5019: 20,35 + 19,99 = 40,34, o "Total a receber" do MP). Sem
+     *    cobrança de envio no pagamento, o ML desconta o frete na liberação
+     *    (#4003: 23,32 − 6,95 = 16,37), então sai o frete da API do ML; no
+     *    Flex não há desconto (#2853: liberou 37,66 com frete da API 9,99) e o
+     *    frete do comprador pago à parte nunca é creditado (#4003: 38,99).
+     *
+     * @param  Collection<int, MercadoPagoPagamento>  $pagamentos  do pedido/carrinho, inclusive o frete à parte
+     * @param  Collection<int, Order>  $pedidos
+     * @return array{liquido: float, liquidado: bool, frete_creditado: float, frete_descontado: float, frete_loja: float}
+     */
+    private function repasseMl(Collection $pagamentos, Collection $pedidos): array
+    {
+        $fretes = $pagamentos->filter(fn ($p) => $p->descricao === self::FRETE_DO_COMPRADOR);
+        $principais = $pagamentos->reject(fn ($p) => $p->descricao === self::FRETE_DO_COMPRADOR)
+            ->filter(fn ($p) => in_array($p->status, MercadoPagoPagamento::STATUS_VALIDOS, true));
+
+        $comCobrancaDeEnvio = $principais->contains(fn ($p) => $p->envio_id !== null || (float) ($p->frete_mp ?? 0) > 0);
+        $flex = $pedidos->isNotEmpty() && $pedidos->every(fn ($o) => $o->channelShipment?->shipping_method === 'self_service');
+        $freteApi = round((float) $pedidos->sum(fn ($o) => (float) ($o->channelFee?->shipping_fee ?? 0)), 2);
+        // Frete que a loja pagou de fato: a cobrança de envio do pagamento menos o
+        // frete do comprador creditado; sem cobrança, o da API (descontado na
+        // liberação); no Flex, nenhum (a entrega é paga à parte, linha Flex).
+        $freteDaLoja = fn (float $creditado) => $comCobrancaDeEnvio
+            ? round(max(0.0, (float) $principais->sum(fn ($p) => (float) ($p->frete_mp ?? 0)) - $creditado), 2)
+            : ($flex ? 0.0 : $freteApi);
+
+        $razao = LiberacoesMercadoPago::liquidoPorPagamento($pagamentos->pluck('mp_payment_id'));
+        $liberado = $principais->isNotEmpty() && $principais->every(fn ($p) => $p->status === 'approved'
+            && ($p->status_liberacao === 'released' || ($p->status_liberacao === null && $p->data_liberacao && $p->data_liberacao->isPast()))
+            && array_key_exists((string) $p->mp_payment_id, $razao));
+
+        if ($liberado) {
+            $doFrete = round((float) $fretes->sum(fn ($p) => $razao[(string) $p->mp_payment_id] ?? 0), 2);
+
+            return [
+                'liquido' => round((float) $principais->sum(fn ($p) => $razao[(string) $p->mp_payment_id]) + $doFrete, 2),
+                'liquidado' => true,
+                'frete_creditado' => $doFrete,
+                'frete_descontado' => 0.0,
+                'frete_loja' => $freteDaLoja($doFrete),
+            ];
+        }
+
+        $liquido = (float) $principais->sum(fn ($p) => (float) $p->liquido - (float) $p->reembolsado + (float) ($p->cobrancas_devolvidas ?? 0));
+        $creditado = $comCobrancaDeEnvio
+            ? round((float) $fretes->whereIn('status', ['approved', 'refunded'])->sum(fn ($p) => (float) $p->valor - (float) $p->reembolsado), 2)
+            : 0.0;
+        $descontado = ! $comCobrancaDeEnvio && ! $flex ? $freteApi : 0.0;
+
+        return [
+            'liquido' => round($liquido + $creditado - $descontado, 2),
+            'liquidado' => false,
+            'frete_creditado' => $creditado,
+            'frete_descontado' => $descontado,
+            'frete_loja' => $freteDaLoja($creditado),
+        ];
     }
 
     /**
@@ -212,22 +311,31 @@ class ConciliacaoMercadoPago
             ->get()
             ->groupBy('order_id');
 
-        $pedidos = Order::query()->with('channelFee')->whereIn('id', $pagamentos->keys())->get()->keyBy('id');
+        $pedidos = Order::query()->with(['channelFee', 'channelShipment'])->whereIn('id', $pagamentos->keys())->get()->keyBy('id');
+        $feitos = [];
 
         foreach ($pagamentos as $orderId => $doPedido) {
             $pedido = $pedidos->get($orderId);
-            if (! $pedido) {
+            if (! $pedido || isset($feitos[$pedido->id])) {
                 continue;
             }
 
-            // Pagamento de um PACOTE do ML (carrinho com vários pedidos): o
-            // order.id do MP é o pack_id. Divide pela receita de cada pedido.
-            $mlId = $doPedido->first()->ml_order_id;
-            $pacote = $mlId && $pedido->external_order_id !== $mlId
-                ? Order::query()->with('channelFee')->where('origin', Order::ORIGIN_MERCADO_LIVRE)->where('channel_pack_id', $mlId)->orderBy('id')->get()
-                : collect([$pedido]);
-            if ($pacote->count() > 1) {
-                $this->aplicarPacote($pacote, $doPedido, $seco, $resumo);
+            if ($pedido->origin === Order::ORIGIN_MERCADO_LIVRE) {
+                // Carrinho do ML: o pagamento é do pacote (order.id do MP = pack_id) e o
+                // líquido é dividido pela receita de cada pedido.
+                $pacote = $pedido->channel_pack_id
+                    ? Order::query()->with(['channelFee', 'channelShipment'])->where('origin', Order::ORIGIN_MERCADO_LIVRE)->where('channel_pack_id', $pedido->channel_pack_id)->orderBy('id')->get()
+                    : collect([$pedido]);
+                if ($pacote->count() < 1) {
+                    $pacote = collect([$pedido]);
+                }
+                foreach ($pacote as $o) {
+                    $feitos[$o->id] = true;
+                }
+                $doGrupo = $pacote->count() > 1
+                    ? MercadoPagoPagamento::query()->whereIn('order_id', $pacote->pluck('id'))->get()
+                    : $doPedido;
+                $this->aplicarMl($pacote, $doGrupo, $seco, $resumo);
 
                 continue;
             }
@@ -235,48 +343,24 @@ class ConciliacaoMercadoPago
             $validos = $doPedido->filter(fn ($p) => in_array($p->status, MercadoPagoPagamento::STATUS_VALIDOS, true));
             $estornados = $doPedido->filter(fn ($p) => in_array($p->status, MercadoPagoPagamento::STATUS_ESTORNO, true));
 
-            // Venda devolvida por inteiro: nada ficou na conta.
             if ($validos->isEmpty()) {
-                if ($estornados->isNotEmpty() && ! $pedido->estornado_em) {
-                    $resumo['estornos']++;
-                    if (in_array($pedido->status, [Order::STATUS_PAID, Order::STATUS_SHIPPED, Order::STATUS_COMPLETED], true)) {
-                        $resumo['divergencias'][] = "#{$pedido->id} ({$pedido->origin} {$pedido->external_order_id}) está \"{$pedido->status}\" no sistema, mas foi estornado no Mercado Pago (R$ ".number_format((float) $estornados->sum('valor'), 2, ',', '.').')';
-                    }
-                    if (! $seco) {
-                        $pedido->forceFill(['estornado_em' => now(), 'estorno_origem' => 'mercado_pago'])->save();
-                    }
-                }
+                $this->marcarEstorno($pedido, $estornados, $seco, $resumo);
 
                 continue;
             }
-
-            // Estorno marcado antes, mas o pagamento voltou a valer (mediação ganha).
-            if ($pedido->estornado_em && $pedido->estorno_origem === 'mercado_pago') {
-                $resumo['desfeitos']++;
-                if (! $seco) {
-                    $pedido->forceFill(['estornado_em' => null, 'estorno_origem' => null])->save();
-                }
-            }
+            $this->desfazerEstorno($pedido, $seco, $resumo);
 
             $atual = $pedido->channelFee;
-            $ehMl = $pedido->origin === Order::ORIGIN_MERCADO_LIVRE;
-            $liquidoMp = round((float) $validos->sum(fn ($p) => (float) $p->liquido - (float) $p->reembolsado), 2);
-            $liquido = $ehMl
-                ? $this->liquidoComFreteDoMl($validos, $atual?->shipping_fee !== null ? (float) $atual->shipping_fee : null)
-                : $liquidoMp;
-            $cupom = $ehMl && ! $validos->contains(fn ($p) => $p->cupom_mp === null) ? round((float) $validos->sum('cupom_mp'), 2) : null;
-            $bruto = round((float) $validos->sum('valor'), 2);
-            // Site: a taxa é só a do MP (o cliente pagou frete/desconto à parte).
-            // ML: tudo o que separa a receita (subtotal) do que entrou.
-            $taxa = $pedido->origin === Order::ORIGIN_MERCADO_LIVRE
-                ? round((float) $pedido->subtotal - $liquido, 2)
-                : round($bruto - $liquido, 2);
-
             if ($atual?->source === OrderChannelFee::SOURCE_MANUAL) {
                 $resumo['manuais']++;
 
                 continue;
             }
+
+            // Site: a taxa é só a do MP (o cliente pagou frete/desconto à parte).
+            $liquido = round((float) $validos->sum(fn ($p) => (float) $p->liquido - (float) $p->reembolsado), 2);
+            $bruto = round((float) $validos->sum('valor'), 2);
+            $taxa = round($bruto - $liquido, 2);
 
             $resumo['taxa_antes'] += (float) ($atual?->fee_amount ?? 0);
             $resumo['taxa_depois'] += $taxa;
@@ -291,16 +375,12 @@ class ConciliacaoMercadoPago
                 'gross_amount' => $pedido->subtotal,
                 'fee_amount' => $taxa,
                 'payout_amount' => $liquido,
-                ...($cupom !== null ? ['seller_discount' => $cupom] : []),
                 'breakdown' => [
                     'fonte' => 'mercado_pago',
                     'pagamentos' => $validos->pluck('mp_payment_id')->values()->all(),
                     'bruto_mp' => $bruto,
-                    'liquido_mp' => $liquidoMp,
+                    'liquido_mp' => $liquido,
                     'liquido' => $liquido,
-                    'frete_mp' => $ehMl ? round((float) $validos->sum('frete_mp'), 2) : null,
-                    'frete_ml' => $ehMl && $atual?->shipping_fee !== null ? (float) $atual->shipping_fee : null,
-                    'comissao_api_anterior' => $atual?->source === OrderChannelFee::SOURCE_API ? (float) $atual->fee_amount : null,
                 ],
                 'source' => OrderChannelFee::SOURCE_REPORT,
                 'computed_at' => now(),
@@ -313,24 +393,75 @@ class ConciliacaoMercadoPago
         return $resumo;
     }
 
-    /** Pacote do ML: o líquido do(s) pagamento(s) dividido pela receita de cada pedido. */
-    private function aplicarPacote(Collection $pacote, Collection $pagamentos, bool $seco, array &$resumo): void
+    /** Venda devolvida por inteiro: nada ficou na conta. */
+    private function marcarEstorno(Order $pedido, Collection $estornados, bool $seco, array &$resumo): void
     {
-        $validos = $pagamentos->filter(fn ($p) => in_array($p->status, MercadoPagoPagamento::STATUS_VALIDOS, true));
-        $receitaTotal = (float) $pacote->sum('subtotal');
-        if ($validos->isEmpty() || $receitaTotal <= 0) {
+        if ($estornados->isEmpty() || $pedido->estornado_em) {
             return;
         }
-        $fretesMl = $pacote->map(fn ($o) => $o->channelFee?->shipping_fee);
-        $liquido = $this->liquidoComFreteDoMl($validos, $fretesMl->contains(null) ? null : (float) $fretesMl->sum());
+        $resumo['estornos']++;
+        if (in_array($pedido->status, [Order::STATUS_PAID, Order::STATUS_SHIPPED, Order::STATUS_COMPLETED], true)) {
+            $resumo['divergencias'][] = "#{$pedido->id} ({$pedido->origin} {$pedido->external_order_id}) está \"{$pedido->status}\" no sistema, mas foi estornado no Mercado Pago (R$ ".number_format((float) $estornados->sum('valor'), 2, ',', '.').')';
+        }
+        if (! $seco) {
+            $pedido->forceFill(['estornado_em' => now(), 'estorno_origem' => 'mercado_pago'])->save();
+        }
+    }
 
+    /** Estorno marcado antes, mas o pagamento voltou a valer (mediação ganha). */
+    private function desfazerEstorno(Order $pedido, bool $seco, array &$resumo): void
+    {
+        if ($pedido->estornado_em && $pedido->estorno_origem === 'mercado_pago') {
+            $resumo['desfeitos']++;
+            if (! $seco) {
+                $pedido->forceFill(['estornado_em' => null, 'estorno_origem' => null])->save();
+            }
+        }
+    }
+
+    /**
+     * Venda do ML (um pedido ou um carrinho): repasse pelo repasseMl(),
+     * dividido pela receita de cada pedido no carrinho.
+     *
+     * @param  Collection<int, Order>  $pacote
+     * @param  Collection<int, MercadoPagoPagamento>  $pagamentos
+     */
+    private function aplicarMl(Collection $pacote, Collection $pagamentos, bool $seco, array &$resumo): void
+    {
+        $principais = $pagamentos->reject(fn ($p) => $p->descricao === self::FRETE_DO_COMPRADOR);
+        $validos = $principais->filter(fn ($p) => in_array($p->status, MercadoPagoPagamento::STATUS_VALIDOS, true));
+        $estornados = $principais->filter(fn ($p) => in_array($p->status, MercadoPagoPagamento::STATUS_ESTORNO, true));
+
+        if ($validos->isEmpty()) {
+            foreach ($pacote as $pedido) {
+                $this->marcarEstorno($pedido, $estornados, $seco, $resumo);
+            }
+
+            return;
+        }
         foreach ($pacote as $pedido) {
+            $this->desfazerEstorno($pedido, $seco, $resumo);
+        }
+
+        $receitaTotal = (float) $pacote->sum('subtotal');
+        if ($receitaTotal <= 0) {
+            return;
+        }
+        $repasse = $this->repasseMl($pagamentos, $pacote);
+        $cupom = $validos->contains(fn ($p) => $p->cupom_mp === null) ? null : round((float) $validos->sum('cupom_mp'), 2);
+        $bruto = round((float) $validos->sum('valor'), 2);
+        $restante = $repasse['liquido'];
+
+        foreach ($pacote->values() as $i => $pedido) {
+            // Último pedido do carrinho leva o resto, para a soma fechar no centavo.
+            $parte = $i === $pacote->count() - 1 ? round($restante, 2) : round($repasse['liquido'] * (float) $pedido->subtotal / $receitaTotal, 2);
+            $restante -= $parte;
+
             if ($pedido->channelFee?->source === OrderChannelFee::SOURCE_MANUAL) {
                 $resumo['manuais']++;
 
                 continue;
             }
-            $parte = round($liquido * (float) $pedido->subtotal / $receitaTotal, 2);
             $taxa = round((float) $pedido->subtotal - $parte, 2);
             $resumo['taxa_antes'] += (float) ($pedido->channelFee?->fee_amount ?? 0);
             $resumo['taxa_depois'] += $taxa;
@@ -338,12 +469,27 @@ class ConciliacaoMercadoPago
             if ($seco) {
                 continue;
             }
+            $atual = $pedido->channelFee;
             OrderChannelFee::query()->updateOrCreate(['order_id' => $pedido->id], [
                 'channel' => $pedido->origin,
                 'gross_amount' => $pedido->subtotal,
                 'fee_amount' => $taxa,
                 'payout_amount' => $parte,
-                'breakdown' => ['fonte' => 'mercado_pago', 'pacote' => $pedido->channel_pack_id, 'pagamentos' => $validos->pluck('mp_payment_id')->values()->all(), 'liquido_pacote' => round($liquido, 2)],
+                ...($cupom !== null && $pacote->count() === 1 ? ['seller_discount' => $cupom] : []),
+                ...($pacote->count() === 1 ? ['shipping_fee' => $repasse['frete_loja']] : []),
+                'breakdown' => [
+                    'fonte' => $repasse['liquidado'] ? 'razao_mercado_pago' : 'mercado_pago',
+                    'liquidado' => $repasse['liquidado'],
+                    'pagamentos' => $pagamentos->pluck('mp_payment_id')->values()->all(),
+                    'bruto_mp' => $bruto,
+                    'liquido_mp' => round((float) $validos->sum(fn ($p) => (float) $p->liquido - (float) $p->reembolsado), 2),
+                    'liquido' => $repasse['liquido'],
+                    'frete_comprador_creditado' => $repasse['frete_creditado'],
+                    'frete_descontado_na_liberacao' => $repasse['frete_descontado'],
+                    'frete_ml_api' => $atual?->breakdown['frete_ml_api'] ?? ($atual?->source === OrderChannelFee::SOURCE_API ? (float) $atual->shipping_fee : ($atual?->breakdown['frete_ml'] ?? null)),
+                    'liberacao' => $validos->max('data_liberacao')?->toDateString(),
+                    ...($pacote->count() > 1 ? ['pacote' => $pedido->channel_pack_id] : []),
+                ],
                 'source' => OrderChannelFee::SOURCE_REPORT,
                 'computed_at' => now(),
             ]);

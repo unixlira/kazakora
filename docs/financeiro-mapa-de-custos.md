@@ -287,3 +287,41 @@ batem; três casos de setembro não batiam e a regra mudou:
   último pedido liquidado do mesmo produto (sem histórico: média de 90 dias);
   a real substitui quando a Amazon lança.
 - Shein: nenhum pedido desde 01/10/2026.
+
+## Auditoria pedido a pedido contra as plataformas (03/12/2026)
+
+Cada venda desde 01/10 conferida contra a fonte de cada canal. A regra é
+uma só: **repasse do pedido = o que a plataforma paga**; taxa = receita −
+repasse. Liquidado vem do razão/carteira/extrato (source `report`); o que
+ainda não liquidou fica marcado como estimado na tela.
+
+- **Mercado Livre** (`ConciliacaoMercadoPago::repasseMl`, razão em
+  `mercado_pago_liberacoes`, `mercadopago:liberacoes` às 05:30 e o sync de
+  saldo de hora em hora):
+  - liberado: soma do razão do MP dos pagamentos da venda e do frete do
+    comprador creditado à parte;
+  - a liberar: líquido do pagamento − reembolsado + cobranças devolvidas,
+    + frete do comprador pago à parte (`marketplace_shipment`, ligado pelo
+    envio) só quando o pagamento tem cobrança de envio; sem cobrança de
+    envio o ML desconta o frete na liberação (frete da API); no Flex nada;
+  - o frete do comprador ligado ao pedido não entra mais como crédito sem
+    pedido (contava duas vezes desde #1875/#1876); o sem pedido só pelo
+    razão (o ML nem sempre credita);
+  - venda cancelada/devolvida: o que o razão cobrou (frete de ida e volta,
+    mediação) entra nas cobranças sem pedido, pelo mês da venda.
+  - A regra bate com o razão em 286 de 286 vendas liberadas (out–dez/2026).
+- **Shopee** (`ConciliacaoShopee`, `shopee:conciliar` às 05:50, carteira em
+  `shopee_carteira_lancamentos`): liquidado = soma dos lançamentos da
+  carteira do pedido (crédito + ajustes de devolução/compensação); a
+  liquidar = escrow depois dos ajustes, relido todo dia (a comissão de
+  afiliado entra depois da importação). Pedido fora da venda com dinheiro
+  na carteira entra nas cobranças sem pedido; se a Shopee pagou (venda
+  concluída lá e cancelada aqui por TO_RETURN recusado), o custo do
+  produto sai junto. Recarga de ADS (SPM_DEDUCT) não é custo.
+- **TikTok** e **Amazon**: ver seções dos PRs #1878 e #1877 (extrato e
+  SP-API por pedido).
+
+Conhecido e não mexido (regra do Lira, status de pedido): a Shopee manda
+TO_RETURN → o pedido fica `cancelled`; se a devolução é recusada e a Shopee
+conclui a venda, o status não volta. O financeiro conta o dinheiro pela
+carteira; o status fica para o Lira decidir.

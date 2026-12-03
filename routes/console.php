@@ -397,6 +397,13 @@ Schedule::command('videos:limpar-embalagem')->dailyAt('03:30');
 // Conciliação do Mercado Pago (2026-10-11): o que entrou de verdade em cada
 // venda do ML e do site, estornos e bônus do Flex. 60 dias pra pegar
 // devoluções e mediações que fecham depois.
+// Razão do Mercado Pago (auditoria de 03/12/2026): linhas dos relatórios de
+// liberação, antes da conciliação, que usa o que foi liberado de fato.
+Schedule::command('mercadopago:liberacoes')->dailyAt('05:30')->withoutOverlapping(10);
+
+// Repasse real da Shopee (auditoria de 03/12/2026): carteira (liquidado) e
+// escrow relido (a liquidar), antes do e-mail e do painel da manhã.
+Schedule::command('shopee:conciliar')->dailyAt('05:50')->withoutOverlapping(60);
 Schedule::command('mercadopago:conciliar')->dailyAt('05:40')->withoutOverlapping(60);
 
 // Pagamento ao fornecedor (30/11/2026): o Lira retira o produto sem pagar e

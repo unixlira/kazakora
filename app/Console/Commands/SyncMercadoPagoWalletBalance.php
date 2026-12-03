@@ -45,6 +45,14 @@ class SyncMercadoPagoWalletBalance extends Command
                     );
 
                     $this->info("Saldo Mercado Pago atualizado: R$ {$balance} (relatório de {$report['date_created']}).");
+
+                    // Razão do MP (auditoria de 03/12/2026): as linhas do mesmo relatório.
+                    try {
+                        $novas = app(\App\Modules\Financeiro\Support\LiberacoesMercadoPago::class)->gravar($wallet->downloadLines($report['file_name']));
+                        $this->info("{$novas} linha(s) nova(s) no razão do Mercado Pago.");
+                    } catch (Throwable $exception) {
+                        $this->error("Falha ao gravar o razão do Mercado Pago: {$exception->getMessage()}");
+                    }
                 } else {
                     $this->warn('Relatório mais recente não trouxe BALANCE_AMOUNT utilizável.');
                 }

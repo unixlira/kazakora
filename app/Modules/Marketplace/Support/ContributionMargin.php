@@ -5,6 +5,7 @@ namespace App\Modules\Marketplace\Support;
 use App\Modules\Admin\Support\Publicidade\PlataformaDeAnuncio;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\Payment;
+use App\Modules\Financeiro\Support\ConciliacaoShopee;
 use App\Modules\Marketplace\Models\ChannelAdSpend;
 use App\Modules\Marketplace\Models\CorreiosPrePostagem;
 use App\Modules\Marketplace\Models\MarketplaceReturn;
@@ -803,14 +804,50 @@ class ContributionMargin
             ->whereNotIn('orders.id', fn ($q) => $efetiva($q->from('orders')->select('orders.id')))
             ->sum('order_channel_fees.payout_amount'));
 
-        if (Schema::hasTable('mercado_pago_pagamentos')) {
-            $somar(Order::ORIGIN_MERCADO_LIVRE, -(float) DB::table('mercado_pago_pagamentos')
-                ->whereNull('order_id')
-                ->where('descricao', 'marketplace_shipment')
-                ->where('status', 'approved')
-                ->where('data_criacao', '>=', $desde)
-                ->where('data_criacao', '<', $ate)
-                ->sum('valor'));
+        if (Schema::hasTable('shopee_carteira_lancamentos')) {
+            // Shopee fora da venda (auditoria de 03/12/2026): o que a carteira
+            // creditou ou debitou de pedido cancelado/devolvido (frete de
+            // devolução, compensação, venda que a Shopee concluiu e pagou mas
+            // ficou cancelada aqui). Quando a Shopee pagou (saldo positivo), o
+            // produto ficou com o comprador: o custo dele sai junto.
+            $somar(Order::ORIGIN_SHOPEE, -ConciliacaoShopee::foraDaVenda($desde, $ate, $efetiva));
+            $somar(Order::ORIGIN_SHOPEE, (float) DB::table('orders')
+                ->join('order_items', 'order_items.order_id', '=', 'orders.id')
+                ->leftJoin('products', 'products.id', '=', 'order_items.product_id')
+                ->where('orders.origin', Order::ORIGIN_SHOPEE)
+                ->where('orders.created_at', '>=', $desde)
+                ->where('orders.created_at', '<', $ate)
+                ->whereNotIn('orders.id', fn ($q) => $efetiva($q->from('orders')->select('orders.id')))
+                ->whereIn('orders.external_order_id', fn ($q) => $q->from('shopee_carteira_lancamentos')->select('order_sn')
+                    ->whereNotNull('order_sn')->groupBy('order_sn')->havingRaw('SUM(valor) > 0'))
+                ->sum(DB::raw(self::custoSql())));
+        }
+
+        if (Schema::hasTable('mercado_pago_pagamentos') && Schema::hasTable('mercado_pago_liberacoes')) {
+            // Frete do comprador pago à parte que não achou o pedido (auditoria de
+            // 03/12/2026): só o que o razão do MP creditou. Antes entrava o valor
+            // do pagamento, e o ML nem sempre o credita (#4003: 38,99 nunca
+            // entrou); o que achou o pedido já está no repasse dele.
+            $somar(Order::ORIGIN_MERCADO_LIVRE, -(float) DB::table('mercado_pago_pagamentos as mpp')
+                ->join('mercado_pago_liberacoes as mpl', 'mpl.mp_payment_id', '=', 'mpp.mp_payment_id')
+                ->whereNull('mpp.order_id')
+                ->where('mpp.descricao', 'marketplace_shipment')
+                ->where('mpp.data_criacao', '>=', $desde)
+                ->where('mpp.data_criacao', '<', $ate)
+                ->sum(DB::raw('mpl.credito - mpl.debito')));
+
+            // Venda do ML que não conta como venda (cancelada, estornada,
+            // devolvida): o que o razão do MP mostra que ficou com a loja, pelo
+            // mês da venda. Na devolução o ML devolve o pagamento mas cobra o
+            // frete de ida e o de volta (#3673: −45,15; #4235: −20,04).
+            $somar(Order::ORIGIN_MERCADO_LIVRE, -(float) DB::table('mercado_pago_pagamentos as mpp')
+                ->join('mercado_pago_liberacoes as mpl', 'mpl.mp_payment_id', '=', 'mpp.mp_payment_id')
+                ->join('orders', 'orders.id', '=', 'mpp.order_id')
+                ->where('orders.origin', Order::ORIGIN_MERCADO_LIVRE)
+                ->where('orders.created_at', '>=', $desde)
+                ->where('orders.created_at', '<', $ate)
+                ->whereNotIn('orders.id', fn ($q) => $efetiva($q->from('orders')->select('orders.id')))
+                ->sum(DB::raw('mpl.credito - mpl.debito')));
         }
 
         DB::table('correios_pre_postagens')

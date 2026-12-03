@@ -124,6 +124,68 @@ class MercadoPagoWalletService
         return $lastBalance;
     }
 
+    /**
+     * Todos os relatórios prontos da conta (a lista guarda meses), para
+     * importar o razão de liberações (LiberacoesMercadoPago).
+     *
+     * @return list<array{file_name: string, begin_date: string, end_date: string, date_created: string}>
+     */
+    public function readyReports(): array
+    {
+        $response = $this->http()->get(self::BASE_URL.'/v1/account/release_report/list');
+
+        if ($response->failed()) {
+            throw new MercadoPagoException('Falha ao consultar relatórios de saldo do Mercado Pago: '.$response->body(), $response->status());
+        }
+
+        return collect($response->json() ?? [])
+            ->filter(fn ($report) => ($report['status'] ?? null) === 'enabled' && ! empty($report['file_name']))
+            ->map(fn ($report) => [
+                'file_name' => (string) $report['file_name'],
+                'begin_date' => (string) ($report['begin_date'] ?? ''),
+                'end_date' => (string) ($report['end_date'] ?? ''),
+                'date_created' => (string) ($report['date_created'] ?? ''),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Linhas de movimento do relatório (sem a linha de saldo inicial, que
+     * não tem SOURCE_ID, nem o rodapé de totais), com as colunas pelo nome.
+     *
+     * @return list<array<string, string>>
+     */
+    public function downloadLines(string $fileName): array
+    {
+        $response = $this->http()->timeout(120)->get(self::BASE_URL.'/v1/account/release_report/'.$fileName);
+
+        if ($response->failed()) {
+            throw new MercadoPagoException('Falha ao baixar relatório de saldo do Mercado Pago: '.$response->body(), $response->status());
+        }
+
+        $lines = preg_split('/\r\n|\r|\n/', trim($response->body()));
+        $header = str_getcsv((string) array_shift($lines), ';');
+        $linhas = [];
+
+        foreach ($lines as $line) {
+            if (trim($line) === '') {
+                continue;
+            }
+            $fields = str_getcsv($line, ';');
+            $linha = [];
+            foreach ($header as $i => $coluna) {
+                $linha[$coluna] = (string) ($fields[$i] ?? '');
+            }
+            if (($linha['SOURCE_ID'] ?? '') === '' || ($linha['DATE'] ?? '') === '') {
+                continue;
+            }
+            $linhas[] = $linha;
+        }
+
+        return $linhas;
+    }
+
     private function http(): \Illuminate\Http\Client\PendingRequest
     {
         return Http::withToken(config('services.mercadopago.access_token'));

@@ -299,6 +299,28 @@ class MarketplacePedidosTest extends TestCase
         $this->assertEqualsWithDelta($pacote['margem'], $resultado['valor'], 0.01);
     }
 
+    public function test_nota_unica_do_pacote_nao_cobra_imposto_duas_vezes(): void
+    {
+        $de = \Illuminate\Support\Carbon::parse('2026-11-01');
+        $ate = \Illuminate\Support\Carbon::parse('2026-12-01');
+        $a = $this->pedido(\App\Modules\Checkout\Models\Order::ORIGIN_MERCADO_LIVRE, 40.90, 16, '2026-11-13 10:00:00', ['external_order_id' => 'MLN1', 'channel_pack_id' => 'PACKNF'], 'Limpador');
+        $b = $this->pedido(\App\Modules\Checkout\Models\Order::ORIGIN_MERCADO_LIVRE, 36.00, 14, '2026-11-13 10:00:00', ['external_order_id' => 'MLN2', 'channel_pack_id' => 'PACKNF'], 'Alicate');
+        $this->nota($a, 76.90);   // uma nota para o pacote inteiro
+
+        $baseAntes = \App\Modules\Marketplace\Support\ContributionMargin::baseImposto($de, $ate)['mercado_livre'] ?? 0;
+        $lista = app(\App\Modules\Marketplace\Support\PedidosDoMarketplace::class)->listar($de, $ate, 'mercado_livre');
+        $pacote = collect($lista['linhas'])->firstWhere('numero', 'PACKNF');
+        $this->assertEqualsWithDelta(76.90, $pacote['preco_venda'], 0.001);
+        $this->assertFalse($pacote['preco_sem_nota']);
+        $this->assertEqualsWithDelta(round(76.90 * \App\Modules\Marketplace\Support\ContributionMargin::aliquotaSimples() / 100, 2), $pacote['imposto'], 0.011);
+
+        // painel: a base do imposto conta 76,90 uma vez (o #b não entra de novo com 36,00)
+        $outros = DB::table('orders')->where('origin', 'mercado_livre')->whereNull('channel_pack_id')->where('created_at', '>=', $de)->where('created_at', '<', $ate)->exists();
+        if (! $outros) {
+            $this->assertEqualsWithDelta(76.90, $baseAntes, 0.001);
+        }
+    }
+
     public function test_valor_informado_pela_plataforma_aparece_como_a_liberar_e_nao_estimado(): void
     {
         $o = fn (array $a) => (object) ($a + ['payout_amount' => 10.0, 'breakdown' => null]);

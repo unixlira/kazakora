@@ -118,6 +118,10 @@ class PedidosDoMarketplace
         $zaioPct = ContributionMargin::zaioNoCanal($canal) ? ContributionMargin::zaioPercentual() : 0.0;
         $insumoPorPedido = $this->insumoPorPedido($desde, $ate, $canal);
 
+        // Carrinho do ML com uma nota só para o pacote inteiro: a nota é
+        // dividida entre os pedidos pelo total de cada um (a soma é a nota).
+        $notaRateada = $this->notaDoPacote($pedidos);
+
         $linhas = [];
         $soma = array_fill_keys(['preco_venda', 'receita', 'custo', 'taxas', 'repasse', 'descontos', 'frete', 'imposto', 'zaio', 'insumo', 'margem', 'margem_sem_zaio'], 0.0);
 
@@ -130,7 +134,7 @@ class PedidosDoMarketplace
             $custo = (float) $partes->sum('custo_produtos');
             $taxa = (float) $partes->sum('taxas');
             $frete = (float) $partes->sum('frete');
-            $precoVenda = $p->nota !== null ? (float) $p->nota : $receita;
+            $precoVenda = isset($notaRateada[(int) $orderId]) ? $notaRateada[(int) $orderId] : ($p->nota !== null ? (float) $p->nota : $receita);
             $imposto = Carbon::parse($p->created_at)->gte($simplesDesde) && $aliquota > 0 ? $precoVenda * $aliquota / 100 : 0.0;
             $zaio = $precoVenda * $zaioPct / 100;
             $insumo = $full->has((int) $orderId) ? 0.0 : $insumoPorPedido;
@@ -161,7 +165,7 @@ class PedidosDoMarketplace
                 'efetiva' => true,
                 ...self::resumoProduto($itens->get((int) $orderId, collect())),
                 'preco_venda' => $r($precoVenda),
-                'preco_sem_nota' => $p->nota === null,
+                'preco_sem_nota' => $p->nota === null && ! isset($notaRateada[(int) $orderId]),
                 'receita' => $r($receita),
                 'custo' => $r($custo),
                 'sem_custo' => $partes->contains('tem_custo', false),
@@ -722,6 +726,47 @@ class PedidosDoMarketplace
             $linha = array_merge($linha, self::resumoProduto($todos));
             $linha['margem_pct'] = $linha['preco_venda'] > 0 ? round($linha['margem'] / $linha['preco_venda'] * 100, 1) : null;
             $saida[] = $linha;
+        }
+
+        return $saida;
+    }
+
+    /**
+     * Pedido => parte da nota do pacote, quando uma nota só cobre o carrinho.
+     *
+     * @return array<int, float>
+     */
+    private function notaDoPacote(Collection $pedidos): array
+    {
+        $pacotes = $pedidos->filter(fn ($p) => $p->channel_pack_id !== null)->pluck('channel_pack_id')->unique()->values();
+        if ($pacotes->isEmpty()) {
+            return [];
+        }
+        $doPacote = DB::table('orders')->whereIn('channel_pack_id', $pacotes)->get(['id', 'channel_pack_id', 'total'])->groupBy('channel_pack_id');
+        $notas = DB::table('invoices')->whereIn('order_id', $doPacote->flatten(1)->pluck('id'))
+            ->where('status', 'authorized')->where('operation_type', 'saida')->whereNull('cancelada_em')
+            ->get(['order_id', 'valor_total'])->groupBy('order_id');
+
+        $saida = [];
+        foreach ($doPacote as $g) {
+            if ($g->count() < 2) {
+                continue;
+            }
+            $comNota = $g->filter(fn ($o) => $notas->has($o->id));
+            $total = (float) $g->sum('total');
+            if ($comNota->count() !== 1 || $total <= 0) {
+                continue;
+            }
+            $nota = (float) $notas->get($comNota->first()->id)->first()->valor_total;
+            if ($nota < $total - 0.05) {
+                continue;   // a nota é só do pedido dela
+            }
+            $resto = $nota;
+            foreach ($g->sortBy('id')->values() as $i => $o) {
+                $parte = $i === $g->count() - 1 ? round($resto, 2) : round($nota * (float) $o->total / $total, 2);
+                $resto -= $parte;
+                $saida[(int) $o->id] = $parte;
+            }
         }
 
         return $saida;

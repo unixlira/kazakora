@@ -159,6 +159,29 @@ class ConciliacaoMercadoPagoTest extends TestCase
         $this->assertEqualsWithDelta(29.56, $canal['taxas'], 0.001);
     }
 
+    public function test_frete_da_loja_desconta_o_frete_pago_pelo_comprador_no_pagamento(): void
+    {
+        // #2876: cobrança de envio 73,64 no pagamento, comprador pagou 51,99 de
+        // frete dentro do pagamento. Frete da loja = 21,65 (igual ao ML).
+        $venda = $this->pedido(['external_order_id' => '2000002876', 'subtotal' => 128.13, 'total' => 128.13]);
+        $this->envio($venda, '48100002876', 'xd_drop_off');
+        OrderChannelFee::create(['order_id' => $venda->id, 'channel' => 'mercado_livre', 'gross_amount' => 128.13, 'fee_amount' => 36.38,
+            'commission_fee' => 14.73, 'shipping_fee' => 21.65, 'source' => 'api', 'computed_at' => now()]);
+
+        $this->conciliar([$this->pagamento(183095206270, ['order' => ['type' => 'mercadolibre', 'id' => '2000002876'], 'transaction_amount' => 128.13,
+            'shipping_amount' => 51.99, 'money_release_status' => 'pending', 'transaction_details' => ['net_received_amount' => 91.75],
+            'charges_details' => [
+                $this->cobranca('shipping', 'shp_cross_docking', 73.64, 0, 48100002876),
+                $this->cobranca('fee', 'mp_processing_fee', 1.50),
+                $this->cobranca('fee', 'ml_sale_fee', 13.23),
+            ]])]);
+
+        $taxa = $venda->fresh()->channelFee;
+        $this->assertEqualsWithDelta(91.75, (float) $taxa->payout_amount, 0.001);
+        $this->assertEqualsWithDelta(21.65, (float) $taxa->shipping_fee, 0.001);
+        $this->assertEqualsWithDelta(91.75, 128.13 - 14.73 - 21.65, 0.001);
+    }
+
     public function test_carrinho_com_um_pagamento_por_pedido_usa_o_pagamento_de_cada_pedido(): void
     {
         // Pacote 2000016422602059 (03/12/2026): ML mostra Total 33,34 no pacote.

@@ -120,4 +120,17 @@ class TikTokFeeEstimateTest extends TestCase
         $this->assertSame('28.48', $taxa->fee_amount);
         $this->assertSame('3.51', $taxa->shipping_fee);
     }
+
+    public function test_taxas_reais_dry_run_counts_without_writing(): void
+    {
+        $this->extrato();
+        $pedido = $this->pedido([[1, 100]], 'EXT1');
+
+        $this->artisan('tiktok:taxas-reais --seco')->expectsOutputToContain('1 pedido(s) com taxa diferente do extrato')->assertSuccessful();
+        $this->assertNull($pedido->channelFee()->first());
+
+        $this->artisan('tiktok:taxas-reais')->assertSuccessful();
+        $this->assertSame('87.00', $pedido->channelFee()->first()->payout_amount);
+        $this->artisan('tiktok:taxas-reais --seco')->expectsOutputToContain('0 pedido(s) com taxa diferente do extrato')->assertSuccessful();
+    }
 }

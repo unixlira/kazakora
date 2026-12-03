@@ -232,9 +232,12 @@ class ImportadorDemonstrativoTikTok
      * comissão, SFP, taxa por item, afiliado e frete líquido) — substitui a
      * estimativa na margem. Sem ids, refaz para todo o extrato.
      *
+     * Com $seco, nada é gravado: devolve quantos pedidos mudariam (taxa,
+     * repasse, venda ou fonte diferentes do extrato, ou sem taxa).
+     *
      * @param  list<string>|null  $ids
      */
-    public function aplicarTaxasReais(?array $ids = null): int
+    public function aplicarTaxasReais(?array $ids = null, bool $seco = false): int
     {
         $porPedido = DB::table('marketplace_settlement_details')
             ->where('channel', Order::ORIGIN_TIKTOK_SHOP)
@@ -249,8 +252,20 @@ class ImportadorDemonstrativoTikTok
             ->pluck('id', 'external_order_id');
 
         $gravadas = 0;
+        $atuais = $seco ? \App\Modules\Marketplace\Models\OrderChannelFee::query()->whereIn('order_id', $pedidos->values())->get()->keyBy('order_id') : collect();
         foreach ($porPedido as $l) {
             if (! isset($pedidos[$l->external_order_id])) {
+                continue;
+            }
+            if ($seco) {
+                $atual = $atuais->get($pedidos[$l->external_order_id]);
+                $difere = fn ($a, $b) => abs((float) $a - (float) $b) > 0.005;
+                if (! $atual || $atual->source !== \App\Modules\Marketplace\Models\OrderChannelFee::SOURCE_REPORT
+                    || $difere($atual->payout_amount, $l->liquido) || $difere($atual->gross_amount, $l->venda)
+                    || $difere($atual->fee_amount, (float) $l->venda - (float) $l->liquido)) {
+                    $gravadas++;
+                }
+
                 continue;
             }
             \App\Modules\Marketplace\Models\OrderChannelFee::query()->updateOrCreate(

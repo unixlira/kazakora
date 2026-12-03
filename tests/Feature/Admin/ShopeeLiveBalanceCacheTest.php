@@ -46,8 +46,8 @@ class ShopeeLiveBalanceCacheTest extends TestCase
 
         $admin = $this->admin();
 
-        $this->actingAs($admin)->get('/admin/dashboard-financeiro')->assertOk();
-        $this->actingAs($admin)->get('/admin/dashboard-financeiro')->assertOk();
+        $this->actingAs($admin)->get('/admin/dashboard-financeiro?grupo=todos')->assertOk();
+        $this->actingAs($admin)->get('/admin/dashboard-financeiro?grupo=todos')->assertOk();
     }
 
     public function test_wallet_failure_is_not_cached_and_refresh_forces_a_new_call(): void
@@ -61,16 +61,16 @@ class ShopeeLiveBalanceCacheTest extends TestCase
         $admin = $this->admin();
 
         // Falha: página abre normal (fallback de sempre), nada em cache.
-        $this->actingAs($admin)->get('/admin/dashboard-financeiro')
+        $this->actingAs($admin)->get('/admin/dashboard-financeiro?grupo=todos')
             ->assertOk()
             ->assertInertia(fn ($page) => $page->where('walletBalances.shopee', null));
         // Tenta de novo e grava o sucesso.
-        $this->actingAs($admin)->get('/admin/dashboard-financeiro')->assertOk();
+        $this->actingAs($admin)->get('/admin/dashboard-financeiro?grupo=todos')->assertOk();
         // Vem do cache — não chama a Shopee.
-        $this->actingAs($admin)->get('/admin/dashboard-financeiro')
+        $this->actingAs($admin)->get('/admin/dashboard-financeiro?grupo=todos')
             ->assertInertia(fn ($page) => $page->where('walletBalances.shopee', 100.25));
         // ?refresh=1 ignora o cache.
-        $this->actingAs($admin)->get('/admin/dashboard-financeiro?refresh=1')
+        $this->actingAs($admin)->get('/admin/dashboard-financeiro?grupo=todos&refresh=1')
             ->assertInertia(fn ($page) => $page->where('walletBalances.shopee', 200.75));
     }
 

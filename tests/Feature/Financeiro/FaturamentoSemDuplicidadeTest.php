@@ -161,7 +161,7 @@ class FaturamentoSemDuplicidadeTest extends TestCase
         $this->taxa($pedido, 70, OrderChannelFee::SOURCE_API);
         $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
 
-        $this->actingAs($admin)->get('/admin/dashboard-financeiro')->assertOk()->assertInertia(fn ($page) => $page
+        $this->actingAs($admin)->get('/admin/dashboard-financeiro?grupo=todos')->assertOk()->assertInertia(fn ($page) => $page
             ->where('netProfit.netProfitMonth', 25.5) // 70 − 40 − 4,50 de imposto
             ->where('summary.platformCostsMonth', 30)); // JSON manda 30.0 como 30
     }

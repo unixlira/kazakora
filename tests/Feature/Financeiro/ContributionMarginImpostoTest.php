@@ -110,7 +110,7 @@ class ContributionMarginImpostoTest extends TestCase
         $this->actingAs($admin)->get('/admin/painel/marketplaces/resultado')->assertOk()->assertInertia(fn ($page) => $page
             ->where('resumo.atual.lucro', $conta['lucro'])
             ->where('resumo.atual.imposto', $conta['imposto']));
-        $this->actingAs($admin)->get('/admin/dashboard-financeiro')->assertOk()->assertInertia(fn ($page) => $page
+        $this->actingAs($admin)->get('/admin/dashboard-financeiro?grupo=todos')->assertOk()->assertInertia(fn ($page) => $page
             ->where('summary.profitMonth', $conta['lucro'])
             ->where('netProfit.netProfitMonth', $conta['lucro'])
             ->where('summary.taxMonth', $conta['imposto']));

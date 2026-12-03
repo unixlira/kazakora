@@ -27,9 +27,10 @@ class FinancialDashboardController extends Controller
     {
         // Marketplaces x E-commerces (Lira, 17/11/2026: "separa tudo, nunca
         // somar os dois") nas abas próprias; e "Tudo" (27/11/2026, Lira: "na
-        // tela dashboard-financeiro deve ter tudo"), que é o padrão desta tela:
-        // a KazaKora inteira, os mesmos números do KoraSync.
-        $grupo = (string) $request->query('grupo', 'todos');
+        // tela dashboard-financeiro deve ter tudo"): a KazaKora inteira, os
+        // mesmos números do KoraSync. Desde 03/12/2026 a tela abre na aba
+        // Marketplaces (Lira: "deixa essa aba default quando acessar a tela").
+        $grupo = (string) $request->query('grupo', 'marketplaces');
         $grupo = $grupo === 'todos' || array_key_exists($grupo, GruposDeCanais::SLUGS) ? $grupo : 'todos';
         $canaisGrupo = $grupo === 'todos'
             ? array_values(array_unique([...GruposDeCanais::canais('marketplaces'), ...GruposDeCanais::canais('ecommerces')]))

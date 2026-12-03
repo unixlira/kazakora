@@ -65,7 +65,7 @@ class FinancialDashboardNetProfitTest extends TestCase
 
     public function test_financial_summary_keeps_frontend_nan_guard_contract_without_sales(): void
     {
-        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro');
+        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro?grupo=todos');
 
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
@@ -103,7 +103,7 @@ class FinancialDashboardNetProfitTest extends TestCase
         ChannelAdSpend::create(['date' => now()->toDateString(), 'channel' => 'shopee', 'spend' => 10.20]);
         ChannelAdSpend::create(['date' => now()->toDateString(), 'channel' => 'mercado_livre', 'spend' => 5.10]);
 
-        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro');
+        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro?grupo=todos');
 
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
@@ -176,7 +176,7 @@ class FinancialDashboardNetProfitTest extends TestCase
             'computed_at' => now(),
         ]);
 
-        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro');
+        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro?grupo=todos');
 
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
@@ -199,7 +199,7 @@ class FinancialDashboardNetProfitTest extends TestCase
     {
         $this->makeOrder(['subtotal' => 44.99, 'shipping_cost' => 13.25, 'total' => 58.24]);
 
-        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro');
+        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro?grupo=todos');
 
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
@@ -215,7 +215,7 @@ class FinancialDashboardNetProfitTest extends TestCase
         Product::factory()->create(['cost_price' => 5.25, 'stock' => 2]); // 10.50
         Product::factory()->create(['cost_price' => null, 'stock' => 100]); // conta como 0, não quebra
 
-        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro');
+        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro?grupo=todos');
 
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page->where('summary.stockValue', 52.5));
@@ -226,7 +226,7 @@ class FinancialDashboardNetProfitTest extends TestCase
         Product::factory()->create(['is_active' => true, 'cost_price' => null]);
         Product::factory()->create(['is_active' => true, 'cost_price' => null]);
 
-        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro');
+        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro?grupo=todos');
 
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page
@@ -249,7 +249,7 @@ class FinancialDashboardNetProfitTest extends TestCase
             'subtotal' => 50,
         ]);
 
-        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro');
+        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro?grupo=todos');
 
         $response->assertOk();
         $response->assertInertia(fn ($page) => $page->where('netProfit.productCostMonth', 0));
@@ -277,7 +277,7 @@ class FinancialDashboardNetProfitTest extends TestCase
         // receita 100,50 + 20,25 = 120,75 · custo 60,50 · taxa 15,25 · Correios 22,75
         // lucro líquido = 120,75 − 60,50 − 15,25 − 22,75 = 22,25 (pedido
         // explícito 2026-09-29: "precisa descontar frete, se for lucro líquido").
-        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro');
+        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro?grupo=todos');
 
         $response->assertInertia(fn ($page) => $page
             ->where('netProfit.correiosCostMonth', 22.75)
@@ -298,7 +298,7 @@ class FinancialDashboardNetProfitTest extends TestCase
         $order = $this->makeOrder(['subtotal' => 100.5, 'total' => 100.5]);
         $order->items()->create(['product_id' => null, 'product_name' => 'Avulso', 'product_price' => 33.5, 'quantity' => 3, 'subtotal' => 100.5, 'manual_cost_price' => 45.25]);
 
-        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro');
+        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro?grupo=todos');
 
         $response->assertInertia(fn ($page) => $page->where('summary.productCostMonth', 45.25));
     }
@@ -317,7 +317,7 @@ class FinancialDashboardNetProfitTest extends TestCase
         ]);
         $this->makeOrder(['origin' => Order::ORIGIN_SHOPEE, 'external_order_id' => 'SN2']);
 
-        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro');
+        $response = $this->actingAs($this->admin())->get('/admin/dashboard-financeiro?grupo=todos');
 
         $response->assertInertia(fn ($page) => $page->where('marketplaceMetrics.month', function ($canais) {
             $shopee = collect($canais)->firstWhere('channel', 'shopee');

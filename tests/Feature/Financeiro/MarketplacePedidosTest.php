@@ -253,6 +253,24 @@ class MarketplacePedidosTest extends TestCase
             ->assertJsonPath('pedidos.data.1.numero', 'SHP-A');
     }
 
+    public function test_busca_pelo_numero_acha_pedido_fora_do_periodo(): void
+    {
+        \Illuminate\Support\Carbon::setTestNow('2026-12-03 10:00:00');
+
+        $this->actingAs($this->admin())->getJson('/admin/painel/marketplaces/shopee?periodo=mes&busca=SHP-A')
+            ->assertOk()
+            ->assertJsonPath('busca_ampliada', true)
+            ->assertJsonCount(1, 'pedidos.data')
+            ->assertJsonPath('pedidos.data.0.numero', 'SHP-A');
+
+        $this->actingAs($this->admin())->getJson('/admin/painel/marketplaces/shopee?periodo=mes')
+            ->assertOk()
+            ->assertJsonPath('busca_ampliada', false)
+            ->assertJsonCount(0, 'pedidos.data');
+
+        \Illuminate\Support\Carbon::setTestNow();
+    }
+
     public function test_tela_e_endpoint_do_olho_com_permissao_e_so_marketplaces(): void
     {
         $admin = $this->admin();

@@ -93,6 +93,41 @@ class ConciliacaoMercadoPagoTest extends TestCase
         $this->assertEquals(round(280 - (28.80 + 4.75 + 12) + 9.99, 2), $conta['margem']);
     }
 
+    public function test_ml_usa_frete_liquido_do_ml_e_nao_a_tarifa_cheia_do_mp(): void
+    {
+        // Pedido #5019 (03/12/2026): o MP desconta a tarifa cheia de envio
+        // (29,14) e não soma o frete do comprador (19,99). O ML mostra
+        // 69,90 − cupom 13,98 − tarifa 6,43 − envio 9,15 = 40,34.
+        config(['services.mercadopago.access_token' => 'token-teste']);
+        $venda = $this->pedido(['external_order_id' => '2000019958251444', 'subtotal' => 69.90, 'total' => 69.90]);
+        OrderChannelFee::create(['order_id' => $venda->id, 'channel' => 'mercado_livre', 'gross_amount' => 69.90, 'fee_amount' => 15.58,
+            'commission_fee' => 6.43, 'shipping_fee' => 9.15, 'payout_amount' => 54.32, 'source' => 'api', 'computed_at' => now()]);
+        $cobranca = fn ($tipo, $nome, $valor) => ['accounts' => ['from' => 'collector', 'to' => 'ml'], 'amounts' => ['original' => $valor, 'refunded' => 0], 'name' => $nome, 'type' => $tipo];
+
+        Http::fake(['api.mercadopago.com/*' => Http::sequence()
+            ->push(['paging' => ['total' => 1], 'results' => [
+                $this->pagamento(193043441014, ['order' => ['type' => 'mercadolibre', 'id' => '2000019958251444'], 'transaction_amount' => 69.90,
+                    'transaction_details' => ['net_received_amount' => 20.35],
+                    'charges_details' => [
+                        $cobranca('coupon', 'coupon_fee', 13.98),
+                        $cobranca('shipping', 'shp_cross_docking', 29.14),
+                        $cobranca('fee', 'mp_processing_fee', 0.07),
+                        $cobranca('fee', 'ml_sale_fee', 6.36),
+                    ]]),
+            ]])
+            ->whenEmpty(Http::response(['paging' => ['total' => 0], 'results' => []])),
+        ]);
+
+        $this->artisan('mercadopago:conciliar', ['--desde' => '2026-09-08', '--ate' => '2026-09-12'])->assertSuccessful();
+
+        $taxa = $venda->fresh()->channelFee;
+        $this->assertSame('report', $taxa->source);
+        $this->assertEqualsWithDelta(40.34, (float) $taxa->payout_amount, 0.001);
+        $this->assertEqualsWithDelta(29.56, (float) $taxa->fee_amount, 0.001);
+        $this->assertEqualsWithDelta(13.98, (float) $taxa->seller_discount, 0.001);
+        $this->assertEqualsWithDelta(9.15, (float) $taxa->shipping_fee, 0.001);
+    }
+
     public function test_nota_avulsa_nao_conta_como_venda(): void
     {
         $venda = $this->pedido(['external_order_id' => '2000009']);

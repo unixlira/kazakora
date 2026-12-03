@@ -129,10 +129,49 @@ class ConciliacaoMercadoPago
             'valor' => round((float) ($p['transaction_amount'] ?? 0), 2),
             'liquido' => round((float) ($p['transaction_details']['net_received_amount'] ?? 0), 2),
             'reembolsado' => round((float) ($p['transaction_amount_refunded'] ?? 0), 2),
+            'frete_mp' => $this->cobrado($p, fn ($c) => ($c['type'] ?? null) === 'shipping'),
+            'cupom_mp' => $this->cobrado($p, fn ($c) => ($c['type'] ?? null) === 'coupon'),
             'order_id' => $orderId,
         ]);
 
         return $canal;
+    }
+
+    /**
+     * Soma do que o MP cobrou da loja (charges_details do vendedor) num tipo
+     * de cobrança, já tirando o que foi devolvido. Null quando o pagamento
+     * não traz o detalhe (pagamentos antigos ou de outra natureza).
+     *
+     * @param  array<string, mixed>  $p
+     */
+    private function cobrado(array $p, callable $filtro): ?float
+    {
+        if (! isset($p['charges_details']) || ! is_array($p['charges_details'])) {
+            return null;
+        }
+
+        return round((float) collect($p['charges_details'])
+            ->filter(fn ($c) => ($c['accounts']['from'] ?? null) === 'collector' && $filtro($c))
+            ->sum(fn ($c) => (float) ($c['amounts']['original'] ?? 0) - (float) ($c['amounts']['refunded'] ?? 0)), 2);
+    }
+
+    /**
+     * Líquido de pagamentos do ML com o frete certo (03/12/2026, pedido
+     * #5019): o net_received_amount do MP desconta a tarifa CHEIA de envio
+     * (shp_cross_docking, R$ 29,14) e não soma o frete pago pelo comprador
+     * (R$ 19,99), que o ML credita à parte. O "Total" do detalhe da venda no
+     * ML é o líquido com o frete LÍQUIDO da API do ML (shipping_fee, R$ 9,15).
+     * Então: líquido do MP + frete cobrado no MP − frete líquido do ML.
+     * Sem o detalhe de frete do MP ou sem o frete da API, fica o líquido do MP.
+     */
+    private function liquidoComFreteDoMl(Collection $pagamentos, ?float $freteMl): float
+    {
+        $liquido = (float) $pagamentos->sum(fn ($p) => (float) $p->liquido - (float) $p->reembolsado);
+        if ($freteMl === null || $pagamentos->contains(fn ($p) => $p->frete_mp === null)) {
+            return round($liquido, 2);
+        }
+
+        return round($liquido + (float) $pagamentos->sum('frete_mp') - $freteMl, 2);
     }
 
     /**
@@ -215,7 +254,13 @@ class ConciliacaoMercadoPago
                 }
             }
 
-            $liquido = round((float) $validos->sum(fn ($p) => (float) $p->liquido - (float) $p->reembolsado), 2);
+            $atual = $pedido->channelFee;
+            $ehMl = $pedido->origin === Order::ORIGIN_MERCADO_LIVRE;
+            $liquidoMp = round((float) $validos->sum(fn ($p) => (float) $p->liquido - (float) $p->reembolsado), 2);
+            $liquido = $ehMl
+                ? $this->liquidoComFreteDoMl($validos, $atual?->shipping_fee !== null ? (float) $atual->shipping_fee : null)
+                : $liquidoMp;
+            $cupom = $ehMl && ! $validos->contains(fn ($p) => $p->cupom_mp === null) ? round((float) $validos->sum('cupom_mp'), 2) : null;
             $bruto = round((float) $validos->sum('valor'), 2);
             // Site: a taxa é só a do MP (o cliente pagou frete/desconto à parte).
             // ML: tudo o que separa a receita (subtotal) do que entrou.
@@ -223,7 +268,6 @@ class ConciliacaoMercadoPago
                 ? round((float) $pedido->subtotal - $liquido, 2)
                 : round($bruto - $liquido, 2);
 
-            $atual = $pedido->channelFee;
             if ($atual?->source === OrderChannelFee::SOURCE_MANUAL) {
                 $resumo['manuais']++;
 
@@ -243,11 +287,15 @@ class ConciliacaoMercadoPago
                 'gross_amount' => $pedido->subtotal,
                 'fee_amount' => $taxa,
                 'payout_amount' => $liquido,
+                ...($cupom !== null ? ['seller_discount' => $cupom] : []),
                 'breakdown' => [
                     'fonte' => 'mercado_pago',
                     'pagamentos' => $validos->pluck('mp_payment_id')->values()->all(),
                     'bruto_mp' => $bruto,
-                    'liquido_mp' => $liquido,
+                    'liquido_mp' => $liquidoMp,
+                    'liquido' => $liquido,
+                    'frete_mp' => $ehMl ? round((float) $validos->sum('frete_mp'), 2) : null,
+                    'frete_ml' => $ehMl && $atual?->shipping_fee !== null ? (float) $atual->shipping_fee : null,
                     'comissao_api_anterior' => $atual?->source === OrderChannelFee::SOURCE_API ? (float) $atual->fee_amount : null,
                 ],
                 'source' => OrderChannelFee::SOURCE_REPORT,
@@ -269,7 +317,8 @@ class ConciliacaoMercadoPago
         if ($validos->isEmpty() || $receitaTotal <= 0) {
             return;
         }
-        $liquido = (float) $validos->sum(fn ($p) => (float) $p->liquido - (float) $p->reembolsado);
+        $fretesMl = $pacote->map(fn ($o) => $o->channelFee?->shipping_fee);
+        $liquido = $this->liquidoComFreteDoMl($validos, $fretesMl->contains(null) ? null : (float) $fretesMl->sum());
 
         foreach ($pacote as $pedido) {
             if ($pedido->channelFee?->source === OrderChannelFee::SOURCE_MANUAL) {

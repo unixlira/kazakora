@@ -20,6 +20,12 @@ const CANAIS = [
     { slug: 'shein', nome: 'Shein' },
 ];
 
+const PERIODOS = [
+    { chave: 'mes', rotulo: 'Este mês' },
+    { chave: 'mes_passado', rotulo: 'Mês passado' },
+    { chave: '30dias', rotulo: 'Últimos 30 dias' },
+];
+const periodo = ref('mes');
 const canal = ref('shopee');
 const busca = ref('');
 const pagina = ref(1);
@@ -29,14 +35,27 @@ const erro = ref('');
 
 const hoje = new Date();
 const iso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const filtro = { periodo: 'mes', de: iso(new Date(hoje.getFullYear(), hoje.getMonth(), 1)), ate: iso(hoje) };
+const filtro = computed(() => {
+    if (dados.value?.busca_ampliada) {
+        const de = new Date(hoje); de.setDate(de.getDate() - 365);
+        return { periodo: 'personalizado', de: iso(de), ate: iso(hoje) };
+    }
+    if (periodo.value === 'mes_passado') {
+        return { periodo: 'mes_passado', de: iso(new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1)), ate: iso(new Date(hoje.getFullYear(), hoje.getMonth(), 0)) };
+    }
+    if (periodo.value === '30dias') {
+        const de = new Date(hoje); de.setDate(de.getDate() - 29);
+        return { periodo: '30dias', de: iso(de), ate: iso(hoje) };
+    }
+    return { periodo: 'mes', de: iso(new Date(hoje.getFullYear(), hoje.getMonth(), 1)), ate: iso(hoje) };
+});
 
 let pedidoAtual = 0;
 const carregar = async () => {
     const minha = ++pedidoAtual;
     carregando.value = true;
     erro.value = '';
-    const q = new URLSearchParams({ periodo: 'mes', page: String(pagina.value) });
+    const q = new URLSearchParams({ periodo: periodo.value, page: String(pagina.value) });
     if (busca.value.trim()) q.set('busca', busca.value.trim());
     try {
         const r = await fetch(`/admin/painel/marketplaces/${canal.value}?${q}`, { headers: { Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
@@ -51,6 +70,7 @@ const carregar = async () => {
 };
 onMounted(carregar);
 
+const escolherPeriodo = (chave) => { periodo.value = chave; pagina.value = 1; carregar(); };
 const escolherCanal = (slug) => { canal.value = slug; pagina.value = 1; carregar(); };
 let espera = null;
 watch(busca, () => { clearTimeout(espera); espera = setTimeout(() => { pagina.value = 1; carregar(); }, 400); });
@@ -75,7 +95,7 @@ const abrir = (p) => { pedidoAberto.value = p; aberto.value = true; };
     <section class="mb-8" aria-labelledby="titulo-pedidos-mkt">
         <div class="mb-3 flex flex-wrap items-end justify-between gap-2">
             <div>
-                <h2 id="titulo-pedidos-mkt" class="text-xl font-bold">Pedidos por marketplace · Mês Atual</h2>
+                <h2 id="titulo-pedidos-mkt" class="text-xl font-bold">Pedidos por marketplace</h2>
                 <p class="text-sm text-slate-500 dark:text-slate-400">Cada venda com o ID da plataforma. O olho abre o pagamento da plataforma para a loja até o lucro líquido.</p>
             </div>
             <Link :href="`/admin/painel/marketplaces/${canal}`" class="text-sm font-semibold text-primary hover:underline">Abrir com filtros de período <i class="fas fa-arrow-right text-xs" aria-hidden="true"></i></Link>
@@ -89,6 +109,11 @@ const abrir = (p) => { pedidoAberto.value = p; aberto.value = true; };
                         :class="k.slug === canal ? 'border-primary bg-primary/10 text-primary' : 'border-[var(--surface-border)] hover:bg-[var(--surface-muted)]'"
                         @click="escolherCanal(k.slug)">{{ k.nome }}</button>
                 </div>
+                <div class="flex flex-wrap gap-1" role="group" aria-label="Período">
+                    <button v-for="p in PERIODOS" :key="p.chave" type="button" class="rounded-full px-3 py-1 text-sm font-semibold"
+                        :class="periodo === p.chave ? 'bg-primary text-white' : 'bg-[var(--surface-muted)] text-slate-500 hover:text-[var(--surface-foreground)]'"
+                        :aria-pressed="periodo === p.chave" @click="escolherPeriodo(p.chave)">{{ p.rotulo }}</button>
+                </div>
                 <label class="relative ml-auto w-full sm:w-64">
                     <span class="sr-only">Buscar por ID da venda ou produto</span>
                     <i class="fas fa-magnifying-glass pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-xs text-slate-400" aria-hidden="true"></i>
@@ -96,6 +121,7 @@ const abrir = (p) => { pedidoAberto.value = p; aberto.value = true; };
                 </label>
             </div>
 
+            <p v-if="dados?.busca_ampliada" class="px-3 pt-3 text-xs font-semibold text-primary">Buscando “{{ busca.trim() }}” nos últimos 12 meses, em qualquer data.</p>
             <p v-if="totais" class="flex flex-wrap gap-x-5 gap-y-1 px-3 pt-3 text-xs text-slate-500 tabular-nums dark:text-slate-400">
                 <span><b class="text-[var(--surface-foreground)]">{{ totais.pedidos }}</b> pedidos</span>
                 <span>Venda <b class="text-[var(--surface-foreground)]">{{ formatPrice(totais.preco_venda) }}</b></span>
@@ -106,7 +132,7 @@ const abrir = (p) => { pedidoAberto.value = p; aberto.value = true; };
             <div :class="{ 'opacity-60 transition-opacity': carregando }">
                 <p v-if="erro" class="p-6 text-center text-sm text-error" role="alert">{{ erro }}</p>
                 <p v-else-if="!dados" class="p-6 text-center text-sm text-slate-500" role="status"><i class="fas fa-spinner fa-spin mr-1" aria-hidden="true"></i> Carregando…</p>
-                <p v-else-if="!linhas.length" class="p-6 text-center text-sm text-slate-500">Nenhum pedido {{ nomeCanal }} neste mês.</p>
+                <p v-else-if="!linhas.length" class="p-6 text-center text-sm text-slate-500">Nenhum pedido {{ nomeCanal }} encontrado.</p>
 
                 <!-- Computador -->
                 <div v-if="linhas.length" class="hidden overflow-x-auto lg:block">

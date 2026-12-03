@@ -335,7 +335,7 @@ class PedidosDoMarketplace
         }
 
         $nota = match (true) {
-            $canal === Order::ORIGIN_MERCADO_LIVRE && $taxa?->source === OrderChannelFee::SOURCE_REPORT => 'diferença entre o detalhe da API do ML e o líquido que caiu no Mercado Pago',
+            $canal === Order::ORIGIN_MERCADO_LIVRE && $taxa?->source === OrderChannelFee::SOURCE_REPORT => 'diferença entre o detalhe da API do ML e o que o Mercado Pago liberou',
             $taxa === null => 'a plataforma ainda não informou a taxa deste pedido',
             default => 'diferença entre o total descontado e o detalhe que a integração informa',
         };

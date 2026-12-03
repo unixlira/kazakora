@@ -168,7 +168,7 @@ const abrir = (p) => { pedidoAberto.value = p; aberto.value = true; };
                                     <template v-if="p.efetiva">{{ formatPrice(p.custo) }}<span v-if="p.sem_custo" class="block text-[10px] font-semibold text-error">sem custo</span></template><template v-else>—</template>
                                 </td>
                                 <td class="px-3 py-2 text-right whitespace-nowrap">
-                                    <template v-if="p.efetiva">{{ formatPrice(p.repasse) }}<span v-if="p.repasse_estimado" class="block text-[10px] font-semibold text-amber-600">estimado</span></template><template v-else>—</template>
+                                    <template v-if="p.efetiva">{{ formatPrice(p.repasse) }}<span v-if="p.repasse_estimado" class="block text-[10px] font-semibold text-amber-600">estimado</span><span v-else-if="p.repasse_a_liberar" class="block text-[10px] font-semibold text-sky-500">a liberar</span></template><template v-else>—</template>
                                 </td>
                                 <td class="px-3 py-2 text-right whitespace-nowrap">{{ p.efetiva ? formatPrice(p.descontos) : '—' }}</td>
                                 <td class="px-3 py-2 text-right whitespace-nowrap">

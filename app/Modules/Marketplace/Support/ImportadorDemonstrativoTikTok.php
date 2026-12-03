@@ -263,6 +263,9 @@ class ImportadorDemonstrativoTikTok
                     'shipping_fee' => round(-(float) $l->frete, 2),
                     'seller_discount' => round(abs((float) $l->desconto), 2),
                     'payout_amount' => round((float) $l->liquido, 2),
+                    // A quebra da estimativa/previsão (afiliado esperado,
+                    // "estimado": true) não vale mais: a fonte agora é o extrato.
+                    'breakdown' => ['fonte' => 'demonstrativo_tiktok'],
                     'source' => \App\Modules\Marketplace\Models\OrderChannelFee::SOURCE_REPORT,
                     'computed_at' => now(),
                 ],

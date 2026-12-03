@@ -41,7 +41,7 @@ class TikTokFeeEstimateTest extends TestCase
         for ($i = 0; $i < $pedidos; $i++) {
             DB::table('marketplace_settlement_details')->insert([
                 'channel' => 'tiktok_shop', 'transaction_type' => 'Pedido', 'external_order_id' => "EXT{$i}",
-                'quantity' => 1, 'product_net_sales' => 100, 'affiliate_commissions' => -5, 'platform_commission_fee' => 0,
+                'quantity' => 1, 'product_net_sales' => 100, 'payout_amount' => 87, 'affiliate_commissions' => -5, 'platform_commission_fee' => 0,
                 'net_shipping_cost' => -8, 'order_created_at' => now()->subDays(10)->toDateString(),
                 'created_at' => now(), 'updated_at' => now(),
             ]);
@@ -83,6 +83,41 @@ class TikTokFeeEstimateTest extends TestCase
 
         $this->assertSame(OrderChannelFee::SOURCE_ESTIMATE, $semTaxa->channelFee()->first()->source);
         $this->assertSame('9.99', $comTaxaReal->channelFee()->first()->fee_amount);
-        $this->assertNull($liquidado->channelFee()->first(), 'No extrato, vale o extrato.');
+        $real = $liquidado->channelFee()->first();
+        $this->assertSame(OrderChannelFee::SOURCE_REPORT, $real->source, 'No extrato, vale o extrato.');
+        $this->assertSame('87.00', $real->payout_amount);
+        $this->assertSame('13.00', $real->fee_amount);
+        $this->assertSame(['fonte' => 'demonstrativo_tiktok'], $real->breakdown, 'Nada da quebra estimada fica para trás.');
+    }
+
+    /**
+     * Auditoria de 03/12/2026: pedido que chega do Bling depois de o extrato
+     * já ter sido importado ficava SEM taxa (o importador só grava pedido que
+     * existe; o comando só apagava estimativa), e a conta usava a venda
+     * inteira como repasse. Caso real do extrato de nov/2026: vendas
+     * líquidas R$ 99,90, liquidado R$ 71,42 (comissão, SFP, afiliado e frete).
+     */
+    public function test_order_that_arrives_after_the_statement_gets_the_real_fee(): void
+    {
+        $this->extrato();
+        DB::table('marketplace_settlement_details')->insert([
+            ['channel' => 'tiktok_shop', 'statement_id' => 'S1', 'transaction_type' => 'Pedido', 'external_order_id' => '587200000000000001', 'external_sku_id' => 'A',
+                'quantity' => 1, 'product_net_sales' => 59.90, 'payout_amount' => 44.10, 'platform_commission_fee' => -3.59, 'service_fees' => -7.59,
+                'affiliate_commissions' => -2.99, 'net_shipping_cost' => -1.63, 'created_at' => now(), 'updated_at' => now()],
+            ['channel' => 'tiktok_shop', 'statement_id' => 'S1', 'transaction_type' => 'Pedido', 'external_order_id' => '587200000000000001', 'external_sku_id' => 'B',
+                'quantity' => 1, 'product_net_sales' => 40.00, 'payout_amount' => 27.32, 'platform_commission_fee' => -2.40, 'service_fees' => -6.40,
+                'affiliate_commissions' => -2.00, 'net_shipping_cost' => -1.88, 'created_at' => now(), 'updated_at' => now()],
+        ]);
+        $tardio = $this->pedido([[1, 69.90], [1, 49.90]], '587200000000000001');
+
+        $this->artisan('orders:estimar-taxas-tiktok')->assertSuccessful();
+
+        $taxa = $tardio->channelFee()->first();
+        $this->assertNotNull($taxa, 'Pedido liquidado nunca fica sem taxa.');
+        $this->assertSame(OrderChannelFee::SOURCE_REPORT, $taxa->source);
+        $this->assertSame('99.90', $taxa->gross_amount);
+        $this->assertSame('71.42', $taxa->payout_amount);
+        $this->assertSame('28.48', $taxa->fee_amount);
+        $this->assertSame('3.51', $taxa->shipping_fee);
     }
 }

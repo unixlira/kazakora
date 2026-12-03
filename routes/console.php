@@ -431,6 +431,8 @@ Schedule::command('beautykora:gerar-conteudo')->hourlyAt(27)->withoutOverlapping
 // Diagnóstico do Cauê (Shopee) e do Diego (Mercado Livre) no dashboard
 // (2026-10-11): só leitura das APIs, a cada 3 h.
 Schedule::command('marketplace:diagnostico')->cron('20 */3 * * *')->withoutOverlapping(60);
+// Relatório mensal do Mercado Livre (03/12/2026): no dia 1, o mês que fechou.
+Schedule::command('marketplace:relatorio-ml')->monthlyOn(1, '07:00')->timezone('America/Sao_Paulo')->withoutOverlapping(30);
 
 // Tabela de estados e municípios do IBGE usada na NF-e (2026-10-15):
 // atualiza 1x por mês; se a API falhar não apaga nada.

@@ -788,14 +788,31 @@ class ContributionMargin
             $somar(Order::ORIGIN_TIKTOK_SHOP, -$foraDaVenda);
         }
 
-        if (Schema::hasTable('mercado_pago_pagamentos')) {
-            $somar(Order::ORIGIN_MERCADO_LIVRE, -(float) DB::table('mercado_pago_pagamentos')
-                ->whereNull('order_id')
-                ->where('descricao', 'marketplace_shipment')
-                ->where('status', 'approved')
-                ->where('data_criacao', '>=', $desde)
-                ->where('data_criacao', '<', $ate)
-                ->sum('valor'));
+        if (Schema::hasTable('mercado_pago_pagamentos') && Schema::hasTable('mercado_pago_liberacoes')) {
+            // Frete do comprador pago à parte que não achou o pedido (auditoria de
+            // 03/12/2026): só o que o razão do MP creditou. Antes entrava o valor
+            // do pagamento, e o ML nem sempre o credita (#4003: 38,99 nunca
+            // entrou); o que achou o pedido já está no repasse dele.
+            $somar(Order::ORIGIN_MERCADO_LIVRE, -(float) DB::table('mercado_pago_pagamentos as mpp')
+                ->join('mercado_pago_liberacoes as mpl', 'mpl.mp_payment_id', '=', 'mpp.mp_payment_id')
+                ->whereNull('mpp.order_id')
+                ->where('mpp.descricao', 'marketplace_shipment')
+                ->where('mpp.data_criacao', '>=', $desde)
+                ->where('mpp.data_criacao', '<', $ate)
+                ->sum(DB::raw('mpl.credito - mpl.debito')));
+
+            // Venda do ML que não conta como venda (cancelada, estornada,
+            // devolvida): o que o razão do MP mostra que ficou com a loja, pelo
+            // mês da venda. Na devolução o ML devolve o pagamento mas cobra o
+            // frete de ida e o de volta (#3673: −45,15; #4235: −20,04).
+            $somar(Order::ORIGIN_MERCADO_LIVRE, -(float) DB::table('mercado_pago_pagamentos as mpp')
+                ->join('mercado_pago_liberacoes as mpl', 'mpl.mp_payment_id', '=', 'mpp.mp_payment_id')
+                ->join('orders', 'orders.id', '=', 'mpp.order_id')
+                ->where('orders.origin', Order::ORIGIN_MERCADO_LIVRE)
+                ->where('orders.created_at', '>=', $desde)
+                ->where('orders.created_at', '<', $ate)
+                ->whereNotIn('orders.id', fn ($q) => $efetiva($q->from('orders')->select('orders.id')))
+                ->sum(DB::raw('mpl.credito - mpl.debito')));
         }
 
         DB::table('correios_pre_postagens')

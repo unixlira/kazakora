@@ -5,6 +5,9 @@ namespace Tests\Feature\Financeiro;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\Payment;
 use App\Modules\Financeiro\Models\MercadoPagoPagamento;
+use App\Modules\Financeiro\Support\ConciliacaoMercadoPago;
+use App\Modules\Financeiro\Support\LiberacoesMercadoPago;
+use App\Modules\Marketplace\Models\ChannelShipment;
 use App\Modules\Marketplace\Models\OrderChannelFee;
 use App\Modules\Marketplace\Support\ContributionMargin;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -93,39 +96,163 @@ class ConciliacaoMercadoPagoTest extends TestCase
         $this->assertEquals(round(280 - (28.80 + 4.75 + 12) + 9.99, 2), $conta['margem']);
     }
 
-    public function test_ml_usa_frete_liquido_do_ml_e_nao_a_tarifa_cheia_do_mp(): void
+    private function cobranca(string $tipo, string $nome, float $valor, float $devolvido = 0, ?int $envio = null): array
     {
-        // Pedido #5019 (03/12/2026): o MP desconta a tarifa cheia de envio
-        // (29,14) e não soma o frete do comprador (19,99). O ML mostra
-        // 69,90 − cupom 13,98 − tarifa 6,43 − envio 9,15 = 40,34.
-        config(['services.mercadopago.access_token' => 'token-teste']);
-        $venda = $this->pedido(['external_order_id' => '2000019958251444', 'subtotal' => 69.90, 'total' => 69.90]);
-        OrderChannelFee::create(['order_id' => $venda->id, 'channel' => 'mercado_livre', 'gross_amount' => 69.90, 'fee_amount' => 15.58,
-            'commission_fee' => 6.43, 'shipping_fee' => 9.15, 'payout_amount' => 54.32, 'source' => 'api', 'computed_at' => now()]);
-        $cobranca = fn ($tipo, $nome, $valor) => ['accounts' => ['from' => 'collector', 'to' => 'ml'], 'amounts' => ['original' => $valor, 'refunded' => 0], 'name' => $nome, 'type' => $tipo];
+        return ['accounts' => ['from' => 'collector', 'to' => 'ml'], 'amounts' => ['original' => $valor, 'refunded' => $devolvido],
+            'name' => $nome, 'type' => $tipo, 'metadata' => $envio ? ['shipment_id' => $envio] : []];
+    }
 
+    private function envio(Order $pedido, string $envio, string $modo): void
+    {
+        ChannelShipment::create(['order_id' => $pedido->id, 'channel' => 'mercado_livre', 'external_shipment_id' => $envio, 'shipping_method' => $modo]);
+    }
+
+    private function conciliar(array $pagamentos): void
+    {
+        config(['services.mercadopago.access_token' => 'token-teste']);
         Http::fake(['api.mercadopago.com/*' => Http::sequence()
-            ->push(['paging' => ['total' => 1], 'results' => [
-                $this->pagamento(193043441014, ['order' => ['type' => 'mercadolibre', 'id' => '2000019958251444'], 'transaction_amount' => 69.90,
-                    'transaction_details' => ['net_received_amount' => 20.35],
-                    'charges_details' => [
-                        $cobranca('coupon', 'coupon_fee', 13.98),
-                        $cobranca('shipping', 'shp_cross_docking', 29.14),
-                        $cobranca('fee', 'mp_processing_fee', 0.07),
-                        $cobranca('fee', 'ml_sale_fee', 6.36),
-                    ]]),
-            ]])
+            ->push(['paging' => ['total' => count($pagamentos)], 'results' => $pagamentos])
             ->whenEmpty(Http::response(['paging' => ['total' => 0], 'results' => []])),
         ]);
-
         $this->artisan('mercadopago:conciliar', ['--desde' => '2026-09-08', '--ate' => '2026-09-12'])->assertSuccessful();
+    }
+
+    public function test_ml_soma_o_frete_do_comprador_creditado_a_parte_uma_vez_so(): void
+    {
+        // Pedido #5019 (03/12/2026): o MP desconta a tarifa cheia de envio
+        // (29,14) e credita à parte o frete que o comprador pagou (19,99, pagamento
+        // "marketplace_shipment" do envio 48714114759). O MP mostra "Total a
+        // receber R$ 40,34" = 20,35 + 19,99. Antes, o frete entrava no repasse
+        // do pedido E de novo como crédito sem pedido do canal.
+        $venda = $this->pedido(['external_order_id' => '2000019958251444', 'channel_pack_id' => '2000016422293667', 'subtotal' => 69.90, 'total' => 69.90]);
+        $this->envio($venda, '48714114759', 'xd_drop_off');
+        OrderChannelFee::create(['order_id' => $venda->id, 'channel' => 'mercado_livre', 'gross_amount' => 69.90, 'fee_amount' => 15.58,
+            'commission_fee' => 6.43, 'shipping_fee' => 9.15, 'payout_amount' => 54.32, 'source' => 'api', 'computed_at' => now()]);
+
+        $this->conciliar([
+            $this->pagamento(193043441014, ['order' => ['type' => 'mercadolibre', 'id' => '2000019958251444'], 'transaction_amount' => 69.90,
+                'money_release_date' => '2027-01-01T03:03:22.000-04:00', 'money_release_status' => 'pending',
+                'transaction_details' => ['net_received_amount' => 20.35],
+                'charges_details' => [
+                    $this->cobranca('coupon', 'coupon_fee', 13.98),
+                    $this->cobranca('shipping', 'shp_cross_docking', 29.14, 0, 48714114759),
+                    $this->cobranca('fee', 'mp_processing_fee', 0.07),
+                    $this->cobranca('fee', 'ml_sale_fee', 6.36),
+                ]]),
+            $this->pagamento(193043780202, ['order' => ['type' => 'mercadolibre', 'id' => '48714114759'], 'external_reference' => '48714114759',
+                'description' => 'marketplace_shipment', 'transaction_amount' => 19.99, 'money_release_status' => 'pending',
+                'transaction_details' => ['net_received_amount' => 19.99]]),
+        ]);
 
         $taxa = $venda->fresh()->channelFee;
         $this->assertSame('report', $taxa->source);
         $this->assertEqualsWithDelta(40.34, (float) $taxa->payout_amount, 0.001);
         $this->assertEqualsWithDelta(29.56, (float) $taxa->fee_amount, 0.001);
         $this->assertEqualsWithDelta(13.98, (float) $taxa->seller_discount, 0.001);
-        $this->assertEqualsWithDelta(9.15, (float) $taxa->shipping_fee, 0.001);
+        $this->assertEqualsWithDelta(9.15, (float) $taxa->shipping_fee, 0.001, 'frete da loja = 29,14 cobrados − 19,99 creditados');
+        $this->assertFalse($taxa->breakdown['liquidado'], 'ainda não liberado: valor a receber');
+        $this->assertSame($venda->id, MercadoPagoPagamento::query()->where('mp_payment_id', '193043780202')->value('order_id'));
+
+        // O frete do comprador não volta como crédito sem pedido.
+        $this->assertArrayNotHasKey('mercado_livre', ContributionMargin::cobrancasSemPedido(Carbon::parse('2026-09-01'), Carbon::parse('2026-10-01')));
+        $canal = app(ContributionMargin::class)->porCanal(Carbon::parse('2026-09-01'), Carbon::parse('2026-10-01'))['mercado_livre'];
+        $this->assertEqualsWithDelta(29.56, $canal['taxas'], 0.001);
+    }
+
+    public function test_ml_devolve_a_cobranca_de_frete_sem_reembolsar_o_comprador(): void
+    {
+        // Pedido #3459: o ML devolveu os 15,05 de frete (refund 15,05 no razão) e o
+        // comprador não foi reembolsado. Liberado: 62,56 + 15,05 = 77,61.
+        $venda = $this->pedido(['external_order_id' => '2000019153993932', 'subtotal' => 82.13, 'total' => 82.13]);
+        $this->envio($venda, '48400000001', 'xd_drop_off');
+        OrderChannelFee::create(['order_id' => $venda->id, 'channel' => 'mercado_livre', 'gross_amount' => 82.13, 'fee_amount' => 19.57,
+            'commission_fee' => 4.52, 'shipping_fee' => 15.05, 'source' => 'api', 'computed_at' => now()]);
+
+        $this->conciliar([$this->pagamento(184891299659, ['order' => ['type' => 'mercadolibre', 'id' => '2000019153993932'], 'transaction_amount' => 82.13,
+            'money_release_status' => 'pending', 'transaction_details' => ['net_received_amount' => 62.56],
+            'charges_details' => [
+                $this->cobranca('shipping', 'shp_cross_docking', 15.05, 15.05, 48400000001),
+                $this->cobranca('fee', 'mp_processing_fee', 1.07),
+                $this->cobranca('fee', 'ml_sale_fee', 3.35),
+            ]])]);
+
+        $this->assertEqualsWithDelta(77.61, (float) $venda->fresh()->channelFee->payout_amount, 0.001);
+        $this->assertEqualsWithDelta(0.0, (float) $venda->fresh()->channelFee->shipping_fee, 0.001);
+    }
+
+    public function test_flex_nao_desconta_o_frete_da_api_do_ml(): void
+    {
+        // Pedido #2853 (Flex): a API do ML informa 9,99 de frete, mas o MP liberou
+        // 37,66, o líquido inteiro do pagamento. A entrega do Flex é custo à parte.
+        $venda = $this->pedido(['external_order_id' => '2000018861355398', 'subtotal' => 51.31, 'total' => 51.31]);
+        $this->envio($venda, '48100000001', 'self_service');
+        OrderChannelFee::create(['order_id' => $venda->id, 'channel' => 'mercado_livre', 'gross_amount' => 51.31, 'fee_amount' => 23.64,
+            'commission_fee' => 13.65, 'shipping_fee' => 9.99, 'source' => 'api', 'computed_at' => now()]);
+
+        $this->conciliar([$this->pagamento(181985357261, ['order' => ['type' => 'mercadolibre', 'id' => '2000018861355398'], 'transaction_amount' => 51.31,
+            'money_release_status' => 'pending', 'transaction_details' => ['net_received_amount' => 37.66],
+            'charges_details' => [$this->cobranca('fee', 'ml_sale_fee', 13.65)]])]);
+
+        $this->assertEqualsWithDelta(37.66, (float) $venda->fresh()->channelFee->payout_amount, 0.001);
+        $this->assertEqualsWithDelta(13.65, (float) $venda->fresh()->channelFee->fee_amount, 0.001);
+    }
+
+    public function test_sem_cobranca_de_envio_o_ml_desconta_o_frete_na_liberacao_e_o_razao_vale(): void
+    {
+        // Pedido #4003: pagamento sem cobrança de envio (líquido 23,32); na
+        // liberação o ML descontou o frete (6,95) e liberou 16,37. O frete do
+        // comprador pago à parte (38,99) nunca foi creditado à loja.
+        $venda = $this->pedido(['external_order_id' => '2000019442123580', 'subtotal' => 26.35, 'total' => 26.35]);
+        $this->envio($venda, '48476336742', 'xd_drop_off');
+        OrderChannelFee::create(['order_id' => $venda->id, 'channel' => 'mercado_livre', 'gross_amount' => 26.35, 'fee_amount' => 9.98,
+            'commission_fee' => 3.03, 'shipping_fee' => 6.95, 'source' => 'api', 'computed_at' => now()]);
+        $this->conciliar([
+            $this->pagamento(188743326132, ['order' => ['type' => 'mercadolibre', 'id' => '2000019442123580'], 'transaction_amount' => 26.35,
+                'money_release_status' => 'pending', 'transaction_details' => ['net_received_amount' => 23.32],
+                'charges_details' => [$this->cobranca('fee', 'mp_processing_fee', 0.03), $this->cobranca('fee', 'ml_sale_fee', 3.00)]]),
+            $this->pagamento(187677013041, ['order' => ['type' => 'mercadolibre', 'id' => '48476336742'], 'description' => 'marketplace_shipment',
+                'transaction_amount' => 38.99, 'money_release_status' => 'pending', 'transaction_details' => ['net_received_amount' => 38.99]]),
+        ]);
+        $this->assertEqualsWithDelta(16.37, (float) $venda->fresh()->channelFee->payout_amount, 0.001);
+        $this->assertFalse($venda->fresh()->channelFee->breakdown['liquidado']);
+
+        // Liberado: vale o razão do Mercado Pago (só a linha do pagamento, 16,37).
+        app(LiberacoesMercadoPago::class)->gravar([
+            ['DATE' => '2026-11-23T10:31:13.000-03:00', 'SOURCE_ID' => '188743326132', 'DESCRIPTION' => 'payment', 'NET_CREDIT_AMOUNT' => '16.37',
+                'NET_DEBIT_AMOUNT' => '0.00', 'GROSS_AMOUNT' => '26.35', 'MP_FEE_AMOUNT' => '-3.03', 'BALANCE_AMOUNT' => '1000.00'],
+        ]);
+        MercadoPagoPagamento::query()->update(['status_liberacao' => 'released']);
+        app(ConciliacaoMercadoPago::class)->aplicar(Carbon::parse('2026-09-08'), Carbon::parse('2026-09-13'));
+
+        $taxa = $venda->fresh()->channelFee;
+        $this->assertEqualsWithDelta(16.37, (float) $taxa->payout_amount, 0.001);
+        $this->assertTrue($taxa->breakdown['liquidado']);
+        $this->assertArrayNotHasKey('mercado_livre', ContributionMargin::cobrancasSemPedido(Carbon::parse('2026-09-01'), Carbon::parse('2026-10-01')));
+    }
+
+    public function test_venda_devolvida_entra_com_o_que_o_razao_cobrou_e_linha_repetida_nao_duplica(): void
+    {
+        // Pedido #3673: devolvido; o MP devolveu o pagamento, mas ficou com o
+        // frete de ida (15,05) e de volta (30,10): −45,15 no razão.
+        $venda = $this->pedido(['external_order_id' => '2000019246263016', 'subtotal' => 82.13, 'total' => 82.13]);
+        $this->conciliar([$this->pagamento(186826744188, ['order' => ['type' => 'mercadolibre', 'id' => '2000019246263016'], 'status' => 'refunded',
+            'transaction_amount' => 82.13, 'transaction_amount_refunded' => 82.13, 'money_release_status' => 'released',
+            'transaction_details' => ['net_received_amount' => 62.56]])]);
+        $this->assertNotNull($venda->fresh()->estornado_em);
+
+        $linha = fn ($data, $desc, $cred, $deb, $saldo) => ['DATE' => $data, 'SOURCE_ID' => '186826744188', 'DESCRIPTION' => $desc,
+            'NET_CREDIT_AMOUNT' => $cred, 'NET_DEBIT_AMOUNT' => $deb, 'GROSS_AMOUNT' => '0', 'MP_FEE_AMOUNT' => '0', 'BALANCE_AMOUNT' => $saldo];
+        $linhas = [
+            $linha('2026-09-13T17:48:31.000-03:00', 'payment', '62.56', '0.00', '100.00'),
+            $linha('2026-09-24T09:41:03.000-03:00', 'mediation', '0.00', '82.13', '17.87'),
+            $linha('2026-09-24T09:41:06.000-03:00', 'refund', '4.52', '0.00', '22.39'),
+            $linha('2026-09-25T02:20:16.000-03:00', 'mediation', '0.00', '30.10', '-7.71'),
+        ];
+        $liberacoes = app(LiberacoesMercadoPago::class);
+        $this->assertSame(4, $liberacoes->gravar($linhas));
+        $this->assertSame(0, $liberacoes->gravar($linhas), 'o mesmo movimento em dois relatórios entra uma vez');
+
+        $this->assertEqualsWithDelta(45.15, ContributionMargin::cobrancasSemPedido(Carbon::parse('2026-09-01'), Carbon::parse('2026-10-01'))['mercado_livre'], 0.001);
     }
 
     public function test_ml_com_frete_do_comprador_dentro_do_pagamento_nao_soma_duas_vezes(): void

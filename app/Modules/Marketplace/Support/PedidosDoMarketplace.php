@@ -401,11 +401,23 @@ class PedidosDoMarketplace
             $canal === Order::ORIGIN_SHOPEE && $taxa->payout_amount === null => ['origem' => 'estimado', 'texto' => 'Extrato (escrow) da Shopee ainda aberto: só comissão e taxa de serviço; o valor final chega quando o pedido conclui.'],
             $canal === Order::ORIGIN_SHOPEE => ['origem' => 'real', 'texto' => 'Extrato (escrow) da Shopee: valor que a Shopee repassa à loja.'],
             $canal === Order::ORIGIN_MERCADO_LIVRE && $taxa->source === OrderChannelFee::SOURCE_API => ['origem' => 'estimado', 'texto' => 'Comissão e frete pela API do Mercado Livre; o valor final vem da conciliação do Mercado Pago (toda madrugada).'],
+            $canal === Order::ORIGIN_MERCADO_LIVRE && self::breakdownDe($taxa)['liquidado'] === false => ['origem' => 'estimado', 'texto' => 'Valor a receber informado pelo Mercado Pago; ainda não liberado (vira real na liberação, pelo razão do Mercado Pago).'],
+            $canal === Order::ORIGIN_MERCADO_LIVRE && self::breakdownDe($taxa)['liquidado'] === true => ['origem' => 'real', 'texto' => 'Razão do Mercado Pago: o que foi liberado na conta por esta venda.'],
             $canal === Order::ORIGIN_MERCADO_LIVRE => ['origem' => 'real', 'texto' => 'Conciliação do Mercado Pago: líquido que caiu na conta.'],
             $canal === Order::ORIGIN_TIKTOK_SHOP => ['origem' => 'real', 'texto' => 'Demonstrativo do TikTok Shop: valor liquidado.'],
             $canal === Order::ORIGIN_AMAZON => ['origem' => 'real', 'texto' => 'Extrato financeiro da Amazon (SP-API ou relatório).'],
             default => ['origem' => 'real', 'texto' => 'Dado da integração do canal.'],
         };
+    }
+
+    /** @return array<string, mixed> */
+    private static function breakdownDe(object $taxa): array
+    {
+        $breakdown = $taxa->breakdown ?? null;
+
+        $lido = is_array($breakdown) ? $breakdown : (json_decode((string) $breakdown, true) ?: []);
+
+        return $lido + ['liquidado' => null];
     }
 
     /** Data em que a plataforma liquidou (ou vai liquidar) o pedido, quando a integração informa. */

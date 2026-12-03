@@ -561,6 +561,8 @@ return [
             // {{2}} produto; botão URL dinâmico https://kazakora.com/avaliar-pedido/{{1}}.
             'pedido_avaliacao' => env('WHATSAPP_TEMPLATE_PEDIDO_AVALIACAO'),
             'pedido_avaliacao_idioma' => env('WHATSAPP_TEMPLATE_PEDIDO_AVALIACAO_IDIOMA', 'pt_BR'),
+            // Cabeçalho do modelo com imagem; vazio = arte do site (PedidoDeAvaliacao::IMAGEM_KAZAKORA).
+            'pedido_avaliacao_imagem' => env('WHATSAPP_TEMPLATE_PEDIDO_AVALIACAO_IMAGEM'),
             // Matéria do Caderno KazaKora (28/11/2026): cabeçalho imagem da
             // matéria, corpo {{1}} primeiro nome, {{2}} título, botão URL
             // "Ler matéria" https://kazakora.com/{{1}} (sufixo blog/slug?utm) e

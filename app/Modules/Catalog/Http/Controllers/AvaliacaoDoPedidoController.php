@@ -27,6 +27,7 @@ class AvaliacaoDoPedidoController extends Controller
         $itens = PedidoDeAvaliacao::itens($order);
         $existentes = $itens->mapWithKeys(fn (OrderItem $item) => [$item->product_id => PedidoDeAvaliacao::avaliacaoExistente($order, (int) $item->product_id)]);
         $ferrakora = PedidoDeAvaliacao::ferrakora($order);
+        $loja = PedidoDeAvaliacao::avaliacaoDaLoja($order);
 
         return response()->view('avaliacao-pedido', [
             'marca' => $ferrakora ? MarcaDoEmail::ferrakora() : MarcaDoEmail::doPedido($order),
@@ -36,6 +37,12 @@ class AvaliacaoDoPedidoController extends Controller
             'aberto' => $this->aberto($order),
             'maxFotos' => ModalAvaliacao::MAX_FOTOS,
             'maxComentario' => ModalAvaliacao::MAX_COMENTARIO,
+            // Nota da loja e do atendimento (03/12/2026).
+            'loja' => [
+                'nota_loja' => $loja?->nota_loja,
+                'nota_atendimento' => $loja?->nota_atendimento,
+                'comentario' => $loja?->comentario,
+            ],
             'produtos' => $itens->map(function (OrderItem $item) use ($existentes) {
                 /** @var Review|null $review */
                 $review = $existentes->get($item->product_id);
@@ -61,14 +68,21 @@ class AvaliacaoDoPedidoController extends Controller
         }
 
         $dados = $request->validate([
-            'avaliacoes' => ['required', 'array'],
+            'avaliacoes' => ['sometimes', 'array'],
+            'loja' => ['sometimes', 'array'],
+            'loja.nota_loja' => ['nullable', 'integer', 'min:1', 'max:5'],
+            'loja.nota_atendimento' => ['nullable', 'integer', 'min:1', 'max:5'],
+            'loja.comentario' => ['nullable', 'string', 'max:'.ModalAvaliacao::MAX_COMENTARIO],
             'avaliacoes.*.nota' => ['nullable', 'integer', 'min:1', 'max:5'],
             'avaliacoes.*.comentario' => ['nullable', 'string', 'max:'.ModalAvaliacao::MAX_COMENTARIO],
             'fotos' => ['sometimes', 'array'],
             'fotos.*' => ['array', 'max:'.ModalAvaliacao::MAX_FOTOS],
             'fotos.*.*' => ['file', 'mimes:jpg,jpeg,png,webp', 'mimetypes:image/jpeg,image/png,image/webp', 'max:'.ModalAvaliacao::MAX_FOTO_KB],
         ], [
-            'avaliacoes.required' => 'Escolha de 1 a 5 estrelas em pelo menos um produto.',
+            'loja.*.integer' => 'Escolha de 1 a 5 estrelas.',
+            'loja.*.min' => 'Escolha de 1 a 5 estrelas.',
+            'loja.*.max' => 'Escolha de 1 a 5 estrelas.',
+            'loja.comentario.max' => 'O comentário pode ter no máximo '.ModalAvaliacao::MAX_COMENTARIO.' letras.',
             'avaliacoes.*.nota.*' => 'Escolha de 1 a 5 estrelas.',
             'avaliacoes.*.comentario.max' => 'O comentário pode ter no máximo '.ModalAvaliacao::MAX_COMENTARIO.' letras.',
             'fotos.*.max' => 'Envie no máximo '.ModalAvaliacao::MAX_FOTOS.' fotos por produto.',
@@ -78,10 +92,11 @@ class AvaliacaoDoPedidoController extends Controller
             'fotos.*.*.uploaded' => 'Não deu para enviar uma das fotos. Tente de novo.',
         ]);
 
-        $gravadas = $servico->avaliar($order, $dados['avaliacoes'], $request->file('fotos', []));
+        $gravadas = $servico->avaliar($order, $dados['avaliacoes'] ?? [], $request->file('fotos', []));
+        $lojaGravada = $servico->avaliarLoja($order, $dados['loja'] ?? []);
 
-        if ($gravadas === 0) {
-            return redirect()->to($request->fullUrl())->withInput()->withErrors(['avaliacoes' => 'Escolha de 1 a 5 estrelas em pelo menos um produto.']);
+        if ($gravadas === 0 && ! $lojaGravada) {
+            return redirect()->to($request->fullUrl())->withInput()->withErrors(['avaliacoes' => 'Escolha de 1 a 5 estrelas para a loja, o atendimento ou um produto.']);
         }
 
         return redirect()->to($request->fullUrl())->with('avaliacao_enviada', true);

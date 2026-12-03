@@ -162,6 +162,7 @@ class PedidosDoMarketplace
                 'repasse' => $r($repasse),
                 'repasse_origem' => $origem['origem'],
                 'repasse_estimado' => in_array($origem['origem'], ['estimado', 'sem_dado'], true),
+                'repasse_a_liberar' => $origem['origem'] === 'a_liberar',
                 'descontos' => round($r($precoVenda) - $r($repasse), 2),
                 'frete' => $r($frete),
                 'imposto' => $r($imposto),
@@ -243,7 +244,7 @@ class PedidosDoMarketplace
         foreach ($descontos as $d) {
             $cascata[] = ['rotulo' => $d['rotulo'], 'valor' => -$d['valor'], 'tipo' => 'desconto', 'nota' => $d['nota'] ?? null];
         }
-        $cascata[] = ['rotulo' => 'Pago pela plataforma', 'valor' => $linha['repasse'], 'tipo' => 'subtotal', 'nota' => $linha['repasse_estimado'] ? 'estimado' : null];
+        $cascata[] = ['rotulo' => 'Pago pela plataforma', 'valor' => $linha['repasse'], 'tipo' => 'subtotal', 'nota' => $linha['repasse_estimado'] ? 'estimado' : (($linha['repasse_a_liberar'] ?? false) ? 'informado pela plataforma, a liberar' : null)];
         $cascata[] = ['rotulo' => 'Custo dos produtos', 'valor' => -$linha['custo'], 'tipo' => 'custo', 'nota' => $linha['sem_custo'] ? 'item sem custo cadastrado' : null];
         if ($linha['frete'] != 0.0) {
             $cascata[] = ['rotulo' => 'Frete pago pela loja (etiqueta)', 'valor' => -$linha['frete'], 'tipo' => 'custo'];
@@ -397,12 +398,12 @@ class PedidosDoMarketplace
         return match (true) {
             $taxa->source === OrderChannelFee::SOURCE_MANUAL => ['origem' => 'manual', 'texto' => 'Taxa digitada à mão no Fluxo de Caixa.'],
             $taxa->source === OrderChannelFee::SOURCE_ESTIMATE => ['origem' => 'estimado', 'texto' => 'Estimativa pela média do demonstrativo do TikTok, até o pedido liquidar.'],
-            $taxa->source === OrderChannelFee::SOURCE_PREVISTO => ['origem' => 'estimado', 'texto' => 'Valor previsto pelo TikTok (Finanças › Em espera), até o pedido liquidar.'],
+            $taxa->source === OrderChannelFee::SOURCE_PREVISTO => ['origem' => 'a_liberar', 'texto' => 'Valor informado pelo TikTok (Finanças › Em espera): o que o TikTok declarou que vai pagar; muda só se houver ajuste até liquidar.'],
             $canal === Order::ORIGIN_SHOPEE && $taxa->payout_amount === null => ['origem' => 'estimado', 'texto' => 'Extrato (escrow) da Shopee ainda aberto: só comissão e taxa de serviço; o valor final chega quando o pedido conclui.'],
             $canal === Order::ORIGIN_SHOPEE && $taxa->source === OrderChannelFee::SOURCE_REPORT => ['origem' => 'real', 'texto' => 'Carteira da Shopee: o que a Shopee creditou por este pedido, com os ajustes depois dele.'],
-            $canal === Order::ORIGIN_SHOPEE => ['origem' => 'estimado', 'texto' => 'Extrato (escrow) da Shopee: valor previsto, até o crédito cair na carteira.'],
+            $canal === Order::ORIGIN_SHOPEE => ['origem' => 'a_liberar', 'texto' => 'Valor informado pela Shopee no extrato do pedido (get_escrow_detail): o que a Shopee declarou que vai pagar, ainda não creditado na carteira.'],
             $canal === Order::ORIGIN_MERCADO_LIVRE && $taxa->source === OrderChannelFee::SOURCE_API => ['origem' => 'estimado', 'texto' => 'Comissão e frete pela API do Mercado Livre; o valor final vem da conciliação do Mercado Pago (toda madrugada).'],
-            $canal === Order::ORIGIN_MERCADO_LIVRE && self::breakdownDe($taxa)['liquidado'] === false => ['origem' => 'estimado', 'texto' => 'Valor a receber informado pelo Mercado Pago; ainda não liberado (vira real na liberação, pelo razão do Mercado Pago).'],
+            $canal === Order::ORIGIN_MERCADO_LIVRE && self::breakdownDe($taxa)['liquidado'] === false => ['origem' => 'a_liberar', 'texto' => 'Valor a receber informado pelo Mercado Pago (o mesmo do detalhe da venda no ML); ainda não liberado na conta.'],
             $canal === Order::ORIGIN_MERCADO_LIVRE && self::breakdownDe($taxa)['liquidado'] === true => ['origem' => 'real', 'texto' => 'Razão do Mercado Pago: o que foi liberado na conta por esta venda.'],
             $canal === Order::ORIGIN_MERCADO_LIVRE => ['origem' => 'real', 'texto' => 'Conciliação do Mercado Pago: líquido que caiu na conta.'],
             $canal === Order::ORIGIN_TIKTOK_SHOP => ['origem' => 'real', 'texto' => 'Demonstrativo do TikTok Shop: valor liquidado.'],
@@ -476,7 +477,7 @@ class PedidosDoMarketplace
             'preco_venda' => round((float) ($p->nota ?? $p->subtotal), 2),
             'preco_sem_nota' => $p->nota === null,
             'receita' => null, 'custo' => null, 'sem_custo' => false, 'repasse' => null, 'repasse_origem' => null,
-            'repasse_estimado' => false, 'descontos' => null, 'frete' => null, 'imposto' => null, 'zaio' => null,
+            'repasse_estimado' => false, 'repasse_a_liberar' => false, 'descontos' => null, 'frete' => null, 'imposto' => null, 'zaio' => null,
             'insumo' => null, 'margem' => null, 'margem_pct' => null,
         ])->all();
     }

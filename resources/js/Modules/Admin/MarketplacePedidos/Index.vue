@@ -217,7 +217,7 @@ const fechar = () => { aberto.value = false; };
                                     <template v-else>—</template>
                                 </td>
                                 <td class="px-3 py-2 text-right whitespace-nowrap">
-                                    <template v-if="p.efetiva">{{ formatPrice(p.repasse) }}<span v-if="p.repasse_estimado" class="estimado block text-[10px] font-semibold">estimado</span></template>
+                                    <template v-if="p.efetiva">{{ formatPrice(p.repasse) }}<span v-if="p.repasse_estimado" class="estimado block text-[10px] font-semibold">estimado</span><span v-else-if="p.repasse_a_liberar" class="block text-[10px] font-semibold text-sky-500">a liberar</span></template>
                                     <template v-else>—</template>
                                 </td>
                                 <td class="px-3 py-2 text-right whitespace-nowrap">{{ p.efetiva ? formatPrice(p.descontos) : '—' }}</td>
@@ -257,7 +257,7 @@ const fechar = () => { aberto.value = false; };
                             <dt class="text-[var(--texto-suave)]">Preço de venda</dt><dd class="text-right">{{ formatPrice(p.preco_venda) }}<span v-if="p.preco_sem_nota" class="estimado"> (sem nota)</span></dd>
                             <template v-if="p.efetiva">
                                 <dt class="text-[var(--texto-suave)]">Custo</dt><dd class="text-right">{{ formatPrice(p.custo) }}</dd>
-                                <dt class="text-[var(--texto-suave)]">Pago pela plataforma</dt><dd class="text-right">{{ formatPrice(p.repasse) }}<span v-if="p.repasse_estimado" class="estimado"> (estimado)</span></dd>
+                                <dt class="text-[var(--texto-suave)]">Pago pela plataforma</dt><dd class="text-right">{{ formatPrice(p.repasse) }}<span v-if="p.repasse_estimado" class="estimado"> (estimado)</span><span v-else-if="p.repasse_a_liberar" class="text-sky-500"> (a liberar)</span></dd>
                                 <dt class="text-[var(--texto-suave)]">Descontos da plataforma</dt><dd class="text-right">{{ formatPrice(p.descontos) }}</dd>
                                 <dt class="font-semibold">Margem</dt><dd class="text-right font-semibold" :class="corMargem(p.margem)">{{ formatPrice(p.margem) }} · {{ pct(p.margem_pct) }}</dd>
                             </template>
@@ -269,7 +269,7 @@ const fechar = () => { aberto.value = false; };
             </section>
 
             <p class="mt-3 text-xs text-[var(--texto-suave)]">
-                Preço de venda = valor da nota fiscal (sem nota, o valor da venda). Pago pela plataforma = o que {{ canal.nome }} repassa à loja.
+                Preço de venda = valor da nota fiscal (sem nota, o valor da venda). Pago pela plataforma = o que {{ canal.nome }} repassa à loja; "a liberar" = valor já informado pela plataforma, ainda não creditado.
                 Descontos da plataforma = preço de venda − pago. Margem de contribuição = pago − custo dos produtos − frete pago pela loja − imposto ({{ regras.aliquota }}% da nota)
                 <template v-if="canal.zaio">− Zaio ({{ regras.zaio_percentual }}% do preço de venda)</template> − insumo (rateio da tela Insumos).
                 <template v-if="canal.zaio && !regras.zaio_no_painel"> O painel ainda não desconta a Zaio: por isso a margem aqui fica {{ regras.zaio_percentual }}% menor que a do painel.</template>

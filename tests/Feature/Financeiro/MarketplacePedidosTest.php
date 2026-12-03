@@ -271,6 +271,17 @@ class MarketplacePedidosTest extends TestCase
         \Illuminate\Support\Carbon::setTestNow();
     }
 
+    public function test_valor_informado_pela_plataforma_aparece_como_a_liberar_e_nao_estimado(): void
+    {
+        $o = fn (array $a) => (object) ($a + ['payout_amount' => 10.0, 'breakdown' => null]);
+        // Shopee: escrow do pedido (get_escrow_detail) = valor declarado pela Shopee.
+        $this->assertSame('a_liberar', \App\Modules\Marketplace\Support\PedidosDoMarketplace::origemDoRepasse('shopee', $o(['source' => 'api']))['origem']);
+        // ML: valor a receber do Mercado Pago.
+        $this->assertSame('a_liberar', \App\Modules\Marketplace\Support\PedidosDoMarketplace::origemDoRepasse('mercado_livre', $o(['source' => 'report', 'breakdown' => ['liquidado' => false]]))['origem']);
+        // Estimado só quando é conta nossa (média), não valor da plataforma.
+        $this->assertSame('estimado', \App\Modules\Marketplace\Support\PedidosDoMarketplace::origemDoRepasse('tiktok_shop', $o(['source' => 'estimate']))['origem']);
+    }
+
     public function test_tela_e_endpoint_do_olho_com_permissao_e_so_marketplaces(): void
     {
         $admin = $this->admin();

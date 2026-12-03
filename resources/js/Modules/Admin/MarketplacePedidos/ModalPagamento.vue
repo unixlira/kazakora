@@ -46,6 +46,7 @@ const dataLonga = (iso) => new Intl.DateTimeFormat('pt-BR', {
 const ORIGEM = {
     real: { rotulo: 'Valor real', classe: 'bg-success/15 text-success' },
     estimado: { rotulo: 'Estimado', classe: 'estimado-selo' },
+    a_liberar: { rotulo: 'Informado pela plataforma · a liberar', classe: 'bg-sky-500/15 text-sky-500' },
     manual: { rotulo: 'Digitado à mão', classe: 'bg-[var(--surface-muted)] text-[var(--texto-suave)]' },
     sem_dado: { rotulo: 'Sem taxa ainda', classe: 'estimado-selo' },
 };

@@ -229,7 +229,7 @@ class RelatorioMercadoLivreTest extends TestCase
         $id = (int) DB::table('relatorios_canal')->value('id');
 
         $this->actingAs($admin)->get('/admin/relatorios/mercado-livre')->assertOk()
-            ->assertInertia(fn ($page) => $page->component('Admin/RelatorioMercadoLivre/Index')
+            ->assertInertia(fn ($page) => $page->component('Admin/RelatorioMercadoLivre/Index', false)
                 ->where('relatorio.id', $id)
                 ->where('relatorio.dados.vendas.atual.vendas', 3)
                 ->where('verLucro', true)

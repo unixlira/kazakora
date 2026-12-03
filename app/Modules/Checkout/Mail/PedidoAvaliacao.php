@@ -37,6 +37,7 @@ class PedidoAvaliacao extends Mailable
                 'nome' => $nome,
                 'numero' => $this->order->numero,
                 'link' => $this->link,
+                'imagem' => ($marca['nome'] ?? '') === 'KazaKora' ? rtrim((string) config('app.url'), '/').PedidoDeAvaliacao::IMAGEM_KAZAKORA : null,
                 'produtos' => $this->itens->map(fn (OrderItem $item) => [
                     'nome' => PedidoDeAvaliacao::nomeDoItem($item),
                     'imagem' => $item->product?->images->first()?->thumb_url ?? $item->product?->parent?->images->first()?->thumb_url,

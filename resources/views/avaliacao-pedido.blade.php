@@ -33,6 +33,10 @@
         .estrelas label { font-size: 40px; line-height: 1; color: #d1d5db; cursor: pointer; padding: 2px; -webkit-tap-highlight-color: transparent; }
         .estrelas input:checked ~ label, .estrelas label:hover, .estrelas label:hover ~ label { color: var(--estrela); }
         .estrelas input:focus-visible + label { outline: 2px solid var(--cor); outline-offset: 2px; border-radius: 6px; }
+        .loja { border: 2px solid var(--cor); }
+        .loja h2 { font-size: 17px; margin: 0 0 2px; }
+        .loja .pergunta { font-weight: 600; font-size: 15px; margin: 12px 0 0; }
+        .secao { font-size: 15px; color: var(--suave); font-weight: 600; margin: 22px 0 10px; }
         .dica { color: var(--suave); font-size: 13px; margin: 0 0 10px; }
         textarea { width: 100%; min-height: 84px; border: 1px solid var(--linha); border-radius: 10px; padding: 10px 12px; font: inherit; font-size: 16px; resize: vertical; }
         textarea:focus { outline: 2px solid var(--cor); border-color: transparent; }
@@ -59,13 +63,33 @@
         @endif
 
         <h1>{{ $nome }}, o que você achou da sua compra?</h1>
-        <p class="sub">Pedido {{ $numero }}. Toque nas estrelas: vale qualquer nota, de 1 a 5. O comentário e as fotos são opcionais.</p>
+        <p class="sub">Pedido {{ $numero }}. Toque nas estrelas: vale qualquer nota, de 1 a 5, e você pode avaliar só o que quiser. O comentário e as fotos são opcionais.</p>
 
         @if (! $aberto)
             <div class="aviso erro">Este pedido não pode mais ser avaliado por aqui. Qualquer dúvida, fale com a gente pelo <a href="{{ $marca['whatsapp_link'] }}">WhatsApp</a>.</div>
         @else
             <form method="post" action="{{ $acao }}" enctype="multipart/form-data">
                 @csrf
+                {{-- Nota da loja e do atendimento (pedido do Lira 03/12/2026). --}}
+                <section class="produto loja">
+                    <h2>Como foi comprar com a gente?</h2>
+                    <p class="dica">Sua nota para a {{ $marca['nome'] }} e para o nosso atendimento.</p>
+                    @foreach (['nota_loja' => 'A loja (site, entrega e embalagem)', 'nota_atendimento' => 'Nosso atendimento'] as $campo => $rotulo)
+                        @php $notaLoja = (int) old("loja.{$campo}", $loja[$campo]); @endphp
+                        <p class="pergunta">{{ $rotulo }}</p>
+                        <fieldset class="estrelas">
+                            <legend>Nota para {{ $rotulo }}</legend>
+                            @for ($i = 5; $i >= 1; $i--)
+                                <input type="radio" id="{{ $campo }}-{{ $i }}" name="loja[{{ $campo }}]" value="{{ $i }}" @checked($notaLoja === $i)>
+                                <label for="{{ $campo }}-{{ $i }}" title="{{ $i }} {{ $i === 1 ? 'estrela' : 'estrelas' }}" aria-label="{{ $i }} {{ $i === 1 ? 'estrela' : 'estrelas' }}">★</label>
+                            @endfor
+                        </fieldset>
+                    @endforeach
+                    <p class="dica">1 = não gostei · 5 = adorei</p>
+                    <textarea name="loja[comentario]" maxlength="{{ $maxComentario }}" placeholder="Quer contar algo sobre a compra ou o atendimento? (opcional)">{{ old('loja.comentario', $loja['comentario']) }}</textarea>
+                </section>
+
+                <p class="secao">E os produtos que você recebeu?</p>
                 @foreach ($produtos as $produto)
                     @php $nota = (int) old("avaliacoes.{$produto['id']}.nota", $produto['nota']); @endphp
                     <section class="produto">

@@ -2,6 +2,7 @@
 
 namespace App\Modules\Catalog\Support;
 
+use App\Modules\Catalog\Models\AvaliacaoLoja;
 use App\Modules\Catalog\Models\Review;
 use App\Modules\Catalog\Models\ReviewImage;
 use App\Modules\Checkout\Mail\PedidoAvaliacao;
@@ -41,6 +42,9 @@ class PedidoDeAvaliacao
 
     /** Caminho do link; o modelo do WhatsApp usa https://kazakora.com/avaliar-pedido/{{1}}. */
     public const CAMINHO = '/avaliar-pedido/';
+
+    /** Arte do pedido de avaliação da loja e do atendimento (e-mail e cabeçalho do WhatsApp). */
+    public const IMAGEM_KAZAKORA = '/images/avaliacoes/avaliar-loja-kazakora.png';
 
     public function __construct(
         private readonly WhatsAppCloudApiClient $whatsapp,
@@ -157,7 +161,12 @@ class PedidoDeAvaliacao
             return null;
         }
 
-        return ['loja' => $loja, 'nome' => $nome, 'idioma' => (string) WhatsAppNumeros::template($loja, 'pedido_avaliacao_idioma', 'pt_BR')];
+        // Imagem do cabeçalho (modelo com imagem, 03/12/2026): a do .env ou, na
+        // KazaKora, a arte "Como foi comprar com a gente?" do próprio site.
+        $imagem = WhatsAppNumeros::template($loja, 'pedido_avaliacao_imagem')
+            ?: ($loja === WhatsAppNumeros::KAZAKORA ? rtrim((string) config('app.url'), '/').self::IMAGEM_KAZAKORA : null);
+
+        return ['loja' => $loja, 'nome' => $nome, 'idioma' => (string) WhatsAppNumeros::template($loja, 'pedido_avaliacao_idioma', 'pt_BR'), 'imagem' => $imagem];
     }
 
     /** @return list<string> canais que sairiam agora */
@@ -224,8 +233,10 @@ class PedidoDeAvaliacao
             $telefone,
             $modelo['nome'],
             $modelo['idioma'],
+            headerMediaType: $modelo['imagem'] ? 'image' : null,
             bodyParams: $corpo,
             urlButtonParams: [0 => $sufixo],
+            headerMediaLink: $modelo['imagem'],
         );
 
         // Conversa: o envio aparece na tela de Conversas, com o balão do modelo.
@@ -244,7 +255,7 @@ class PedidoDeAvaliacao
                 'body' => "Pedido de avaliação do pedido #{$order->numero}: {$corpo[1]} {$link}",
                 'status' => 'sent',
                 'sent_by' => 'system',
-                'payload' => WhatsAppModelos::payloadDoEnvio($modelo['nome'], $modelo['idioma'], $corpo, null, [0 => $sufixo])
+                'payload' => WhatsAppModelos::payloadDoEnvio($modelo['nome'], $modelo['idioma'], $corpo, $modelo['imagem'], [0 => $sufixo])
                     + ['order_id' => $order->id],
                 'sent_at' => now(),
             ]);
@@ -311,6 +322,36 @@ class PedidoDeAvaliacao
         }
 
         return $gravadas;
+    }
+
+    /** Nota da loja e do atendimento do pedido, ou null. */
+    public static function avaliacaoDaLoja(Order $order): ?AvaliacaoLoja
+    {
+        return AvaliacaoLoja::query()->where('order_id', $order->id)->first();
+    }
+
+    /**
+     * Grava (ou atualiza) a nota da loja e do atendimento (03/12/2026).
+     * Precisa de pelo menos uma das duas notas; sem nota nada é gravado.
+     *
+     * @param  array{nota_loja?: mixed, nota_atendimento?: mixed, comentario?: mixed}  $dados
+     */
+    public function avaliarLoja(Order $order, array $dados): bool
+    {
+        $nota = fn ($v) => ($n = (int) $v) >= 1 && $n <= 5 ? $n : null;
+        $loja = $nota($dados['nota_loja'] ?? null);
+        $atendimento = $nota($dados['nota_atendimento'] ?? null);
+        if ($loja === null && $atendimento === null) {
+            return false;
+        }
+
+        AvaliacaoLoja::query()->updateOrCreate(['order_id' => $order->id], [
+            'nota_loja' => $loja,
+            'nota_atendimento' => $atendimento,
+            'comentario' => filled($dados['comentario'] ?? null) ? trim((string) $dados['comentario']) : null,
+        ]);
+
+        return true;
     }
 
     /** @param  array<int, UploadedFile>  $fotos */

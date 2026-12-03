@@ -3,6 +3,7 @@
 namespace Tests\Feature\Catalog;
 
 use App\Models\User;
+use App\Modules\Catalog\Models\AvaliacaoLoja;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\Review;
 use App\Modules\Catalog\Support\PedidoDeAvaliacao;
@@ -139,6 +140,8 @@ class PedidoAvaliacaoPosEntregaTest extends TestCase
         $this->assertSame(['Maria', 'Luminária LED'], array_column($componentes->firstWhere('type', 'body')['parameters'], 'text'));
         $sufixo = $componentes->firstWhere('type', 'button')['parameters'][0]['text'];
         $this->assertStringStartsWith($order->id.'?expires=', $sufixo);
+        // Modelo com imagem (03/12/2026): a arte do site vai no cabeçalho.
+        $this->assertStringEndsWith(PedidoDeAvaliacao::IMAGEM_KAZAKORA, $componentes->firstWhere('type', 'header')['parameters'][0]['image']['link']);
 
         $mensagem = WhatsAppMessage::query()->sole();
         $this->assertSame('pedido_avaliacao_kazakora', $mensagem->payload['template']);
@@ -242,5 +245,39 @@ class PedidoAvaliacaoPosEntregaTest extends TestCase
         $this->get($link)->assertOk()->assertSee('não pode mais ser avaliado');
         $this->post($link, ['avaliacoes' => [$produto => ['nota' => 5]]])->assertRedirect();
         $this->assertSame(0, Review::query()->count());
+    }
+
+    public function test_nota_da_loja_e_do_atendimento_sem_avaliar_produto(): void
+    {
+        $order = $this->pedido();
+        $link = PedidoDeAvaliacao::link($order);
+
+        $this->get($link)->assertOk()->assertSee('Como foi comprar com a gente?')->assertSee('Nosso atendimento');
+
+        $this->post($link, ['loja' => ['nota_loja' => 5, 'nota_atendimento' => 3, 'comentario' => 'Demorou para responder.']])
+            ->assertRedirect($link)->assertSessionHas('avaliacao_enviada');
+
+        $avaliacao = AvaliacaoLoja::query()->sole();
+        $this->assertSame([5, 3, 'Demorou para responder.'], [$avaliacao->nota_loja, $avaliacao->nota_atendimento, $avaliacao->comentario]);
+        $this->assertSame(0, Review::query()->count());
+
+        // Mudar pelo mesmo link atualiza, não duplica; a página volta com a nota marcada.
+        $this->post($link, ['loja' => ['nota_atendimento' => 5]])->assertRedirect($link);
+        $this->assertSame([null, 5], [AvaliacaoLoja::query()->sole()->nota_loja, AvaliacaoLoja::query()->sole()->nota_atendimento]);
+        $this->get($link)->assertOk()->assertSee('id="nota_atendimento-5" name="loja[nota_atendimento]" value="5" checked', false);
+    }
+
+    public function test_email_da_kazakora_leva_a_arte_e_pede_nota_da_loja(): void
+    {
+        $order = $this->pedido();
+
+        $html = (new PedidoAvaliacao($order, PedidoDeAvaliacao::itens($order), 'https://exemplo.test/link'))->render();
+
+        $this->assertStringContainsString(PedidoDeAvaliacao::IMAGEM_KAZAKORA, $html);
+        $this->assertStringContainsString('atendimento', $html);
+
+        $ferrakora = $this->pedido(['site_origem' => Order::SITE_FERRAKORA]);
+        $html = (new PedidoAvaliacao($ferrakora, PedidoDeAvaliacao::itens($ferrakora), 'https://exemplo.test/link'))->render();
+        $this->assertStringNotContainsString(PedidoDeAvaliacao::IMAGEM_KAZAKORA, $html);
     }
 }

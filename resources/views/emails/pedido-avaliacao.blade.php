@@ -5,10 +5,15 @@
 @section('preheader', "Conte em poucos segundos o que achou do pedido {$numero}.")
 
 @section('content')
+    {{-- Arte "Como foi comprar com a gente?" (03/12/2026), só na KazaKora. --}}
+    @if (! empty($imagem))
+        <a href="{{ $link }}" style="display: block; margin: 0 0 20px;"><img src="{{ $imagem }}" alt="Como foi comprar com a gente? Dê sua nota para a loja e para o nosso atendimento." width="560" style="display: block; width: 100%; max-width: 560px; height: auto; border-radius: 12px; border: 0;"></a>
+    @endif
+
     @include('emails.partials.titulo', ['icone' => '⭐', 'texto' => "{$nome}, o que você achou?"])
 
     <p style="margin: 0 0 20px; text-align: center; color: #374151;">
-        Seu pedido <strong>{{ $numero }}</strong> chegou há alguns dias. Conte para a gente e para quem ainda vai comprar o que achou: leva menos de um minuto e vale qualquer nota, de 1 a 5 estrelas.
+        Seu pedido <strong>{{ $numero }}</strong> chegou há alguns dias. Conte para a gente como foi: dê sua nota para a <strong>loja</strong>, para o nosso <strong>atendimento</strong> e para os produtos que você recebeu. Leva menos de um minuto e vale qualquer nota, de 1 a 5 estrelas.
     </p>
 
     <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin: 0 0 8px;">

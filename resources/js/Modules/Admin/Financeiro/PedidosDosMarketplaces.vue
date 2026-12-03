@@ -156,6 +156,7 @@ const abrir = (p) => { pedidoAberto.value = p; aberto.value = true; };
                                 <td class="px-3 py-2 whitespace-nowrap">
                                     <span class="font-semibold select-all">{{ p.numero }}</span>
                                     <span class="block text-[11px] text-slate-500">{{ dataHora(p.criado_em) }}</span>
+                                    <span v-if="p.pedidos && p.pedidos.length > 1" class="mt-0.5 inline-block rounded-full bg-sky-500/15 px-2 text-[10px] font-semibold text-sky-500">pacote · {{ p.pedidos.length }} pedidos</span>
                                     <span v-if="!p.efetiva" class="mt-0.5 inline-block rounded-full bg-[var(--surface-muted)] px-2 text-[10px] font-semibold">{{ SITUACAO[p.situacao] ?? p.situacao }}</span>
                                 </td>
                                 <td class="px-3 py-2 whitespace-nowrap"><Link :href="`/admin/pedidos/${p.id}`" class="text-primary hover:underline">#{{ p.id }}</Link></td>

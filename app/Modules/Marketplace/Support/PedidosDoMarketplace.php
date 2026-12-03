@@ -172,6 +172,7 @@ class PedidosDoMarketplace
                 'repasse' => $r($repasse),
                 'repasse_origem' => $origem['origem'],
                 'repasse_estimado' => in_array($origem['origem'], ['estimado', 'sem_dado'], true),
+                'repasse_aguardando' => $origem['origem'] === 'aguardando',
                 'repasse_a_liberar' => $origem['origem'] === 'a_liberar',
                 'descontos' => round($r($precoVenda) - $r($repasse), 2),
                 'frete' => $r($frete),
@@ -243,7 +244,18 @@ class PedidosDoMarketplace
         $base['pedido']['efetiva'] = $partes->contains(fn ($d) => $d['pedido']['efetiva']);
         $base['itens'] = $partes->flatMap(fn ($d) => $d['itens'])->values()->all();
         $origens = $partes->pluck('origem.origem');
-        $base['origem'] = $partes->first(fn ($d) => $d['origem']['origem'] === ($origens->contains('estimado') ? 'estimado' : ($origens->contains('a_liberar') ? 'a_liberar' : $d['origem']['origem'])))['origem'];
+        $base['origem'] = $partes->first(fn ($d) => $d['origem']['origem'] === ($origens->contains('aguardando') ? 'aguardando' : ($origens->contains('estimado') ? 'estimado' : ($origens->contains('a_liberar') ? 'a_liberar' : $d['origem']['origem']))))['origem'];
+        if ($base['origem']['origem'] === 'aguardando') {
+            // Algum pedido do pacote ainda sem o pagamento do MP: só o preço.
+            $base['cascata'] = [
+                ['rotulo' => 'Preço de venda', 'valor' => round((float) $partes->sum(fn ($d) => (float) ($d['cascata'][0]['valor'] ?? 0)), 2), 'tipo' => 'base'],
+                ['rotulo' => 'Pago pela plataforma', 'valor' => null, 'tipo' => 'subtotal', 'nota' => 'aguardando pagamento do Mercado Pago'],
+            ];
+            $base['informativo'] = [];
+            unset($base['linha']);
+
+            return $base;
+        }
 
         $cascata = [];
         foreach ($partes as $d) {
@@ -316,6 +328,17 @@ class PedidosDoMarketplace
         ];
 
         if (! $linha || ! $linha['efetiva']) {
+            return $base;
+        }
+
+        if ($base['origem']['origem'] === 'aguardando') {
+            // Sem o pagamento do Mercado Pago não há número de verdade para mostrar.
+            $base['linha'] = $linha;
+            $base['cascata'] = [
+                ['rotulo' => $linha['preco_sem_nota'] ? 'Preço de venda (sem nota: valor da venda)' : 'Preço de venda (nota fiscal)', 'valor' => $linha['preco_venda'], 'tipo' => 'base'],
+                ['rotulo' => 'Pago pela plataforma', 'valor' => null, 'tipo' => 'subtotal', 'nota' => 'aguardando pagamento do Mercado Pago'],
+            ];
+
             return $base;
         }
 
@@ -397,6 +420,13 @@ class PedidosDoMarketplace
             foreach ($porRotulo as $rotulo => $valor) {
                 $soma($rotulo, $valor);
             }
+        } elseif ($canal === Order::ORIGIN_MERCADO_LIVRE && $taxa && is_array($cobrancas = self::breakdownDe($taxa)['cobrancas'] ?? null)) {
+            // Pagamento do Mercado Pago (charges_details), linha a linha.
+            $soma('Tarifa de venda ML', (float) $cobrancas['tarifa_ml']);
+            $soma('Custo de cobrança MP', (float) $cobrancas['custo_mp']);
+            $soma('Cupom/desconto pago pela loja', (float) $cobrancas['cupom']);
+            $soma('Frete pago pela loja', (float) $taxa->shipping_fee);
+            $soma('Outras tarifas', (float) $cobrancas['outras'], $cobrancas['outras_nomes'] ?? null);
         } elseif ($taxa) {
             $breakdown = json_decode((string) ($taxa->breakdown ?? ''), true) ?: [];
             $soma('Comissão da plataforma', (float) $taxa->commission_fee);
@@ -482,7 +512,7 @@ class PedidosDoMarketplace
             $canal === Order::ORIGIN_SHOPEE && $taxa->payout_amount === null => ['origem' => 'estimado', 'texto' => 'Extrato (escrow) da Shopee ainda aberto: só comissão e taxa de serviço; o valor final chega quando o pedido conclui.'],
             $canal === Order::ORIGIN_SHOPEE && $taxa->source === OrderChannelFee::SOURCE_REPORT => ['origem' => 'real', 'texto' => 'Carteira da Shopee: o que a Shopee creditou por este pedido, com os ajustes depois dele.'],
             $canal === Order::ORIGIN_SHOPEE => ['origem' => 'a_liberar', 'texto' => 'Valor informado pela Shopee no extrato do pedido (get_escrow_detail): o que a Shopee declarou que vai pagar, ainda não creditado na carteira.'],
-            $canal === Order::ORIGIN_MERCADO_LIVRE && $taxa->source === OrderChannelFee::SOURCE_API => ['origem' => 'estimado', 'texto' => 'Comissão e frete pela API do Mercado Livre; o valor final vem da conciliação do Mercado Pago (toda madrugada).'],
+            $canal === Order::ORIGIN_MERCADO_LIVRE && $taxa->source === OrderChannelFee::SOURCE_API => ['origem' => 'aguardando', 'texto' => 'Aguardando o pagamento do Mercado Pago: o valor e cada tarifa aparecem quando o Mercado Pago informar o pagamento (segundos depois da venda).'],
             $canal === Order::ORIGIN_MERCADO_LIVRE && self::breakdownDe($taxa)['liquidado'] === false => ['origem' => 'a_liberar', 'texto' => 'Valor a receber informado pelo Mercado Pago (o mesmo do detalhe da venda no ML); ainda não liberado na conta.'],
             $canal === Order::ORIGIN_MERCADO_LIVRE && self::breakdownDe($taxa)['liquidado'] === true => ['origem' => 'real', 'texto' => 'Razão do Mercado Pago: o que foi liberado na conta por esta venda.'],
             $canal === Order::ORIGIN_MERCADO_LIVRE => ['origem' => 'real', 'texto' => 'Conciliação do Mercado Pago: líquido que caiu na conta.'],
@@ -713,7 +743,8 @@ class PedidosDoMarketplace
                 $linha[$campo] = round((float) $g->sum($campo), 2);
             }
             $origens = $g->pluck('repasse_origem');
-            $linha['repasse_origem'] = $origens->contains('estimado') ? 'estimado' : ($origens->contains('sem_dado') ? 'sem_dado' : ($origens->contains('a_liberar') ? 'a_liberar' : 'real'));
+            $linha['repasse_origem'] = $origens->contains('aguardando') ? 'aguardando' : ($origens->contains('estimado') ? 'estimado' : ($origens->contains('sem_dado') ? 'sem_dado' : ($origens->contains('a_liberar') ? 'a_liberar' : 'real')));
+            $linha['repasse_aguardando'] = $g->contains('repasse_aguardando', true);
             $linha['repasse_estimado'] = $g->contains('repasse_estimado', true);
             $linha['repasse_a_liberar'] = ! $linha['repasse_estimado'] && $g->contains('repasse_a_liberar', true);
             $linha['preco_sem_nota'] = $g->contains('preco_sem_nota', true);

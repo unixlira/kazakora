@@ -49,6 +49,7 @@ const ORIGEM = {
     a_liberar: { rotulo: 'Informado pela plataforma · a liberar', classe: 'bg-sky-500/15 text-sky-500' },
     manual: { rotulo: 'Digitado à mão', classe: 'bg-[var(--surface-muted)] text-[var(--texto-suave)]' },
     sem_dado: { rotulo: 'Sem taxa ainda', classe: 'estimado-selo' },
+    aguardando: { rotulo: 'Aguardando pagamento', classe: 'estimado-selo' },
 };
 </script>
 
@@ -87,7 +88,7 @@ const ORIGEM = {
                                 <span v-if="l.tipo === 'subtotal' || l.tipo === 'resultado'" aria-hidden="true">= </span>{{ l.rotulo }}
                                 <span v-if="l.nota" class="block text-[11px] font-normal text-[var(--texto-suave)]">{{ l.nota }}</span>
                             </th>
-                            <td class="py-1 text-right whitespace-nowrap" :class="l.tipo === 'resultado' ? corMargem(l.valor) : ''">{{ formatPrice(l.valor) }}</td>
+                            <td class="py-1 text-right whitespace-nowrap" :class="l.tipo === 'resultado' ? corMargem(l.valor) : ''">{{ l.valor === null ? 'aguardando' : formatPrice(l.valor) }}</td>
                         </tr>
                     </tbody>
                 </table>

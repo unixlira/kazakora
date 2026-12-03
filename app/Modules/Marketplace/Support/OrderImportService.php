@@ -17,6 +17,7 @@ use App\Modules\Fiscal\Support\PackDoPedido;
 use App\Modules\Inventory\Models\StockMovement;
 use App\Modules\Inventory\Support\StockManager;
 use App\Modules\Marketplace\Drivers\MarketplaceDriverManager;
+use App\Modules\Marketplace\Jobs\BuscarPagamentoMercadoPagoJob;
 use App\Modules\Marketplace\Jobs\ConfirmChannelShippingJob;
 use App\Modules\Marketplace\Models\ChannelShipment;
 use App\Modules\Marketplace\Models\MarketplaceAccount;
@@ -72,7 +73,14 @@ class OrderImportService
     {
         $data = $this->manager->driver($channel)->importOrder($externalOrderId);
 
-        return $this->importNormalized($channel, $data, viaVarredura: $viaVarredura);
+        $order = $this->importNormalized($channel, $data, viaVarredura: $viaVarredura);
+
+        // Mercado Livre: taxa real pelo pagamento do Mercado Pago, já agora.
+        if ($order) {
+            BuscarPagamentoMercadoPagoJob::paraOPedido($order);
+        }
+
+        return $order;
     }
 
     /**

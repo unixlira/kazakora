@@ -10,6 +10,7 @@ use App\Modules\Marketplace\Models\OrderChannelFee;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 
 /**
@@ -136,6 +137,10 @@ class ConciliacaoMercadoPago
             'reembolsado' => round((float) ($p['transaction_amount_refunded'] ?? 0), 2),
             'frete_mp' => $this->cobrado($p, fn ($c) => ($c['type'] ?? null) === 'shipping'),
             'cupom_mp' => $this->cobrado($p, fn ($c) => ($c['type'] ?? null) === 'coupon'),
+            'tarifa_ml' => $this->cobrado($p, fn ($c) => ($c['name'] ?? null) === 'ml_sale_fee'),
+            'custo_mp' => $this->cobrado($p, fn ($c) => ($c['name'] ?? null) === 'mp_processing_fee'),
+            'outras_tarifas' => $this->cobrado($p, fn ($c) => self::outraTarifa($c)),
+            'outras_tarifas_nomes' => $this->nomesDasOutras($id, $p),
             'frete_comprador' => round((float) ($p['shipping_amount'] ?? 0), 2),
             'cobrancas_devolvidas' => $this->devolvido($p),
             'order_id' => $orderId,
@@ -210,6 +215,82 @@ class ConciliacaoMercadoPago
         return round((float) collect($p['charges_details'])
             ->filter(fn ($c) => ($c['accounts']['from'] ?? null) === 'collector' && $filtro($c))
             ->sum(fn ($c) => (float) ($c['amounts']['original'] ?? 0) - (float) ($c['amounts']['refunded'] ?? 0)), 2);
+    }
+
+    /**
+     * Cobrança da loja sem nome conhecido. O financing_fee fica de fora: o
+     * comprador paga o mesmo valor de volta (financing_transfer, payer →
+     * collector), e o líquido dele é zero.
+     *
+     * @param  array<string, mixed>  $c
+     */
+    private static function outraTarifa(array $c): bool
+    {
+        $nome = (string) ($c['name'] ?? '');
+
+        return ! in_array($nome, ['ml_sale_fee', 'mp_processing_fee', 'financing_fee'], true)
+            && ($c['type'] ?? null) !== 'coupon'
+            && ($c['type'] ?? null) !== 'shipping'
+            && ! str_starts_with($nome, 'shp_');
+    }
+
+    /** Nomes das cobranças sem nome conhecido (vão para o log, para ganharem linha própria). */
+    private function nomesDasOutras(string $id, array $p): ?string
+    {
+        $nomes = collect($p['charges_details'] ?? [])
+            ->filter(fn ($c) => is_array($c) && ($c['accounts']['from'] ?? null) === 'collector' && self::outraTarifa($c))
+            ->pluck('name')->filter()->unique()->values();
+        if ($nomes->isEmpty()) {
+            return null;
+        }
+        Log::info('Mercado Pago: cobrança sem linha própria no pagamento '.$id, ['nomes' => $nomes->all()]);
+
+        return mb_substr($nomes->implode(', '), 0, 190);
+    }
+
+    /**
+     * Busca na hora os pagamentos de um pedido do ML (e do pacote dele) em
+     * GET /v1/payments/{id} e grava a taxa real. Chamado na entrada do pedido
+     * (webhook do ML); a conciliação da madrugada vira só conferência.
+     *
+     * @return int pagamentos gravados (0 = o ML ainda não informou nenhum)
+     */
+    public function atualizarPedidoMl(Order $pedido): int
+    {
+        $token = config('services.mercadopago.access_token');
+        if (! $token || $pedido->origin !== Order::ORIGIN_MERCADO_LIVRE) {
+            return 0;
+        }
+
+        $pacote = $pedido->channel_pack_id
+            ? Order::query()->where('origin', Order::ORIGIN_MERCADO_LIVRE)->where('channel_pack_id', $pedido->channel_pack_id)->orderBy('id')->get()
+            : collect([$pedido]);
+        if ($pacote->isEmpty()) {
+            $pacote = collect([$pedido]);
+        }
+
+        $ml = app(\App\Services\MercadoLivre\MercadoLivreClient::class);
+        $gravados = 0;
+        foreach ($pacote as $o) {
+            $ids = collect($ml->get('/orders/'.$o->external_order_id)['payments'] ?? [])->pluck('id')->filter()->map(fn ($v) => (string) $v);
+            foreach ($ids as $id) {
+                $resposta = Http::withToken($token)->timeout(30)->retry(2, 1000, throw: false)->get('https://api.mercadopago.com/v1/payments/'.$id);
+                if ($resposta->failed()) {
+                    throw new RuntimeException("Mercado Pago recusou o pagamento {$id}: HTTP ".$resposta->status());
+                }
+                $this->pagamentosDoPacote[(string) ($resposta->json('order.id') ?? $o->external_order_id)][$id] = (int) $o->id;
+                $this->guardar($resposta->json(), collect());
+                $gravados++;
+            }
+        }
+
+        if ($gravados > 0) {
+            $resumo = ['taxas' => 0, 'estornos' => 0, 'desfeitos' => 0, 'manuais' => 0, 'taxa_antes' => 0.0, 'taxa_depois' => 0.0, 'divergencias' => []];
+            $pacote = Order::query()->with(['channelFee', 'channelShipment'])->whereIn('id', $pacote->pluck('id'))->orderBy('id')->get();
+            $this->aplicarMl($pacote, MercadoPagoPagamento::query()->whereIn('order_id', $pacote->pluck('id'))->get(), false, $resumo);
+        }
+
+        return $gravados;
     }
 
     /**
@@ -525,11 +606,16 @@ class ConciliacaoMercadoPago
                 continue;
             }
             $atual = $pedido->channelFee;
+            $linhas = $this->cobrancasDe($porPedido !== null ? $validos->where('order_id', $pedido->id) : $validos, $pedido);
+            if ($linhas && $linhas['divergencia'] !== null) {
+                $resumo['divergencias'][] = "#{$pedido->id} (ML {$pedido->external_order_id}): preço − cobranças do MP difere do líquido em R$ ".number_format($linhas['divergencia'], 2, ',', '.');
+            }
             OrderChannelFee::query()->updateOrCreate(['order_id' => $pedido->id], [
                 'channel' => $pedido->origin,
                 'gross_amount' => $pedido->subtotal,
                 'fee_amount' => $taxa,
                 'payout_amount' => $parte,
+                ...($linhas ? ['commission_fee' => round($linhas['tarifa_ml'] + $linhas['custo_mp'] + $linhas['outras'], 2), 'seller_discount' => $linhas['cupom'], 'service_fee' => 0.0] : []),
                 ...($cupom !== null && $pacote->count() === 1 ? ['seller_discount' => $cupom] : []),
                 ...($pacote->count() === 1 ? ['shipping_fee' => $repasse['frete_loja']] : []),
                 ...($porPedido !== null ? [
@@ -547,6 +633,8 @@ class ConciliacaoMercadoPago
                     'frete_descontado_na_liberacao' => $repasse['frete_descontado'],
                     'frete_ml_api' => $atual?->breakdown['frete_ml_api'] ?? ($atual?->source === OrderChannelFee::SOURCE_API ? (float) $atual->shipping_fee : ($atual?->breakdown['frete_ml'] ?? null)),
                     'liberacao' => $validos->max('data_liberacao')?->toDateString(),
+                    'status_liberacao' => $validos->pluck('status_liberacao')->filter()->unique()->implode(','),
+                    ...($linhas ? ['cobrancas' => $linhas] : []),
                     ...($pacote->count() > 1 ? ['pacote' => $pedido->channel_pack_id, 'rateio' => $porPedido === null ? 'receita' : 'pagamento_do_pedido'] : []),
                     ...($porPedido !== null ? ['pagamentos_do_pedido' => $porPedido[$pedido->id]['pagamentos'], 'liquido_do_pedido_mp' => $porPedido[$pedido->id]['liquido_mp']] : []),
                 ],
@@ -554,6 +642,44 @@ class ConciliacaoMercadoPago
                 'computed_at' => now(),
             ]);
         }
+    }
+
+    /**
+     * Cobranças do MP de um pedido, linha a linha (charges_details da loja):
+     * tarifa de venda do ML, custo de cobrança do MP, cupom, frete (shp_*) e
+     * outras. Confere preço − cobranças = líquido (net_received_amount); se
+     * não bater, a diferença vai para o log e para a marca "divergência".
+     * Null quando algum pagamento não traz o detalhe.
+     *
+     * @param  Collection<int, MercadoPagoPagamento>  $ps
+     * @return array{tarifa_ml: float, custo_mp: float, cupom: float, frete: float, outras: float, outras_nomes: ?string, comissao: float, bruto: float, liquido: float, divergencia: ?float}|null
+     */
+    private function cobrancasDe(Collection $ps, Order $pedido): ?array
+    {
+        if ($ps->isEmpty() || $ps->contains(fn ($p) => $p->tarifa_ml === null || $p->custo_mp === null)) {
+            return null;
+        }
+        $soma = fn (string $campo) => round((float) $ps->sum(fn ($p) => (float) ($p->{$campo} ?? 0)), 2);
+        $l = [
+            'tarifa_ml' => $soma('tarifa_ml'),
+            'custo_mp' => $soma('custo_mp'),
+            'cupom' => $soma('cupom_mp'),
+            'frete' => $soma('frete_mp'),
+            'outras' => $soma('outras_tarifas'),
+            'outras_nomes' => $ps->pluck('outras_tarifas_nomes')->filter()->unique()->implode(', ') ?: null,
+            'bruto' => $soma('valor'),
+            'liquido' => $soma('liquido'),
+        ];
+        $l['comissao'] = round($l['tarifa_ml'] + $l['custo_mp'] + $l['cupom'] + $l['outras'], 2);
+        $diferenca = round($l['bruto'] - $l['comissao'] - $l['frete'] - $l['liquido'], 2);
+        // O frete que o comprador pagou dentro do pagamento entra no líquido.
+        $diferenca = round($diferenca + $soma('frete_comprador'), 2);
+        $l['divergencia'] = abs($diferenca) > 0.01 ? $diferenca : null;
+        if ($l['divergencia'] !== null) {
+            Log::warning('Mercado Pago: preço − cobranças ≠ líquido', ['pedido' => $pedido->id, 'ml' => $pedido->external_order_id, 'diferenca' => $diferenca, 'cobrancas' => $l]);
+        }
+
+        return $l;
     }
 
     /**

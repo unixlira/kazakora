@@ -235,7 +235,7 @@ class ConciliacaoMercadoPago
         $principais = $pagamentos->reject(fn ($p) => $p->descricao === self::FRETE_DO_COMPRADOR)
             ->filter(fn ($p) => in_array($p->status, MercadoPagoPagamento::STATUS_VALIDOS, true));
 
-        $comCobrancaDeEnvio = $principais->contains(fn ($p) => $p->envio_id !== null);
+        $comCobrancaDeEnvio = $principais->contains(fn ($p) => $p->envio_id !== null || (float) ($p->frete_mp ?? 0) > 0);
         $flex = $pedidos->isNotEmpty() && $pedidos->every(fn ($o) => $o->channelShipment?->shipping_method === 'self_service');
         $freteApi = round((float) $pedidos->sum(fn ($o) => (float) ($o->channelFee?->shipping_fee ?? 0)), 2);
         // Frete que a loja pagou de fato: a cobrança de envio do pagamento menos o

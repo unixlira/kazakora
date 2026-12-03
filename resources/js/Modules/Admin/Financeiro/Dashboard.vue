@@ -2,6 +2,7 @@
 import AdminLayout from '@/Shared/Layouts/AdminLayout.vue';
 import CardStats from '@/Shared/Components/CardStats.vue';
 import ChartCanvas from '@/Shared/Components/ChartCanvas.vue';
+import PedidosDosMarketplaces from '@/Modules/Admin/Financeiro/PedidosDosMarketplaces.vue';
 import { Head, Link } from '@inertiajs/vue3';
 import { computed } from 'vue';
 
@@ -116,6 +117,8 @@ const profitVariant = computed(() => (props.summary.profitMonth >= 0 ? 'success'
 const profitMarginBadgeClass = computed(() => (
     props.summary.profitMonth >= 0 ? 'bg-lightsuccess text-lucro' : 'bg-lighterror text-error'
 ));
+const SLUG_PEDIDOS = { shopee: 'shopee', mercado_livre: 'mercado-livre', tiktok_shop: 'tiktok-shop', amazon: 'amazon', shein: 'shein' };
+const slugPedidos = (channel) => SLUG_PEDIDOS[channel] ?? null;
 const channelStyle = (channel) => CHANNEL_STYLES[channel] ?? { label: channel, color: '#64748b' };
 const metricMarginVariant = (netProfit) => (
     netProfit >= 0 ? 'bg-lightsuccess text-lucro' : 'bg-lighterror text-error'
@@ -213,11 +216,18 @@ const metricProfitClass = (value) => value >= 0 ? 'text-lucro' : 'text-error';
                     Estimado: {{ market.ordersWithoutRealFee }} de {{ market.ordersCount }} pedidos ainda sem a taxa real do canal (usando taxa estimada ou nenhuma) — a margem muda quando o extrato chegar.
                 </p>
 
+                <Link v-if="slugPedidos(market.channel)" :href="`/admin/painel/marketplaces/${slugPedidos(market.channel)}`" class="mt-4 inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline">
+                    <i class="fas fa-eye text-xs" aria-hidden="true"></i> Ver pedidos
+                </Link>
+
                 <p v-if="market.isEmpty" class="mt-4 rounded-lg border border-dashed border-[var(--surface-border)] px-3 py-2 text-xs text-slate-400">
                     Sem métrica confiável ainda. Mantido vazio para receber os dados quando o canal começar a operar.
                 </p>
             </div>
         </div>
+
+        <!-- Lista de pedidos com o olho (pedido do Lira em 03/12/2026). -->
+        <PedidosDosMarketplaces v-if="mkt" />
 
         <!-- Saldo e repasses são das carteiras dos marketplaces: só no grupo Marketplaces (17/11/2026). -->
         <template v-if="mkt">

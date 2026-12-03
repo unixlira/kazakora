@@ -243,6 +243,16 @@ class MarketplacePedidosTest extends TestCase
         $this->assertEqualsWithDelta(0.0, $lista['conciliacao']['arredondamento'], 0.001);
     }
 
+    public function test_lista_do_dashboard_financeiro_vem_em_json_com_o_id_da_venda(): void
+    {
+        $this->actingAs($this->admin())->getJson('/admin/painel/marketplaces/shopee?periodo=personalizado&de=2026-11-01&ate=2026-11-30')
+            ->assertOk()
+            ->assertJsonPath('canal.slug', 'shopee')
+            ->assertJsonPath('totais.pedidos', 2)
+            ->assertJsonCount(2, 'pedidos.data')
+            ->assertJsonPath('pedidos.data.1.numero', 'SHP-A');
+    }
+
     public function test_tela_e_endpoint_do_olho_com_permissao_e_so_marketplaces(): void
     {
         $admin = $this->admin();

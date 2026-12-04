@@ -1183,7 +1183,12 @@ const escolherKit = (kit, rolar = false) => {
 
                             <div v-if="!(brinquedo && variations.length) && !cartoes" class="preco">
                                 <!-- Riscado em cima do preço atual (pedido 2026-10-23). -->
-                                <span v-if="precoDe" class="de"><template v-if="cupomBf">De </template>{{ formatPrice(precoDe) }}</span>
+                                <!-- Com a parcela em destaque o selo grande vai ao lado do riscado: na mesma linha da parcela não cabia no celular. -->
+                                <div v-if="precoDe && parcela" class="linha-de">
+                                    <span class="de"><template v-if="cupomBf">De </template>{{ formatPrice(precoDe) }}</span>
+                                    <span v-if="percentualTotal > 0" class="selo-desconto" :aria-label="`${percentualTotal}% de desconto`"><i class="fas fa-arrow-down" aria-hidden="true"></i>{{ percentualTotal }}%</span>
+                                </div>
+                                <span v-else-if="precoDe" class="de"><template v-if="cupomBf">De </template>{{ formatPrice(precoDe) }}</span>
                                 <span v-if="cupomSecundario" class="a-partir">Por</span>
                                 <span v-if="aPartirDe" class="a-partir">A partir de</span>
                                 <!-- Parcela em destaque (pedido do Lira 04/12/2026): "12X DE R$ ..." grande, verde e em caixa alta;
@@ -1192,7 +1197,7 @@ const escolherKit = (kit, rolar = false) => {
                                     <span v-if="parcela" class="por por-parcela" data-preco-parcela>{{ parcela.parcelas }}x de {{ formatPrice(parcela.valor) }}</span>
                                     <span v-else class="por">{{ formatPrice(precoPor) }}</span>
                                     <!-- Selo de desconto ao lado do preço, com seta para baixo (pedido 2026-10-26; antes ficava na foto com "-"). -->
-                                    <span v-if="percentualTotal > 0" class="selo-desconto" :aria-label="`${percentualTotal}% de desconto`"><i class="fas fa-arrow-down" aria-hidden="true"></i>{{ percentualTotal }}%</span>
+                                    <span v-if="percentualTotal > 0 && !parcela" class="selo-desconto" :aria-label="`${percentualTotal}% de desconto`"><i class="fas fa-arrow-down" aria-hidden="true"></i>{{ percentualTotal }}%</span>
                                 </div>
                                 <div v-if="cupomSecundario" class="linha-cupom-bf" data-preco-cupom>com cupom <b>{{ cupomBf.code }}</b>: <b>{{ formatPrice(cupomBf.por) }}</b></div>
                                 <div v-else-if="cupomBf" class="linha-cupom-bf" data-preco-cupom>com cupom <b>{{ cupomBf.code }}</b></div>
@@ -2272,6 +2277,7 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 .pd2 .selo-desconto { align-self: center; display: inline-flex; align-items: center; gap: 5px; padding: 7px 14px; border-radius: 50px; background: #e11d2a; color: #fff; font: 800 21px/1 Manrope, 'DM Sans', sans-serif; letter-spacing: .2px; box-shadow: 0 2px 6px rgba(225, 29, 42, .3); }
 .pd2 .selo-desconto i { font-size: 16px; }
 .pd2 .compra .por-parcela { color: #0aac48; font-size: 30px; font-weight: 800; text-transform: uppercase; letter-spacing: -.2px; }
+.pd2 .compra .linha-de { display: flex; align-items: center; gap: 12px; }
 .pd2 .compra .a-vista { color: #4a4a4a; font-size: 15px; line-height: 1.35; }
 .pd2 .compra .a-vista b { color: #1c1c1c; font-weight: 700; }
 .dark .pd2 .compra .a-vista, .dark .pd2 .compra .a-vista b { color: var(--ink); }

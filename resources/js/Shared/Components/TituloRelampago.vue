@@ -15,9 +15,12 @@
 // logo abaixo, também no meio.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
 
-defineProps({
+const props = defineProps({
     tag: { type: String, default: 'h2' },
     centro: { type: Boolean, default: false },
+    // Sem Oferta Relâmpago no ar, a seção mostra só os produtos dos anúncios e
+    // os sorteados do dia, sem desconto: aí não tem "Termina em" (04/12/2026).
+    relogio: { type: Boolean, default: true },
 });
 
 const horaSaoPaulo = new Intl.DateTimeFormat('en-GB', { timeZone: 'America/Sao_Paulo', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
@@ -27,9 +30,9 @@ const segundosAteMeiaNoite = () => {
 };
 
 const restante = ref(segundosAteMeiaNoite());
-let relogio = null;
-onMounted(() => { relogio = setInterval(() => { restante.value = segundosAteMeiaNoite(); }, 1000); });
-onBeforeUnmount(() => clearInterval(relogio));
+let intervalo = null;
+onMounted(() => { if (props.relogio) intervalo = setInterval(() => { restante.value = segundosAteMeiaNoite(); }, 1000); });
+onBeforeUnmount(() => clearInterval(intervalo));
 
 const dois = (valor) => String(valor).padStart(2, '0');
 const partes = computed(() => [Math.floor(restante.value / 3600), Math.floor((restante.value % 3600) / 60), restante.value % 60].map(dois));
@@ -57,7 +60,7 @@ const rotulo = computed(() => `${Number(partes.value[0])} horas, ${Number(partes
             </svg>
             <span class="font-extrabold italic tracking-tight">Relâmpago</span>
         </span>
-        <span class="flex items-center gap-x-5 text-base font-normal uppercase leading-none text-[#333] dark:text-slate-200 md:text-xl">
+        <span v-if="props.relogio" class="flex items-center gap-x-5 text-base font-normal uppercase leading-none text-[#333] dark:text-slate-200 md:text-xl">
             <span class="flex items-center gap-1.5">
                 <!-- Relógio de ponteiros na cor do texto. -->
                 <svg class="h-[1.1em] w-[1.1em] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">

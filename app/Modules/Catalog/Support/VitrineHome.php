@@ -18,12 +18,15 @@ use Illuminate\Support\Facades\Cache;
  */
 class VitrineHome
 {
+    private const SORTEADOS_POR_DIA = 3;
+
     private const PALAVRAS_CASA = ['casa', 'cozinha', 'organiza', 'utens', 'utilidade', 'limpeza', 'banheiro', 'lavanderia'];
 
     public function montar(): array
     {
+        $relampago = $this->relampago();
         $ids = [
-            'ofertas' => $this->ofertas(),
+            'ofertas' => $this->ofertas($relampago),
             'maisBuscados' => Cache::remember('home:mais-buscados', now()->addHour(), fn () => $this->maisBuscados()),
             'utilidades' => Cache::remember('home:utilidades', now()->addHour(), fn () => $this->utilidades()),
             'novidades' => $this->ativos()->latest()->limit(8)->pluck('id')->all(),
@@ -35,7 +38,7 @@ class VitrineHome
 
         return [
             'ofertas' => $montar($ids['ofertas']),
-            'ofertasTerminamEm' => $this->ofertasTerminamEm($ids['ofertas']),
+            'ofertasTerminamEm' => $this->ofertasTerminamEm($relampago),
             'maisBuscados' => $montar($ids['maisBuscados']),
             'utilidades' => $montar($ids['utilidades']),
             'utilidadesLink' => $this->utilidadesLink(),
@@ -45,19 +48,69 @@ class VitrineHome
     }
 
     /**
-     * Ofertas do Dia = só as Ofertas Relâmpago da KazaKora no ar agora
-     * (pedido 2026-10-18), a que acaba primeiro na frente. Agendada entra
-     * sozinha quando começa; pausada ou encerrada sai na hora. A escolha
-     * automática diária (loja:ofertas-do-dia) não alimenta mais a seção.
+     * Ofertas Relâmpago da home (pedido do Lira em 04/12/2026), nesta ordem e
+     * sem repetir produto:
+     *  1. as Ofertas Relâmpago da KazaKora no ar agora, a que acaba primeiro
+     *     na frente (pedido 2026-10-18: agendada entra sozinha quando começa;
+     *     pausada ou encerrada sai na hora);
+     *  2. os produtos que estão rodando nos anúncios ativos da Meta Ads
+     *     (ProdutosNosAnunciosMeta: só cache, a home nunca chama a Meta);
+     *  3. mais 3 produtos sorteados por dia (os mesmos o dia inteiro).
+     * Os itens 2 e 3 entram com o preço atual: nada de desconto novo.
+     *
+     * @param  list<int>  $relampago
+     * @return list<int>
+     */
+    private function ofertas(array $relampago): array
+    {
+        $anuncios = app(ProdutosNosAnunciosMeta::class)->ids();
+        $sorteio = $this->sorteioDoDia();
+
+        $validos = array_flip($this->ativos()->whereIn('id', array_unique([...$anuncios, ...$sorteio]))->pluck('id')->all());
+        $lista = collect($relampago)
+            ->concat(collect($anuncios)->filter(fn ($id) => isset($validos[$id])))
+            ->unique()
+            ->values();
+
+        $doDia = collect($sorteio)
+            ->filter(fn ($id) => isset($validos[$id]) && ! $lista->contains($id))
+            ->take(self::SORTEADOS_POR_DIA);
+
+        return $lista->concat($doDia)->values()->all();
+    }
+
+    /**
+     * Relâmpagos da KazaKora no ar, só produto pai ativo e com estoque, a que
+     * acaba primeiro na frente.
      *
      * @return list<int>
      */
-    private function ofertas(): array
+    private function relampago(): array
     {
         $noAr = collect(OfertaRelampago::ativasAgora(SiteAtual::KAZAKORA))->sortBy('fim_em');
         $validos = $this->ativos()->whereIn('id', $noAr->keys())->pluck('id')->all();
 
         return $noAr->keys()->filter(fn ($id) => in_array($id, $validos))->values()->all();
+    }
+
+    /**
+     * Candidatos do sorteio do dia: os produtos da vitrine embaralhados com a
+     * data como semente (mesma ordem o dia todo, muda à meia-noite). Guarda
+     * uma folga além dos 3 para pular quem já está na seção ou esgotou.
+     *
+     * @return list<int>
+     */
+    private function sorteioDoDia(): array
+    {
+        $dia = now()->toDateString();
+
+        return Cache::remember('home:ofertas-sorteio:'.$dia, now()->endOfDay(), fn () => $this->ativos()
+            ->pluck('id')
+            ->sortBy(fn ($id) => md5($dia.'|'.$id))
+            ->take(60)
+            ->map(fn ($id) => (int) $id)
+            ->values()
+            ->all());
     }
 
     /** Fim da Relâmpago que acaba primeiro na seção (relógio "Termina em"). */

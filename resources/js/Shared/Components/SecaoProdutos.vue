@@ -23,6 +23,12 @@ const props = defineProps({
     // Celular: título, texto e ação no centro (Oferta Relâmpago no estilo da
     // FerraKora, pedido do Lira em 27/11/2026).
     centro: { type: Boolean, default: false },
+    // Uma linha só em carrossel, em todas as telas (Ofertas Relâmpago, pedido do
+    // Lira em 04/12/2026): passa sozinho um card a cada ~3 s e, no fim, volta ao
+    // primeiro. Para com o mouse em cima ou quando a pessoa toca/arrasta; setas no
+    // computador, arrastar no celular. Sem auto-play com "reduzir movimento".
+    carrossel: { type: Boolean, default: false },
+    intervalo: { type: Number, default: 3000 },
 });
 
 const page = usePage();
@@ -36,6 +42,79 @@ const celular = ref(consultaCelular?.matches ?? false);
 const aoMudarTela = (e) => { celular.value = e.matches; };
 onMounted(() => consultaCelular?.addEventListener('change', aoMudarTela));
 onBeforeUnmount(() => consultaCelular?.removeEventListener('change', aoMudarTela));
+
+// Carrossel ---------------------------------------------------------------
+const faixa = ref(null);
+const cabeTudo = ref(true);
+const pausadoMouse = ref(false);
+const pausadoToque = ref(false);
+// Foco pelo teclado (Tab) também para; o clique na seta não conta.
+const pausadoFoco = ref(false);
+const aoFocar = (e) => { pausadoFoco.value = !!e.target?.matches?.(':focus-visible'); };
+let autoPlay = null;
+let retomar = null;
+let observaTamanho = null;
+let visivel = true;
+let observaTela = null;
+const semMovimento = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+const comportamento = semMovimento ? 'auto' : 'smooth';
+
+const medir = () => {
+    const el = faixa.value;
+    if (el) cabeTudo.value = el.scrollWidth <= el.clientWidth + 4;
+};
+const larguraDoCard = () => faixa.value?.firstElementChild?.getBoundingClientRect().width || faixa.value?.clientWidth || 0;
+const proximo = () => {
+    const el = faixa.value;
+    if (!el) return;
+    if (el.scrollLeft + el.clientWidth >= el.scrollWidth - 4) el.scrollTo({ left: 0, behavior: comportamento });
+    else el.scrollBy({ left: larguraDoCard(), behavior: comportamento });
+};
+const anterior = () => {
+    const el = faixa.value;
+    if (!el) return;
+    if (el.scrollLeft <= 4) el.scrollTo({ left: el.scrollWidth, behavior: comportamento });
+    else el.scrollBy({ left: -larguraDoCard(), behavior: comportamento });
+};
+const passar = () => {
+    if (pausadoMouse.value || pausadoToque.value || pausadoFoco.value || cabeTudo.value || !visivel || document.hidden) return;
+    proximo();
+};
+// Toque ou arrasto: para e só volta a passar uns segundos depois do último toque.
+const aoTocar = () => {
+    pausadoToque.value = true;
+    clearTimeout(retomar);
+};
+const aoSoltar = () => {
+    clearTimeout(retomar);
+    retomar = setTimeout(() => { pausadoToque.value = false; }, props.intervalo * 2);
+};
+const clicarSeta = (acao) => {
+    acao();
+    aoTocar();
+    aoSoltar();
+};
+
+onMounted(() => {
+    if (!props.carrossel) return;
+    medir();
+    if (typeof ResizeObserver !== 'undefined' && faixa.value) {
+        observaTamanho = new ResizeObserver(medir);
+        observaTamanho.observe(faixa.value);
+    }
+    // Fora da tela não passa (não gasta nada com a home rolada lá embaixo).
+    if (typeof IntersectionObserver !== 'undefined' && faixa.value) {
+        observaTela = new IntersectionObserver(([entrada]) => { visivel = entrada.isIntersecting; });
+        observaTela.observe(faixa.value);
+    }
+    if (!semMovimento) autoPlay = setInterval(passar, props.intervalo);
+});
+onBeforeUnmount(() => {
+    clearInterval(autoPlay);
+    clearTimeout(retomar);
+    observaTamanho?.disconnect();
+    observaTela?.disconnect();
+});
 
 const trilho = ref(null);
 const atual = ref(0);
@@ -66,8 +145,30 @@ const irPara = (indice) => {
                 </Link>
             </slot>
         </div>
+        <!-- Carrossel numa linha só (04/12/2026): 2 cards por tela no celular, 3 no tablet e
+             4 no computador, as mesmas larguras da grade (sem pulo de layout). -->
+        <div v-if="carrossel" class="relative" aria-roledescription="carrossel"
+            @mouseenter="pausadoMouse = true" @mouseleave="pausadoMouse = false"
+            @focusin="aoFocar" @focusout="pausadoFoco = false">
+            <div ref="faixa" class="no-scrollbar -mx-2 flex snap-x snap-mandatory overflow-x-auto overscroll-x-contain"
+                @touchstart.passive="aoTocar" @touchend.passive="aoSoltar" @touchcancel.passive="aoSoltar"
+                @pointerdown="aoTocar" @pointerup="aoSoltar" @wheel.passive="() => { aoTocar(); aoSoltar(); }">
+                <div v-for="product in produtos" :key="product.id"
+                    class="w-1/2 shrink-0 snap-start px-2 md:w-1/3 xl:w-1/4">
+                    <ProductCard :product="product"
+                        :is-favorite="favoriteIds.includes(product.id)" :is-authenticated="isAuthenticated"
+                        :can-review="reviewableProductIds.includes(product.id)" :has-reviewed="reviewedProductIds.includes(product.id)" />
+                </div>
+            </div>
+            <button v-show="!cabeTudo" type="button" aria-label="Produto anterior"
+                class="absolute -left-3 top-[35%] hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-[#f27a2a] text-lg text-white shadow-md transition hover:scale-105 md:flex"
+                @click="clicarSeta(anterior)"><i class="fas fa-angle-left"></i></button>
+            <button v-show="!cabeTudo" type="button" aria-label="Próximo produto"
+                class="absolute -right-3 top-[35%] hidden h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-[#f27a2a] text-lg text-white shadow-md transition hover:scale-105 md:flex"
+                @click="clicarSeta(proximo)"><i class="fas fa-angle-right"></i></button>
+        </div>
         <!-- Slide do celular: 2 cards por tela, arrasta com o dedo, setas e bolinhas. -->
-        <div v-if="slider && celular" class="relative md:hidden">
+        <div v-if="!carrossel && slider && celular" class="relative md:hidden">
             <div ref="trilho" class="no-scrollbar -mx-2 flex snap-x snap-mandatory overflow-x-auto scroll-smooth" @scroll.passive="aoRolar">
                 <!-- Sem as estrelas ao lado do FULL: com 2 cards por tela elas ficavam cortadas (2026-10-22). -->
                 <div v-for="(product, indice) in produtos" :key="product.id" class="w-1/2 shrink-0 px-2" :class="{ 'snap-start': indice % 2 === 0 }">
@@ -90,12 +191,12 @@ const irPara = (indice) => {
             </div>
         </div>
         <!-- Lista do celular: um card deitado por linha. -->
-        <div v-if="lista && celular" class="flex flex-col gap-3 md:hidden">
+        <div v-if="!carrossel && lista && celular" class="flex flex-col gap-3 md:hidden">
             <ProductCard v-for="product in produtos" :key="product.id" :product="product" horizontal
                 :is-favorite="favoriteIds.includes(product.id)" :is-authenticated="isAuthenticated"
                 :can-review="reviewableProductIds.includes(product.id)" :has-reviewed="reviewedProductIds.includes(product.id)" />
         </div>
-        <div v-if="!(slider || lista) || !celular" class="grid grid-cols-2 gap-4 md:grid-cols-3 lg:gap-6 xl:grid-cols-4" :class="{ 'max-md:hidden': slider || lista }">
+        <div v-if="!carrossel && (!(slider || lista) || !celular)" class="grid grid-cols-2 gap-4 md:grid-cols-3 lg:gap-6 xl:grid-cols-4" :class="{ 'max-md:hidden': slider || lista }">
             <ProductCard v-for="product in produtos" :key="product.id" :product="product"
                 :is-favorite="favoriteIds.includes(product.id)" :is-authenticated="isAuthenticated"
                 :can-review="reviewableProductIds.includes(product.id)" :has-reviewed="reviewedProductIds.includes(product.id)" />

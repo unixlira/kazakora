@@ -783,6 +783,46 @@ class MetaAdsService
         });
     }
 
+    /**
+     * Anúncios rodando agora (effective_status ACTIVE: anúncio, conjunto e
+     * campanha ligados e aprovados) com o link de destino de cada um, na
+     * ordem da Meta (o mais novo primeiro). Só LÊ. Usado pela seção de
+     * ofertas da home (ProdutosNosAnunciosMeta, 04/12/2026).
+     *
+     * @return list<array{id: string, nome: string, link: ?string}>
+     *
+     * @throws MetaAdsException
+     */
+    public function anunciosAtivosComLink(): array
+    {
+        $anuncios = $this->getPaginado($this->conta().'/ads', [
+            'fields' => 'id,name,creative{object_story_spec,asset_feed_spec,link_url,object_url}',
+            'filtering' => json_encode([['field' => 'effective_status', 'operator' => 'IN', 'value' => ['ACTIVE']]]),
+            'limit' => 200,
+        ]);
+
+        return array_values(array_map(fn (array $ad) => [
+            'id' => (string) $ad['id'],
+            'nome' => (string) ($ad['name'] ?? ''),
+            'link' => self::linkDoCriativo($ad['creative'] ?? []),
+        ], $anuncios));
+    }
+
+    /**
+     * Link de destino do criativo: o do botão ou do link_data/video_data, o
+     * primeiro link_urls do asset_feed_spec e, por último, link_url/object_url.
+     *
+     * @param  array<string, mixed>  $criativo
+     */
+    public static function linkDoCriativo(array $criativo): ?string
+    {
+        $link = self::textoDoCriativo($criativo)['link']
+            ?? ($criativo['link_url'] ?? null)
+            ?? ($criativo['object_url'] ?? null);
+
+        return is_string($link) && trim($link) !== '' ? trim($link) : null;
+    }
+
     public function esquecerStatusAoVivo(): void
     {
         Cache::forget('meta_ads:status_ao_vivo:'.md5($this->conta()));

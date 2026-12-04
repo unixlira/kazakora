@@ -90,6 +90,9 @@ Schedule::command('financeiro:auditoria-semanal')->weeklyOn(1, '08:00')->without
 // Pedido pago sem NF-e autorizada e sem etiqueta impressa (pedido 2026-10-19):
 // de hora em hora, e-mail só quando aparece pedido novo travado.
 Schedule::command('loja:nota-etiqueta-pendentes')->hourlyAt(10)->withoutOverlapping(30);
+// Ofertas Relâmpago da home (pedido do Lira em 04/12/2026): produtos dos anúncios ativos
+// da Meta (KazaKora). A home só lê o cache que este comando grava.
+Schedule::command('loja:ofertas-anuncios-meta')->hourlyAt(15)->withoutOverlapping(30);
 Schedule::command('daily-text:fetch')->twiceDaily(0, 12);
 
 // Reconciliação periódica pedido/faturamento (2026-08-06) — rede de

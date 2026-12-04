@@ -196,8 +196,10 @@ class OfertasRelampagoTest extends TestCase
         OfertaRelampago::create(['site' => SiteAtual::KAZAKORA, 'product_id' => $semEstoque->id, 'desconto_pct' => 10, 'inicio_em' => now()->subHour(), 'fim_em' => now()->addHours(2)]);
 
         $this->get('/')->assertInertia(fn ($page) => $page
-            ->has('vitrine.ofertas', 1)
+            // Depois da relâmpago vêm os 3 sorteados do dia (04/12/2026), nunca o sem estoque.
+            ->has('vitrine.ofertas', 4)
             ->where('vitrine.ofertas.0.id', $this->pai->id)
+            ->where('vitrine.ofertas', fn ($ofertas) => ! collect($ofertas)->pluck('id')->contains($semEstoque->id))
             ->where('vitrine.ofertasTerminamEm', now()->addHours(3)->toIso8601String()));
 
         // A agendada entra sozinha quando começa.

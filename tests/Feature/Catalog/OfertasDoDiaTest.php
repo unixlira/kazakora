@@ -87,9 +87,10 @@ class OfertasDoDiaTest extends TestCase
         $this->post('/carrinho', ['product_id' => $normal->id, 'quantity' => 1]);
         $this->postJson('/finalizacao/cupom', ['code' => 'dez'])->assertOk()->assertJson(['discount_amount' => 10]);
 
-        // Desde 2026-10-18 a seção da home é só de Oferta Relâmpago.
+        // Desde 2026-10-18 a Oferta do Dia não alimenta a seção; desde 04/12/2026 ela tem
+        // os 3 sorteados do dia (sem relâmpago no ar, sem relógio).
         $this->get('/')->assertInertia(fn (AssertableInertia $page) => $page
-            ->where('vitrine.ofertas', [])
+            ->where('vitrine.ofertasTerminamEm', null)
             ->where('products', null));
     }
 

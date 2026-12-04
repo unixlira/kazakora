@@ -31,6 +31,9 @@ class Product extends Model
         'sku_anterior',
         'name',
         'nome_interno',
+        'nome_produto',
+        'garantia_meses',
+        'especificacoes',
         'slug',
         'description',
         'brand',
@@ -87,6 +90,8 @@ class Product extends Model
         return [
             'parent_product_id' => 'integer',
             'brinde_fisico' => 'array',
+            'especificacoes' => 'array',
+            'garantia_meses' => 'integer',
             'price' => 'decimal:2',
             'cost_price' => 'decimal:2',
             'discount_percentage' => 'decimal:4',

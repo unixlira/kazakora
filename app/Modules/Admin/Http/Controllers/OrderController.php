@@ -211,6 +211,8 @@ class OrderController extends Controller
             'packingVideos' => $order->packingVideos()->get()->map->paraTela()->values(),
             'operationStatement' => $this->operationStatement($order),
             'detalhe' => $this->detalheCompleto($order),
+            // Origem da venda (T0.3, 04/12/2026): campanha e anúncio das UTMs.
+            'origemDaVenda' => $this->origemDaVenda($order),
             'cancelamento' => $cancelamento->previa($order),
             // Rastreio internacional completo (dropshipping, 28/11/2026).
             'rastreioInternacional' => \App\Modules\Checkout\Rastreio\TraducaoDoRastreio::paraAdmin($order->rastreioInternacional),
@@ -222,6 +224,27 @@ class OrderController extends Controller
                 ->latest('created_at')
                 ->get(),
         ]);
+    }
+
+    /**
+     * UTMs e fbclid gravados no pedido do site (UtmDoVisitante). Null quando
+     * o pedido não tem origem nenhuma (antigo, marketplace, entrada direta).
+     *
+     * @return array<string, mixed>|null
+     */
+    private function origemDaVenda(Order $order): ?array
+    {
+        $origem = [
+            'campanha' => $order->utm_campaign,
+            'anuncio' => $order->utm_content,
+            'fonte' => $order->utm_source,
+            'meio' => $order->utm_medium,
+            'termo' => $order->utm_term,
+            'fbclid' => $order->fbclid,
+            'capturado_em' => $order->utm_capturado_em?->toIso8601String(),
+        ];
+
+        return collect($origem)->except('capturado_em')->filter()->isEmpty() ? null : $origem;
     }
 
     public function update(Request $request, Order $order, CancelamentoDoPedido $cancelamento): RedirectResponse

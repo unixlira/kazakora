@@ -285,6 +285,10 @@ Route::get('/finalizacao/entrega-gratis', [CheckoutController::class, 'entregaGr
 // sem o que ela digitou. Fora do CSRF (sendBeacon); ver CheckoutEventosController.
 Route::post('/finalizacao/eventos', [\App\Modules\Analytics\Http\Controllers\CheckoutEventosController::class, 'store'])->middleware('throttle:60,1')->name('finalizacao.eventos');
 
+// API de Conversões da Meta (T0.1, 04/12/2026): ViewContent e AddPaymentInfo
+// do servidor, com o event_id que o Pixel do navegador usou (pixelMeta.js).
+Route::post('/meta/evento', [\App\Modules\Checkout\Http\Controllers\MetaEventoController::class, 'store'])->middleware('throttle:60,1')->name('meta.evento');
+
 // Checkout no subdomínio seguro (pedido 2026-10-23): https://seguro.<loja>/pagamento
 // é a mesma tela de /finalizacao (RedirecionarCheckoutSeguro, App\Support\CheckoutSeguro).
 Route::get('/pagamento', [CheckoutController::class, 'delivery'])->name('pagamento.seguro');

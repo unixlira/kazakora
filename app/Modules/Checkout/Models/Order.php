@@ -381,11 +381,20 @@ class Order extends Model
         // API de Conversões da Meta (2026-10-18, ver ConversoesMeta).
         'meta_rastreio',
         'meta_purchase_enviado_em',
+        // Origem da venda (T0.3, 04/12/2026): UtmDoVisitante.
+        'utm_source',
+        'utm_medium',
+        'utm_campaign',
+        'utm_content',
+        'utm_term',
+        'fbclid',
+        'utm_capturado_em',
     ];
 
     // IP, navegador e cookies da Meta (2026-10-18): nunca vão para a tela
     // (a confirmação e "Minhas Compras" mandam o pedido inteiro ao navegador).
-    protected $hidden = ['meta_rastreio'];
+    // Origem da venda (UTMs e fbclid, T0.3) também: é do admin, não do cliente.
+    protected $hidden = ['meta_rastreio', 'utm_source', 'utm_medium', 'utm_campaign', 'utm_content', 'utm_term', 'fbclid', 'utm_capturado_em'];
 
     /** Transportadora gravada no pedido do cupom de entrega em mãos. */
     public const ENTREGA_EM_MAOS = 'Entrega em mãos';
@@ -409,6 +418,7 @@ class Order extends Model
             'visitante_longitude' => 'decimal:7',
             'meta_rastreio' => 'array',
             'meta_purchase_enviado_em' => 'datetime',
+            'utm_capturado_em' => 'datetime',
             'fiscal_finality' => 'integer',
             'whatsapp_confirmacao_em' => 'datetime',
             'whatsapp_enviado_em' => 'datetime',

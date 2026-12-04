@@ -36,6 +36,7 @@ const props = defineProps({
     detalhe: { type: Object, default: () => ({}) },
     // Prévia do botão "Cancelar pedido" (CancelamentoDoPedido::previa, 2026-10-17).
     cancelamento: { type: Object, default: null },
+    origemDaVenda: { type: Object, default: null },
     fulfillmentEvents: {
         type: Array,
         default: () => [],
@@ -1098,6 +1099,16 @@ const cancelInvoice = () => {
                     <h2 class="font-semibold">Canal e datas</h2>
                     <dl class="mt-2 space-y-2 text-sm">
                         <div><dt class="text-xs text-slate-400">Canal</dt><dd>{{ originBadge.label }}</dd></div>
+                        <!-- Origem da venda (T0.3, 04/12/2026): UTMs e fbclid da visita que trouxe o cliente (30 dias). -->
+                        <div v-if="origemDaVenda" data-origem-venda>
+                            <dt class="text-xs text-slate-400">Origem (campanha / anúncio)</dt>
+                            <dd v-if="origemDaVenda.campanha">Campanha: <span class="font-medium">{{ origemDaVenda.campanha }}</span></dd>
+                            <dd v-if="origemDaVenda.anuncio">Anúncio: <span class="font-medium">{{ origemDaVenda.anuncio }}</span></dd>
+                            <dd v-if="origemDaVenda.fonte || origemDaVenda.meio" class="text-xs text-slate-500">{{ [origemDaVenda.fonte, origemDaVenda.meio].filter(Boolean).join(' / ') }}</dd>
+                            <dd v-if="origemDaVenda.termo" class="text-xs text-slate-500">Termo: {{ origemDaVenda.termo }}</dd>
+                            <dd v-if="origemDaVenda.fbclid" class="text-xs text-slate-500" :title="origemDaVenda.fbclid">Clique de anúncio da Meta (fbclid)</dd>
+                            <dd v-if="origemDaVenda.capturado_em" class="text-xs text-slate-400">Chegou em {{ formatDateTime(origemDaVenda.capturado_em) }}</dd>
+                        </div>
                         <div><dt class="text-xs text-slate-400">Número do pedido</dt><dd class="font-mono">{{ d.canal?.numero ?? order.id }}</dd></div>
                         <div v-if="d.canal?.pedido_no_canal"><dt class="text-xs text-slate-400">Pedido no marketplace</dt><dd class="flex items-center gap-2">
                             <span class="font-mono">{{ d.canal.pedido_no_canal }}</span>

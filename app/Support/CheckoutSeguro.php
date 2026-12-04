@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\User;
+use App\Modules\Analytics\Support\UtmDoVisitante;
 use App\Support\Privacidade\Cookies;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -128,7 +129,8 @@ class CheckoutSeguro
 
         foreach ($dados['cookies'] ?? [] as $nome => $valor) {
             if (in_array($nome, self::cookiesLevados(), true)) {
-                Cookie::queue(Cookie::make($nome, $valor, Cookies::DURACAO_MINUTOS, null, null, null, true, false, 'lax'));
+                $duracao = $nome === UtmDoVisitante::COOKIE ? UtmDoVisitante::DURACAO_MINUTOS : Cookies::DURACAO_MINUTOS;
+                Cookie::queue(Cookie::make($nome, $valor, $duracao, null, null, null, true, false, 'lax'));
             }
         }
 
@@ -144,12 +146,13 @@ class CheckoutSeguro
         )));
     }
 
-    /** OK de cookies, visitante (estatística) e CEP do frete embutido. */
+    /** OK de cookies, visitante (estatística), origem da venda (UTMs, T0.3) e CEP do frete embutido. */
     private static function cookiesLevados(): array
     {
         return array_values(array_filter([
             Cookies::COOKIE_OK,
             Cookies::COOKIE_VISITANTE,
+            UtmDoVisitante::COOKIE,
             (string) config('frete_embutido.cookie'),
         ]));
     }

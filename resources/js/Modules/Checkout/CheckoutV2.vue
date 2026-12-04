@@ -1,5 +1,5 @@
 <script setup>
-import { rastrearPurchase } from '@/Shared/pixelMeta';
+import { rastrearAddPaymentInfo, rastrearPurchase } from '@/Shared/pixelMeta';
 import { rastrearCompraGoogle } from '@/Shared/tagGoogle';
 // Checkout v2 (pedido 2026-10-10): uma tela só, sem topo e rodapé da loja,
 // feita pra fechar a venda, resumo do pedido ao lado. Desde 2026-10-23 no
@@ -1031,6 +1031,7 @@ const enderecoResumo = computed(() => {
 const finalizar = async () => {
     if (freteCarregando.value) return;
     medicao.finalizarClicado();
+    if (!pagamentosRastreados.size) rastrearPagamento(metodo.value);
     erros.value = {};
     erroGeral.value = null;
     tentouAqui.value = true;
@@ -1231,6 +1232,15 @@ const tentarDeNovo = () => router.visit('/finalizacao');
 // Só na tela de preencher: com o pedido já criado (QR do Pix, cartão) não mede.
 const NOME_PAGAMENTO = { pix: 'pix', card: 'cartao', boleto: 'boleto' };
 watch(metodo, (novo) => medicao.registrar('pagamento', { campo: NOME_PAGAMENTO[novo] ?? 'pix' }, `pagamento:${novo}`));
+// AddPaymentInfo da Meta (T0.1, 04/12/2026): ao trocar a forma de pagamento e,
+// para quem fica no Pix (já marcado), no Finalizar. Uma vez por forma nesta tela.
+const pagamentosRastreados = new Set();
+const rastrearPagamento = (forma) => {
+    if (props.order || pagamentosRastreados.has(forma)) return;
+    pagamentosRastreados.add(forma);
+    rastrearAddPaymentInfo({ metodo: forma, valor: totalAPagar.value, ids: itens.value.map((i) => i.product_id ?? i.product?.id ?? i.id) });
+};
+watch(metodo, (novo) => rastrearPagamento(novo));
 watch(erros, (lista) => Object.keys(lista ?? {}).forEach((chave) => medicao.erro(campoDoErro(chave))));
 watch(serverErrors, (lista) => Object.keys(lista ?? {}).forEach((chave) => medicao.erro(campoDoErro(chave))));
 watch(cepError, (mensagem) => { if (mensagem) medicao.erro('cep'); });

@@ -6,6 +6,7 @@ use App\Modules\Analytics\Models\SiteVisit;
 use App\Modules\Analytics\Support\LocalizacaoDaVisita;
 use App\Modules\Analytics\Support\OrigemVisita;
 use App\Modules\Analytics\Support\PrecoVisto;
+use App\Modules\Analytics\Support\UtmDoVisitante;
 use App\Modules\Analytics\Support\VisitaIgnorada;
 use App\Support\Privacidade\Cookies;
 use Closure;
@@ -91,6 +92,8 @@ class TrackSiteVisit
             rescue(fn () => Cookies::garantirVisitante($request), null, false);
             rescue(fn () => self::guardarFbclid($request), null, false);
             rescue(fn () => self::guardarGclid($request), null, false);
+            // Origem da venda (T0.3, 04/12/2026): UTMs e fbclid por 30 dias, gravados no pedido.
+            rescue(fn () => UtmDoVisitante::guardar($request), null, false);
         }
 
         $response = $next($request);

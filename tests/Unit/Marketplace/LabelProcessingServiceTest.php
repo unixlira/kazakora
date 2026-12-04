@@ -645,4 +645,64 @@ class LabelProcessingServiceTest extends TestCase
 
         $this->assertSame($bytes, (new LabelProcessingService)->encaixarNaFolha($bytes));
     }
+
+    /**
+     * Matrizes "a b c d e f cm" do conteúdo de cada página (em pt), que é
+     * onde o FPDI posiciona e escala a página importada.
+     *
+     * @return array<int, array<int, float>>
+     */
+    private static function matrizesCm(string $pdf): array
+    {
+        preg_match_all('/([\d.\-]+) ([\d.\-]+) ([\d.\-]+) ([\d.\-]+) ([\d.\-]+) ([\d.\-]+) cm/', self::textoDoPdf($pdf), $m, PREG_SET_ORDER);
+
+        return array_map(fn (array $x) => array_map('floatval', array_slice($x, 1)), $m);
+    }
+
+    public function test_margem_de_seguranca_shifts_a_4x6_label_inside_the_safe_box_with_uniform_scale(): void
+    {
+        $origem = new \FPDF('P', 'mm', [101.6, 152.4]);
+        $origem->AddPage();
+        $origem->Rect(0, 0, 101.6, 152.4, 'F');
+
+        $pdf = (new LabelProcessingService)->comMargemDeSeguranca($origem->Output('S'), 5, 2, 2, 2);
+
+        $this->assertSame([[101.6, 152.4]], self::paginasEmMm($pdf));
+
+        $pt = fn (float $mm) => $mm / 25.4 * 72;
+        $escala = (101.6 - 7) / 101.6;
+        $usoDoTemplate = array_values(array_filter(self::matrizesCm($pdf), fn ($m) => $m[0] < 1 && $m[0] > 0.5));
+        $this->assertCount(1, $usoDoTemplate);
+        [$a, $b, $c, $d, $e, $f] = $usoDoTemplate[0];
+
+        // Escala igual nos dois eixos (código de barras não estica) e ~0,93.
+        $this->assertEqualsWithDelta($escala, $a, 0.001);
+        $this->assertEqualsWithDelta($a, $d, 0.0001);
+        $this->assertSame([0.0, 0.0], [$b, $c]);
+        // Borda esquerda do conteúdo a 5 mm; direita a 2 mm do fim do papel.
+        $this->assertEqualsWithDelta($pt(5), $e, 0.05);
+        $this->assertEqualsWithDelta($pt(101.6 - 2), $e + $a * $pt(101.6), 0.05);
+        // Na vertical, centralizado entre 2 mm em cima e 2 mm embaixo.
+        $altura = 152.4 * $escala;
+        $this->assertEqualsWithDelta($pt(2 + (148.4 - $altura) / 2), $f, 0.05);
+    }
+
+    public function test_margem_de_seguranca_puts_a_correios_100x150_label_on_the_4x6_page(): void
+    {
+        $origem = new \FPDF('P', 'mm', [100, 150]);
+        $origem->AddPage();
+
+        $pdf = (new LabelProcessingService)->comMargemDeSeguranca($origem->Output('S'));
+
+        $this->assertSame([[101.6, 152.4]], self::paginasEmMm($pdf));
+    }
+
+    public function test_margem_de_seguranca_leaves_other_page_sizes_untouched(): void
+    {
+        $origem = new \FPDF('P', 'mm', 'A4');
+        $origem->AddPage();
+        $bytes = $origem->Output('S');
+
+        $this->assertSame($bytes, (new LabelProcessingService)->comMargemDeSeguranca($bytes));
+    }
 }

@@ -14,7 +14,7 @@ class CompraDiretaECpfTest extends TestCase
 {
     use RefreshDatabase;
 
-    public function test_comprar_leva_so_o_produto_e_nao_mexe_no_carrinho(): void
+    public function test_comprar_leva_so_o_produto_para_a_finalizacao_e_guarda_no_carrinho(): void
     {
         $noCarrinho = Product::factory()->create(['price' => 50, 'stock' => 5, 'is_active' => true]);
         $comprado = Product::factory()->create(['price' => 80, 'stock' => 5, 'is_active' => true]);
@@ -28,11 +28,12 @@ class CompraDiretaECpfTest extends TestCase
         $this->assertSame([$comprado->id], $itens->pluck('product.id')->all());
         $this->assertSame(2, $itens->first()['quantity']);
 
-        // …e o carrinho de verdade continua com o que tinha.
-        $this->assertSame([$noCarrinho->id => 1], session('cart'));
-        $this->get('/fale-conosco')->assertInertia(fn (AssertableInertia $page) => $page->where('cart.count', 1));
+        // …e o carrinho de verdade continua com o que tinha, mais o produto do
+        // Comprar guardado para quem desistir (carrinho salvo, 2026-12-04).
+        $this->assertEquals([$noCarrinho->id => 1, $comprado->id => 2], session('cart'));
+        $this->get('/fale-conosco')->assertInertia(fn (AssertableInertia $page) => $page->where('cart.count', 3));
 
-        // Pedido feito pela compra direta: só ela some.
+        // Pedido feito pela compra direta: só o item comprado sai do carrinho.
         app(CartManager::class)->clear();
         $this->assertSame([$noCarrinho->id => 1], session('cart'));
         $this->assertFalse(app(CartManager::class)->emCompraDireta());

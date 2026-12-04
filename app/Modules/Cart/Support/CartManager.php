@@ -49,7 +49,16 @@ class CartManager
 
     public function iniciarCompraDireta(int $productId, int $quantity): void
     {
-        $this->session->put(self::COMPRA_DIRETA, [$productId => max(1, $quantity)]);
+        $quantity = max(1, $quantity);
+        $this->session->put(self::COMPRA_DIRETA, [$productId => $quantity]);
+
+        // Carrinho salvo (pedido do Lira 2026-12-04): o "Comprar" também
+        // guarda o produto no carrinho, para quem desistir e voltar depois.
+        // A finalização continua só com ele (raw() enxerga a compra direta).
+        // Produto que já estava lá fica com a maior quantidade, sem somar.
+        $items = $this->session->get(self::SESSION_KEY, []);
+        $items[$productId] = max($items[$productId] ?? 0, $quantity);
+        $this->save($items);
     }
 
     public function encerrarCompraDireta(): void
@@ -152,17 +161,26 @@ class CartManager
         $this->save($items);
     }
 
+    /**
+     * Pedido feito: sai do carrinho (e do carrinho salvo) só o que foi
+     * comprado. Na compra direta, o item dela; no carrinho, tudo o que estava
+     * nele. Sobrou item: continua guardado. Vazio: registro e cookie somem.
+     */
     public function clear(): void
     {
-        // Pedido feito pela compra direta: só ela some; o carrinho continua.
-        if ($this->emCompraDireta()) {
-            $this->encerrarCompraDireta();
+        $comprados = array_keys($this->raw());
+        $this->encerrarCompraDireta();
+
+        $items = array_diff_key($this->session->get(self::SESSION_KEY, []), array_flip($comprados));
+
+        if (empty($items)) {
+            $this->session->forget(self::SESSION_KEY);
+            $this->esquecerCarrinhoSalvo();
 
             return;
         }
 
-        $this->session->forget(self::SESSION_KEY);
-        $this->esquecerCarrinhoSalvo();
+        $this->save($items);
     }
 
     public function items(): Collection

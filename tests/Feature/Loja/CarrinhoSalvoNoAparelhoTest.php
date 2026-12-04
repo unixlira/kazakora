@@ -4,7 +4,10 @@ namespace Tests\Feature\Loja;
 
 use App\Models\User;
 use App\Modules\Cart\Models\CartSnapshot;
+use App\Modules\Cart\Models\CarrinhoAbandonadoSequencia as Registro;
 use App\Modules\Cart\Support\CartManager;
+use App\Modules\Cart\Support\Sequencia\ImportadorSequencia;
+use App\Modules\Checkout\Models\LeadCheckout;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Operacional\Models\ShippingMethod;
@@ -144,14 +147,124 @@ class CarrinhoSalvoNoAparelhoTest extends TestCase
         $this->assertEmpty(session('cart'));
     }
 
-    public function test_compra_direta_nao_vira_carrinho_salvo(): void
+    public function test_comprar_sem_login_guarda_o_produto_no_carrinho_salvo(): void
     {
         $produto = $this->produto();
 
-        $resposta = $this->post('/comprar-agora', ['product_id' => $produto->id, 'quantity' => 1]);
+        $resposta = $this->post('/comprar-agora', ['product_id' => $produto->id, 'quantity' => 2])
+            ->assertRedirect(route('finalizacao.entrega'));
+        $token = $this->tokenDo($resposta);
 
-        $this->assertNull($resposta->getCookie(CartManager::COOKIE, false));
+        // A finalização continua só com ele; o carrinho também já o tem.
+        $this->assertSame([$produto->id => 2], session('compra_direta'));
+        $this->assertSame([$produto->id => 2], session('cart'));
+        $this->assertSame([$produto->id => 2], CartSnapshot::sole()->itens);
+
+        // Desistiu e voltou outro dia: o produto está no carrinho.
+        $this->novaSessao($token);
+        $this->get('/carrinho')->assertOk()->assertInertia(fn ($page) => $page
+            ->where('items.0.product.id', $produto->id)
+            ->where('items.0.quantity', 2));
+    }
+
+    public function test_comprar_produto_que_ja_estava_no_carrinho_fica_com_a_maior_quantidade(): void
+    {
+        $produto = $this->produto();
+        $outro = $this->produto();
+
+        $this->post('/carrinho', ['product_id' => $produto->id, 'quantity' => 3]);
+        $this->post('/carrinho', ['product_id' => $outro->id, 'quantity' => 1]);
+        $this->post('/comprar-agora', ['product_id' => $produto->id, 'quantity' => 1]);
+
+        $this->assertSame([$produto->id => 1], session('compra_direta'));
+        $this->assertEquals([$produto->id => 3, $outro->id => 1], session('cart'));
+    }
+
+    public function test_compra_direta_concluida_tira_so_aquele_item_e_o_resto_continua(): void
+    {
+        Mail::fake();
+        Queue::fake();
+        $this->mockStripe();
+
+        $user = User::factory()->create(['role' => User::ROLE_CUSTOMER]);
+        $comprado = $this->produto();
+        $fica = $this->produto();
+        $metodo = ShippingMethod::factory()->create(['price' => 0, 'is_active' => true]);
+
+        $this->actingAs($user)->post('/carrinho', ['product_id' => $fica->id, 'quantity' => 1]);
+        $token = $this->tokenDo($this->actingAs($user)->post('/comprar-agora', ['product_id' => $comprado->id, 'quantity' => 1]));
+
+        $pedido = $this->pagar($user, $metodo);
+
+        // Cobrou só o item da compra direta.
+        $this->assertSame([$comprado->id], $pedido->items()->pluck('product_id')->all());
+
+        $this->assertSame([$fica->id => 1], session('cart'));
+        $this->assertSame([$fica->id => 1], CartSnapshot::sole()->itens);
+
+        $this->novaSessao($token);
+        $this->get('/')->assertOk();
+        $this->assertSame([$fica->id => 1], session('cart'));
+    }
+
+    public function test_compra_direta_concluida_sem_outro_item_apaga_o_carrinho_salvo(): void
+    {
+        Mail::fake();
+        Queue::fake();
+        $this->mockStripe();
+
+        $user = User::factory()->create(['role' => User::ROLE_CUSTOMER]);
+        $produto = $this->produto();
+        $metodo = ShippingMethod::factory()->create(['price' => 0, 'is_active' => true]);
+
+        $this->actingAs($user)->post('/comprar-agora', ['product_id' => $produto->id, 'quantity' => 1]);
+        $this->pagar($user, $metodo);
+
+        $this->assertEmpty(session('cart'));
         $this->assertSame(0, CartSnapshot::count());
+    }
+
+    public function test_sequencia_nao_pega_o_carrinho_salvo_de_quem_ja_e_lead_do_mesmo_produto(): void
+    {
+        $produto = $this->produto();
+        $outro = $this->produto();
+        LeadCheckout::create([
+            'site' => 'kazakora', 'nome' => 'MARIA', 'email' => 'maria@exemplo.com', 'telefone' => '11999990000',
+            'itens' => [['product_id' => $produto->id, 'nome' => $produto->name, 'quantidade' => 1, 'preco_unitario' => 100, 'subtotal' => 100]],
+            'subtotal' => 100, 'status' => LeadCheckout::STATUS_ABERTO, 'etapa' => LeadCheckout::ETAPA_ENTREGA,
+        ])->forceFill(['updated_at' => now()->subHours(3)])->saveQuietly();
+        $mesmoProduto = CartSnapshot::create([
+            'session_id' => 's1', 'email' => 'maria@exemplo.com', 'items_count' => 1, 'total' => 100,
+            'itens' => [$produto->id => 1], 'ultima_atividade_em' => now()->subHours(2),
+        ]);
+        CartSnapshot::create([
+            'session_id' => 's2', 'email' => 'joana@exemplo.com', 'items_count' => 1, 'total' => 100,
+            'itens' => [$outro->id => 1], 'ultima_atividade_em' => now()->subHours(2),
+        ]);
+
+        app(ImportadorSequencia::class)->importar();
+
+        $this->assertFalse(Registro::where('origem', Registro::ORIGEM_SNAPSHOT)->where('origem_id', $mesmoProduto->id)->exists());
+        $this->assertSame(1, Registro::where('email', 'maria@exemplo.com')->count());
+        $this->assertSame(Registro::ORIGEM_LEAD, Registro::where('email', 'maria@exemplo.com')->sole()->origem);
+        $this->assertSame(1, Registro::where('email', 'joana@exemplo.com')->count());
+    }
+
+    private function pagar(User $user, ShippingMethod $metodo): Order
+    {
+        $this->actingAs($user)->post('/finalizacao/entrega', [
+            'shipping_method_id' => $metodo->id,
+            'new_address' => [
+                'recipient_name' => 'Cliente Teste', 'phone' => '11999999999', 'zip' => '01000-000',
+                'street' => 'Rua Teste', 'number' => '100', 'neighborhood' => 'Centro',
+                'city' => 'São Paulo', 'state' => 'SP',
+            ],
+        ])->assertRedirect(route('finalizacao.pagamento'));
+        $this->actingAs($user)->post('/finalizacao/pagamento', ['payment_method' => 'card', 'terms_accepted' => true]);
+        $pedido = Order::latest('id')->first();
+        $this->actingAs($user)->get("/finalizacao/{$pedido->id}/status")->assertJson(['status' => 'paid']);
+
+        return $pedido;
     }
 
     public function test_compra_concluida_limpa_o_carrinho_salvo(): void

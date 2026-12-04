@@ -120,7 +120,7 @@ class LojaShippingDriver implements MarketplaceChannelDriver
         $j3Tracking = ChannelShipment::query()->where('order_id', $order->id)->where('channel', Order::ORIGIN_STORE)->value('j3_tracking_number');
 
         if ($j3Tracking) {
-            return ['ready' => true, 'contents' => app(J3FlexLabel::class)->etiquetaPorRastreio($j3Tracking), 'content_type' => 'application/pdf'];
+            return ['ready' => true, 'contents' => $this->comMargem(app(J3FlexLabel::class)->etiquetaPorRastreio($j3Tracking), $order), 'content_type' => 'application/pdf'];
         }
 
         if ($envio = app(MelhorEnvioAutoShipping::class)->geradaPara($order)) {
@@ -178,6 +178,7 @@ class LojaShippingDriver implements MarketplaceChannelDriver
                 } catch (\Throwable $e) {
                     Log::warning('melhorenvio.etiqueta_encaixe_falhou', ['order_id' => $order->id, 'message' => $e->getMessage()]);
                 }
+                $pdf = $this->comMargem($pdf, $order);
             }
 
             return $pdf
@@ -196,8 +197,30 @@ class LojaShippingDriver implements MarketplaceChannelDriver
         }
 
         return $prePostagem
-            ? ['ready' => true, 'contents' => app(CorreiosLabelPdf::class)->render($prePostagem), 'content_type' => 'application/pdf']
+            ? ['ready' => true, 'contents' => $this->comMargem(app(CorreiosLabelPdf::class)->render($prePostagem), $order), 'content_type' => 'application/pdf']
             : ['ready' => false, 'contents' => null, 'content_type' => null];
+    }
+
+    /**
+     * Folga nas bordas da etiqueta da loja: a térmica 10x15 cortava a
+     * lateral esquerda (Lira 04/12/2026). Se der erro, imprime a etiqueta
+     * como estava (melhor que não imprimir).
+     */
+    private function comMargem(string $pdf, Order $order): string
+    {
+        try {
+            return app(LabelProcessingService::class)->comMargemDeSeguranca(
+                $pdf,
+                (float) config('loja.etiqueta.margem_esquerda_mm', 5),
+                (float) config('loja.etiqueta.margem_direita_mm', 2),
+                (float) config('loja.etiqueta.margem_topo_mm', 2),
+                (float) config('loja.etiqueta.margem_base_mm', 2),
+            );
+        } catch (\Throwable $e) {
+            Log::warning('loja.etiqueta_margem_falhou', ['order_id' => $order->id, 'message' => $e->getMessage()]);
+
+            return $pdf;
+        }
     }
 
     /**

@@ -238,4 +238,17 @@ return [
     */
     // Lousa de brinde do Livro Falante encerrada e removida (Lira 01/12/2026).
     'carrinho_promocoes' => [],
+
+    /*
+    | Folga nas bordas da etiqueta 4x6 da loja (Melhor Envio com a marca, J3,
+    | Correios do site), em mm. A térmica 10x15 cortava a lateral esquerda
+    | (Lira 04/12/2026). Ajustável pelo .env sem deploy; ML/Shopee/TikTok/
+    | Amazon não passam por aqui.
+    */
+    'etiqueta' => [
+        'margem_esquerda_mm' => (float) env('LOJA_ETIQUETA_MARGEM_ESQUERDA_MM', 5),
+        'margem_direita_mm' => (float) env('LOJA_ETIQUETA_MARGEM_DIREITA_MM', 2),
+        'margem_topo_mm' => (float) env('LOJA_ETIQUETA_MARGEM_TOPO_MM', 2),
+        'margem_base_mm' => (float) env('LOJA_ETIQUETA_MARGEM_BASE_MM', 2),
+    ],
 ];

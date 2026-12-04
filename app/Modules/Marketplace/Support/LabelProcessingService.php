@@ -785,6 +785,99 @@ class LabelProcessingService
     }
 
     /**
+     * Folga de segurança nas bordas da etiqueta 4x6 da loja.
+     *
+     * Motivo real (04/12/2026, queixa do Lira): as etiquetas do site
+     * (Melhor Envio com a marca da loja, J3, Correios) saíam cortadas na
+     * lateral esquerda na térmica 10x15. Na etiqueta do pedido #3746 a
+     * moldura começa a ~1,3 mm da borda esquerda e os textos a ~4 mm; a
+     * impressora perde essa faixa. As de ML/Shopee não passam por aqui.
+     *
+     * Cada página 4x6 (101,6 x 152,4 mm, com até 3 mm de diferença, como a
+     * dos Correios de 100 x 150) vira uma página 101,6 x 152,4 com o
+     * conteúdo dentro da caixa segura: escala UNIFORME (a barra não estica
+     * num eixo só), só o necessário para caber (nunca aumenta), encostado
+     * na margem esquerda e centralizado na vertical. Com 5 + 2 mm na
+     * largura a escala fica ~0,93. Página de outro tamanho sai igual.
+     * Continua vetorial (FPDI); PDF que o FPDI gratuito não abre é
+     * regravado em PDF 1.4 pelo Ghostscript antes.
+     */
+    public function comMargemDeSeguranca(string $pdfBytes, float $esquerda = 5.0, float $direita = 2.0, float $topo = 2.0, float $base = 2.0): string
+    {
+        $arquivo = tempnam(sys_get_temp_dir(), 'label_margem_').'.pdf';
+        file_put_contents($arquivo, $pdfBytes);
+
+        try {
+            try {
+                return $this->margemComFpdi($arquivo, $pdfBytes, $esquerda, $direita, $topo, $base);
+            } catch (\setasign\Fpdi\PdfParser\PdfParserException) {
+                $normalizado = $this->regravarPdf14($arquivo);
+                file_put_contents($arquivo, $normalizado);
+
+                return $this->margemComFpdi($arquivo, $normalizado, $esquerda, $direita, $topo, $base);
+            }
+        } finally {
+            @unlink($arquivo);
+        }
+    }
+
+    private function margemComFpdi(string $arquivo, string $pdfBytes, float $esquerda, float $direita, float $topo, float $base): string
+    {
+        $largura = 101.6;
+        $altura = 152.4;
+        $final = new Fpdi();
+        $final->SetAutoPageBreak(false);
+        $paginas = $final->setSourceFile($arquivo);
+        $mudou = false;
+
+        for ($pagina = 1; $pagina <= $paginas; $pagina++) {
+            $modelo = $final->importPage($pagina);
+            $tamanho = $final->getTemplateSize($modelo);
+            $ehQuatroPorSeis = abs($tamanho['width'] - $largura) <= 3.0 && abs($tamanho['height'] - $altura) <= 3.0;
+
+            if (! $ehQuatroPorSeis) {
+                $final->AddPage($tamanho['orientation'], [$tamanho['width'], $tamanho['height']]);
+                $final->useTemplate($modelo, 0, 0, $tamanho['width'], $tamanho['height']);
+
+                continue;
+            }
+
+            $uteisL = $largura - $esquerda - $direita;
+            $uteisA = $altura - $topo - $base;
+            $escala = min(1, $uteisL / $tamanho['width'], $uteisA / $tamanho['height']);
+            $w = $tamanho['width'] * $escala;
+            $h = $tamanho['height'] * $escala;
+            $mudou = true;
+
+            $final->AddPage('P', [$largura, $altura]);
+            $final->useTemplate($modelo, $esquerda, $topo + ($uteisA - $h) / 2, $w, $h);
+        }
+
+        return $mudou ? $final->Output('S') : $pdfBytes;
+    }
+
+    /** PDF 1.5+ (xref comprimido) regravado em 1.4 pelo Ghostscript, vetorial. */
+    private function regravarPdf14(string $arquivo): string
+    {
+        $saida = $arquivo.'.gs14.pdf';
+
+        try {
+            $resultado = \Illuminate\Support\Facades\Process::timeout(30)->run([
+                is_executable('/usr/bin/gs') ? '/usr/bin/gs' : 'gs', '-q', '-dNOPAUSE', '-dBATCH', '-dSAFER', '-sDEVICE=pdfwrite',
+                '-dCompatibilityLevel=1.4', '-o', $saida, $arquivo,
+            ]);
+
+            if ($resultado->failed() || ! is_file($saida) || ! str_starts_with((string) file_get_contents($saida, false, null, 0, 5), '%PDF-')) {
+                throw new \RuntimeException('Ghostscript não conseguiu regravar a etiqueta: '.mb_substr($resultado->errorOutput(), 0, 300));
+            }
+
+            return (string) file_get_contents($saida);
+        } finally {
+            @unlink($saida);
+        }
+    }
+
+    /**
      * Etiqueta da Amazon DBA (Easy Ship) em folha A4 -> só o quadro 4x6.
      *
      * Motivo real (30/11/2026, pedidos #4645, #4767 e #4781): o PDF que a

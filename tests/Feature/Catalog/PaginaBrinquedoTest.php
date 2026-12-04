@@ -182,7 +182,7 @@ class PaginaBrinquedoTest extends TestCase
             'avaliacoes_de' => [['id' => $livro->id, 'rotulo' => 'Livro Falante']],
             'pagina_brinquedo' => ['titulo' => 'Aprende brincando'],
         ]);
-        \App\Modules\Catalog\Models\Review::query()->create(['product_id' => $livro->id, 'rating' => 5, 'comment' => 'Muito bom', 'reviewer_name' => 'Ana Souza']);
+        \App\Modules\Catalog\Models\Review::query()->create(['product_id' => $livro->id, 'rating' => 5, 'comment' => 'Muito bom', 'reviewer_name' => 'Ana Souza', 'channel' => 'shopee', 'external_id' => 'shopee:1']);
 
         $this->get("/produtos/{$kit->slug}")
             ->assertOk()

@@ -58,7 +58,51 @@ class Review extends Model
         'order_id',
     ];
 
-    protected $appends = ['reviewer_display_name'];
+    protected $appends = ['reviewer_display_name', 'origem_publica', 'compra_verificada', 'de_outra_loja'];
+
+    /**
+     * Plano da página de produto (pedido do Lira 04/12/2026, T1.7): a loja só mostra
+     * avaliação com origem conhecida (pedido do site, conta do site ou importada com o
+     * id do canal). Sem nada disso, fica fora da lista, da nota e da contagem.
+     */
+    public function scopeComOrigem(Builder $query): Builder
+    {
+        return $query->where(fn (Builder $q) => $q->whereNotNull('order_id')->orWhereNotNull('user_id')
+            ->orWhereNotNull('external_id'));
+    }
+
+    /** Avaliação do mesmo modelo trazida da página de outro vendedor (canal "outra_loja" ou a marca outra_loja). */
+    public function getDeOutraLojaAttribute(): bool
+    {
+        return (bool) $this->getAttribute('outra_loja') || $this->getAttribute('channel') === 'outra_loja';
+    }
+
+    /** Nome do canal para o selo da página: Site, Shopee, Mercado Livre, AliExpress, Amazon ou TikTok. */
+    public function getOrigemPublicaAttribute(): ?string
+    {
+        if ($this->getAttribute('order_id') || $this->getAttribute('user_id')) {
+            return 'Site';
+        }
+        if (filled($this->getAttribute('origem_loja'))) {
+            return (string) $this->getAttribute('origem_loja');
+        }
+        $texto = strtolower((string) $this->getAttribute('channel').' '.strtok((string) $this->external_id, ':'));
+
+        return match (true) {
+            str_contains($texto, 'shopee') => 'Shopee',
+            str_contains($texto, 'mercado') || preg_match('/(^|\s)ml(\s|$)/', $texto) === 1 => 'Mercado Livre',
+            str_contains($texto, 'aliexpress') => 'AliExpress',
+            str_contains($texto, 'amazon') => 'Amazon',
+            str_contains($texto, 'tiktok') => 'TikTok',
+            default => null,
+        };
+    }
+
+    /** "Compra verificada" só para compra na KazaKora (site ou loja dela no canal), nunca para avaliação de outro vendedor. */
+    public function getCompraVerificadaAttribute(): bool
+    {
+        return $this->origem_publica !== null && ! $this->de_outra_loja;
+    }
 
     /**
      * A página do produto guarda vendidos e avaliações 10 min em cache

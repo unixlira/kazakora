@@ -463,9 +463,18 @@ const totalPix = computed(() => precoPixPara(precoBase.value, unitPriceForQuanti
 // do Lira em 2026-10-23 22h; antes só com Oferta do Dia ou Relâmpago no ar).
 const ESTOQUE_BAIXO = 50;
 // Auditoria 04/12/2026: nada de número fixo igual em todo produto. Vendidos só o total real, a partir de 10.
-const vendidosLegenda = computed(() => (props.salesCount >= 10 ? `+${props.salesCount.toLocaleString('pt-BR')} vendidos` : ''));
+// T1.1 (plano 04/12/2026): vendidos reais arredondados para baixo na centena ("+1.500 vendidos"); abaixo de 100 não aparece.
+const vendidosLegenda = computed(() => {
+    const centenas = Math.floor(Number(props.salesCount || 0) / 100) * 100;
+    return centenas >= 100 ? `+${centenas.toLocaleString('pt-BR')} vendidos` : '';
+});
+// Selo "Novo" só nos primeiros 60 dias do cadastro.
+const produtoNovo = computed(() => {
+    const criado = Date.parse(props.product.created_at ?? '');
+    return Number.isFinite(criado) && Date.now() - criado < 60 * 86400000;
+});
 // "Só N unidades" só com o estoque real e baixo (até 10); acima disso a barra não aparece.
-const ESTOQUE_REAL_MAX = 10;
+const ESTOQUE_REAL_MAX = 20;
 // "Só N unidades!" no fluxo que o Lira corrigiu (2026-10-23, decisão dele,
 // no lugar do estoque real do #1020):
 //   0 s    barra 100% cheia e um número sorteado entre 7 e 36, em preto, que
@@ -488,7 +497,6 @@ const estoqueReal = computed(() => (faltaVariacao.value
     ? Math.max(0, ...opcoesVariacao.value.map((variant) => Number(variant.stock) || 0))
     : Number(selecionada.value.stock) || 0));
 const estoqueBaixo = ref(null);
-const estoqueAcabando = computed(() => estoqueReal.value > 0 && estoqueReal.value <= ESTOQUE_REAL_MAX);
 const estoqueBarra = ref(ESTOQUE_BAIXO);
 const estoqueFundo = ref(false);
 const estoqueVermelho = ref(false);
@@ -700,10 +708,8 @@ const dimensoesEmbalagem = computed(() => selecionada.value.dimensoes_embalagem 
 
 const isFreeShipping = computed(() => props.shippingMethods.length > 0);
 // Garantia (auditoria 04/12/2026): a legal de 90 dias em todo produto; garantia_meses no cadastro oferece mais.
-const textoGarantia = computed(() => {
-    const meses = Number(props.product.garantia_meses ?? 0);
-    return meses > 3 ? `Garantia de ${meses} meses` : 'Garantia legal de 90 dias';
-});
+const garantiaMeses = computed(() => Number(props.product.garantia_meses ?? 0));
+const textoGarantia = computed(() => 'Garantia legal de 90 dias' + (garantiaMeses.value > 0 ? ` + Garantia KazaKora de ${garantiaMeses.value} meses` : ''));
 
 // Prazo pelo CEP (pedido 2026-10-09): na área da entrega expressa da Grande
 // SP mostra "Chega hoje até as 21h" (até 13h) ou "Chega amanhã"; fora dela,
@@ -1089,7 +1095,7 @@ const escolherKit = (kit, rolar = false) => {
 </script>
 
 <template>
-    <Head :title="product.seo_title || product.nome_produto || product.name">
+    <Head :title="`${product.nome_produto || product.seo_title || product.name} | KazaKora`">
         <meta v-if="previa" head-key="robots" name="robots" content="noindex, nofollow">
     </Head>
 
@@ -1164,9 +1170,8 @@ const escolherKit = (kit, rolar = false) => {
                             <!-- Caixa de compra no formato da Mavo (tarefa 2656, print de 23/10 21h), com
                                  os números reais: vendidos, oferta no ar, nota, estoque e desconto do Pix. -->
                             <div class="condicao">
-                                <span class="cond-texto">Novo<template v-if="vendidosLegenda"> | {{ vendidosLegenda }}</template></span>
-                                <span class="tag-exclusivo">EXCLUSIVO</span>
-                                <span v-if="emOferta" class="tag-tempo">POR TEMPO LIMITADO!</span>
+                                <!-- T1.1 (04/12/2026): sem EXCLUSIVO e sem POR TEMPO LIMITADO fixos; só dado real. -->
+                                <span v-if="produtoNovo || vendidosLegenda" class="cond-texto"><template v-if="produtoNovo">Novo</template><template v-if="produtoNovo && vendidosLegenda"> | </template>{{ vendidosLegenda }}</span>
                             </div>
 
                             <!-- H1 com o nome do produto (auditoria 04/12/2026, SEO); a headline emocional vira o subtítulo. -->
@@ -1202,7 +1207,7 @@ const escolherKit = (kit, rolar = false) => {
                                  compra presente; o % é o maior desconto REAL entre os kits (de/por). -->
                             <div v-if="brinquedo" class="pb-bf pb-natal" data-oferta-produto>
                                 <div class="pb-bf-txt">
-                                    <span class="pb-natal-tag">{{ estoqueAcabando ? 'Estoque acabando' : 'Oferta de Natal' }}</span>
+                                    <span class="pb-natal-tag">Oferta de Natal</span>
                                     <b>Garanta o seu antes do Natal</b>
                                     <small>Ofertas de Natal<template v-if="maiorDescontoKits > 0">: até {{ maiorDescontoKits }}% OFF {{ variations.length ? 'nos kits' : 'neste brinquedo' }}</template></small>
                                 </div>
@@ -1217,7 +1222,7 @@ const escolherKit = (kit, rolar = false) => {
                                  faixa listrada, selo piscando, título e uma linha só (as faixas da oferta), presente à direita. -->
                             <div v-if="oferta && !brinquedo" class="oferta-bf" data-oferta-produto>
                                 <div class="oferta-bf-txt">
-                                    <span class="oferta-bf-tag">{{ oferta.tag || (estoqueAcabando ? 'Estoque acabando' : 'Oferta de Natal') }}</span>
+                                    <span class="oferta-bf-tag">{{ oferta.tag && !/estoque|acaband|limitad|exclusiv/i.test(oferta.tag) ? oferta.tag : 'Oferta de Natal' }}</span>
                                     <b>{{ oferta.titulo }}</b>
                                     <small v-if="oferta.faixas?.length">{{ oferta.faixas.map((faixa) => `${faixa.rotulo}: ${faixa.valor}`).join(' · ') }}</small>
                                     <small v-else-if="oferta.texto">{{ oferta.texto }}</small>
@@ -1304,7 +1309,7 @@ const escolherKit = (kit, rolar = false) => {
                                         class="opcao" :class="{ atual: variant.id === escolhida?.id, esgotada: variant.stock < 1 }"
                                         :aria-pressed="variant.id === escolhida?.id" :data-kzm="nomeKzm('variacao', variant.variation || variant.name)" @click="escolherVariacao(variant)">
                                         {{ variant.variation || variant.name }}
-                                        <small v-if="economiaVariacao(variant)" class="economia-variacao">{{ formatPrice(variant.final_price) }} · economize {{ formatPrice(economiaVariacao(variant)) }}</small>
+                                        <small v-if="economiaVariacao(variant)" class="economia-variacao">{{ formatPrice(Math.round(Number(variant.final_price) / unidadesDa(variant) * 100) / 100) }} cada · economize {{ formatPrice(economiaVariacao(variant)) }}</small>
                                     </button>
                                 </div>
                             </div>
@@ -1556,7 +1561,7 @@ const escolherKit = (kit, rolar = false) => {
                                             </template>
                                         </button>
                                     </div>
-                                    <span class="autor">{{ review.reviewer_display_name }}<template v-if="review.outra_loja"> · comprou o mesmo modelo em outro marketplace</template></span>
+                                    <span class="autor">{{ review.reviewer_display_name }}<template v-if="review.de_outra_loja"> · comprou o mesmo modelo em outro marketplace</template><template v-else-if="review.compra_verificada"> · Compra verificada · {{ review.origem_publica }}</template></span>
                                 </div>
                             </div>
                             <a href="#avaliacoes" class="prova-todas">Ver todas as {{ reviewsCount }} avaliações</a>
@@ -1629,6 +1634,7 @@ const escolherKit = (kit, rolar = false) => {
                                 <p>
                                     Você tem 7 dias após o recebimento para desistir da compra, com o frete da devolução por nossa conta e o estorno de 100% do valor pago.
                                 </p>
+                                <p data-garantia-secao><b>Garantia legal de 90 dias</b> contra defeito<template v-if="garantiaMeses > 0"> e <b>Garantia KazaKora de {{ garantiaMeses }} meses</b></template>.</p>
                             </div>
                         </section>
 
@@ -1682,7 +1688,9 @@ const escolherKit = (kit, rolar = false) => {
                                 <!-- Avaliação do mesmo modelo trazida de outro marketplace (outra_loja = 1 no banco):
                                      linha de origem para não parecer compra na KazaKora (OK do Lira 19/11, tarefa 4215). -->
                                 <!-- Página de brinquedo sem o selo "outro marketplace" (pedido do Lira 25/11/2026, para ver o cartão sem ele). -->
-                                <span v-if="review.outra_loja && !brinquedo" class="selo-outra-loja">Comprador do mesmo modelo em outro marketplace</span>
+                                <span v-if="review.de_outra_loja && !brinquedo" class="selo-outra-loja">Comprador do mesmo modelo em outro marketplace</span>
+                                <!-- T1.7 (04/12/2026): origem da avaliação; "Compra verificada" só para compra na KazaKora. -->
+                                <span v-else-if="review.compra_verificada && !brinquedo" class="selo-verificada"><i class="fas fa-circle-check" aria-hidden="true"></i> Compra verificada · {{ review.origem_publica }}</span>
                             </div>
                             <div class="nota-data">
                                 <span class="estrelas"><i v-for="n in 5" :key="n" :class="n <= review.rating ? 'fas fa-star' : 'far fa-star'"></i></span>
@@ -2333,6 +2341,7 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 .pd2 .especificacoes th { width: 42%; font-weight: 600; color: #4a4a4a; background: #fafafa; }
 .pd2 .compra .lead { margin: -4px 0 10px; font-size: 16px; line-height: 1.4; color: #4a4a4a; }
 .pd2 .economia-variacao { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; color: #0aac48; }
+.pd2 .selo-verificada { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 12px; font-weight: 600; color: #0a8a3c; }
 .pd2 .compra .a-vista { color: #4a4a4a; font-size: 15px; line-height: 1.35; }
 .pd2 .compra .a-vista b { color: #1c1c1c; font-weight: 700; }
 .dark .pd2 .compra .a-vista, .dark .pd2 .compra .a-vista b { color: var(--ink); }

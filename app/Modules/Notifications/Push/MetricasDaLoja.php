@@ -202,12 +202,15 @@ class MetricasDaLoja
         return ['valor' => $valor, 'anterior' => $anterior, 'variacao' => $variacao];
     }
 
+    /**
+     * Pela data da VENDA (04/12/2026, #4880): boleto, Pix pago mais tarde ou
+     * carrinho recuperado conta no dia do pagamento (Order::dataDaVendaSql).
+     */
     private function pagos(string $canal, Carbon $de, Carbon $ate)
     {
         return Order::filtrarCanal(Order::query()->vendaEfetiva(), $canal)
             ->whereIn('orders.status', ContributionMargin::REVENUE_STATUSES)
-            ->where('orders.created_at', '>=', $de)
-            ->where('orders.created_at', '<=', $ate);
+            ->vendidoEntre($de, $ate, ateInclusivo: true);
     }
 
     /** @return array{faturamento: float, pedidos: int, ticket: float|null} */
@@ -298,7 +301,7 @@ class MetricasDaLoja
         }
         $chave = fn ($quando) => $porHora ? Carbon::parse($quando)->format('H') : Carbon::parse($quando)->toDateString();
 
-        $this->pagos($canal, $inicio, $agora)->pluck('orders.created_at')
+        $this->pagos($canal, $inicio, $agora)->selectRaw(Order::dataDaVendaSql().' as vendido_em')->pluck('vendido_em')
             ->each(function ($quando) use (&$baldes, $chave) {
                 if (isset($baldes[$k = $chave($quando)])) {
                     $baldes[$k]['pedidos']++;
@@ -389,9 +392,11 @@ class MetricasDaLoja
         return Order::filtrarCanal(Order::query(), $canal)
             ->nonPurchaseReturn()
             ->with(['items' => fn ($q) => $q->select('id', 'order_id', 'product_name', 'quantity')->orderBy('id')])
-            ->latest('orders.created_at')->latest('orders.id')
+            // Venda paga depois (boleto, Pix tardio) sobe para o topo no dia
+            // do pagamento (04/12/2026, #4880).
+            ->orderByRaw(Order::dataDaVendaSql().' desc')->latest('orders.id')
             ->limit(10)
-            ->get(['orders.id', 'orders.total', 'orders.status', 'orders.created_at'])
+            ->get(['orders.id', 'orders.total', 'orders.status', 'orders.created_at', 'orders.pago_em'])
             ->map(fn (Order $o) => [
                 'id' => $o->id,
                 'total' => round((float) $o->total, 2),
@@ -399,6 +404,7 @@ class MetricasDaLoja
                 'status_rotulo' => self::STATUS[$o->status] ?? ucfirst((string) $o->status),
                 'pago' => in_array($o->status, ContributionMargin::REVENUE_STATUSES, true),
                 'criado_em' => $o->created_at?->toIso8601String(),
+                'pago_em' => $o->pago_em?->toIso8601String(),
                 'produto' => $o->items->first()?->product_name,
                 'itens' => (int) $o->items->sum('quantity'),
             ])

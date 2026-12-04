@@ -134,7 +134,7 @@ class DashboardAgentController extends Controller
         $revenueMonthByChannel = Order::query()
             ->nonPurchaseReturn()
             ->semAmostra()
-            ->where('created_at', '>=', $monthStart)
+            ->vendidoEntre($monthStart)
             ->whereIn('status', self::PAID_STATUSES)
             ->selectRaw(Order::canalSql().' as canal, SUM('.ContributionMargin::receitaSql().') as total')
             ->groupBy('canal')
@@ -143,7 +143,7 @@ class DashboardAgentController extends Controller
         $revenueTodayByChannel = Order::query()
             ->nonPurchaseReturn()
             ->semAmostra()
-            ->where('created_at', '>=', $today)
+            ->vendidoEntre($today)
             ->whereIn('status', self::PAID_STATUSES)
             ->selectRaw(Order::canalSql().' as canal, SUM('.ContributionMargin::receitaSql().') as total')
             ->groupBy('canal')
@@ -152,7 +152,7 @@ class DashboardAgentController extends Controller
         $salesMonthByChannel = Order::query()
             ->nonPurchaseReturn()
             ->semAmostra()
-            ->where('created_at', '>=', $monthStart)
+            ->vendidoEntre($monthStart)
             ->whereIn('status', self::PAID_STATUSES)
             ->selectRaw(Order::canalSql().' as canal, COUNT(*) as total')
             ->groupBy('canal')
@@ -161,7 +161,7 @@ class DashboardAgentController extends Controller
         $ordersTodayByChannel = Order::query()
             ->nonPurchaseReturn()
             ->semAmostra()
-            ->where('created_at', '>=', $today)
+            ->vendidoEntre($today)
             ->whereIn('status', self::PAID_STATUSES)
             ->selectRaw(Order::canalSql().' as canal, COUNT(*) as total')
             ->groupBy('canal')
@@ -301,23 +301,26 @@ class DashboardAgentController extends Controller
         // 'subtotal' é o valor real dos produtos, o mesmo que aparece no
         // Seller Center do canal — ver comentário completo em
         // FinancialDashboardController::index().
+        // Data da venda, não created_at (04/12/2026, #4880): pedido do site
+        // pago depois (boleto, Pix tardio, carrinho recuperado) conta no dia
+        // do pagamento — ver Order::dataDaVendaSql().
         $revenueToday = (float) Order::query()->vendaEfetiva()
-            ->where('created_at', '>=', $today)
+            ->vendidoEntre($today)
             ->whereIn('status', self::PAID_STATUSES)
             ->sum(DB::raw(ContributionMargin::receitaSql()));
 
         $revenueYesterday = (float) Order::query()->vendaEfetiva()
-            ->whereBetween('created_at', [$yesterday, $today])
+            ->vendidoEntre($yesterday, $today)
             ->whereIn('status', self::PAID_STATUSES)
             ->sum(DB::raw(ContributionMargin::receitaSql()));
 
         $revenueMonth = (float) Order::query()->vendaEfetiva()
-            ->where('created_at', '>=', $monthStart)
+            ->vendidoEntre($monthStart)
             ->whereIn('status', self::PAID_STATUSES)
             ->sum(DB::raw(ContributionMargin::receitaSql()));
 
         $revenueMonthPrev = (float) Order::query()->vendaEfetiva()
-            ->whereBetween('created_at', [$prevMonthStart, $prevMonthToDate])
+            ->vendidoEntre($prevMonthStart, $prevMonthToDate, ateInclusivo: true)
             ->whereIn('status', self::PAID_STATUSES)
             ->sum(DB::raw(ContributionMargin::receitaSql()));
 
@@ -343,13 +346,13 @@ class DashboardAgentController extends Controller
 
         $salesToday = Order::query()
             ->vendaEfetiva()
-            ->where('created_at', '>=', $today)
+            ->vendidoEntre($today)
             ->whereIn('status', $vendaCapturada)
             ->count();
 
         $salesYesterday = Order::query()
             ->vendaEfetiva()
-            ->whereBetween('created_at', [$yesterday, $today])
+            ->vendidoEntre($yesterday, $today)
             ->whereIn('status', $vendaCapturada)
             ->count();
 
@@ -496,7 +499,7 @@ class DashboardAgentController extends Controller
             ->with(['items:id,order_id,product_name,quantity'])
             ->latest('id')
             ->limit(100)
-            ->get(['id', 'external_order_id', 'status', 'shipping_name', 'total', 'created_at']);
+            ->get(['id', 'external_order_id', 'status', 'shipping_name', 'total', 'created_at', 'pago_em']);
 
         $fees = OrderChannelFee::query()
             ->whereIn('order_id', $orders->pluck('id'))
@@ -528,6 +531,7 @@ class DashboardAgentController extends Controller
                 'net_amount' => $fee ? $fee->netAmount() : null,
                 'shipping_method' => $shipments->get($order->id)?->shipping_method,
                 'created_at' => $order->created_at,
+                'pago_em' => $order->pago_em,
             ];
         });
 
@@ -863,7 +867,7 @@ class DashboardAgentController extends Controller
             ->whereDoesntHave('channelShipment', $ehFull)
             ->whereDoesntHave('channelShipment', fn ($query) => $query->jaSaiu())
             ->where(function ($query) use ($actionableSince) {
-                $query->where('created_at', '>=', $actionableSince)
+                $query->vendidoEntre($actionableSince)
                     ->orWhereHas('channelShipment', function ($query) {
                         $query->whereNotNull('scheduled_for');
                     });
@@ -1295,6 +1299,12 @@ class DashboardAgentController extends Controller
             // de deixar o operador esperando uma etiqueta que não vem.
             'logistics_block' => $this->bloqueioLogistico($order),
             'created_at' => $order->created_at,
+            // Data da VENDA (04/12/2026, #4880): o KoraSync já usa este campo,
+            // quando vem, em vez do created_at para dividir "hoje" e
+            // "atrasados" e ordenar a fila. Pedido do site pago depois (boleto
+            // gerado em 01/12 e pago em 04/12) é venda de hoje, não atrasado.
+            'created_at_marketplace' => $order->dataDaVenda(),
+            'pago_em' => $order->pago_em,
             // Null pra pedido normal (sem entrega programada). Presente ⇒
             // KoraSync trata como "venda agendada" — 3º estado do botão
             // (ver OrderQueueCardViewModel.IsAwaitingLabel).

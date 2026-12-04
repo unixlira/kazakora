@@ -23,6 +23,34 @@ class Product extends Model
 {
     use Auditable, HasFactory, SoftDeletes;
 
+    /**
+     * Origem do envio (pedido do Lira 04/12/2026): estoque local sai do
+     * galpão com o prazo normal da loja; dropshipping é comprado no
+     * fornecedor a cada venda (prazo do fornecedor, botão "Comprar no
+     * fornecedor" e rastreio internacional no pedido).
+     */
+    public const ORIGEM_ESTOQUE_LOCAL = 'estoque_local';
+
+    public const ORIGEM_DROPSHIPPING = 'dropshipping';
+
+    public const ORIGENS_ENVIO = [self::ORIGEM_ESTOQUE_LOCAL, self::ORIGEM_DROPSHIPPING];
+
+    /**
+     * Vem do fornecedor? Produto carregado sem a coluna (select parcial)
+     * é buscado de novo, para um select antigo não virar estoque local.
+     */
+    public static function ehDropshipping(?self $produto): bool
+    {
+        if (! $produto) {
+            return false;
+        }
+        if (! array_key_exists('origem_envio', $produto->getAttributes()) && $produto->id) {
+            $produto = static::query()->withTrashed()->find($produto->id, ['id', 'origem_envio']) ?? $produto;
+        }
+
+        return $produto->origem_envio === self::ORIGEM_DROPSHIPPING;
+    }
+
     protected $fillable = [
         'category_id',
         'parent_product_id',
@@ -61,6 +89,7 @@ class Product extends Model
         'repasse_marketplace_fornecedor',
         'prazo_fornecedor_min',
         'prazo_fornecedor_max',
+        'origem_envio',
         'discount_percentage',
         'discount_amount',
         'checkout_discount_percentage',

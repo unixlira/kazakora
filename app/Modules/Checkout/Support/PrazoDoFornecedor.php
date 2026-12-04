@@ -15,13 +15,18 @@ use Illuminate\Support\Carbon;
  * mesma regra dos Correios (DiaDeEntrega::correios: pula fim de semana e
  * feriados). No carrinho vale o maior prazo entre os itens. Sem o campo,
  * nada muda.
+ *
+ * Desde 04/12/2026 só vale para produto com origem_envio = dropshipping:
+ * estoque local usa o prazo normal da loja, mesmo com o prazo preenchido
+ * (fica guardado para quando voltar a comprar no fornecedor).
  */
 class PrazoDoFornecedor
 {
     public function __construct(private readonly DiaDeEntrega $dias) {}
 
     /**
-     * Prazo do produto ou, vazio nele, do pai das variações.
+     * Prazo do produto ou, vazio nele, do pai das variações. Null se o
+     * produto não for dropshipping.
      *
      * @return array{min: int, max: int}|null
      */
@@ -32,8 +37,15 @@ class PrazoDoFornecedor
         }
 
         // Produto carregado sem as colunas (select parcial): busca de novo.
-        if (! array_key_exists('prazo_fornecedor_min', $produto->getAttributes()) && $produto->id) {
-            $produto = Product::query()->withTrashed()->find($produto->id, ['id', 'parent_product_id', 'prazo_fornecedor_min', 'prazo_fornecedor_max']) ?? $produto;
+        $atributos = $produto->getAttributes();
+        if ((! array_key_exists('prazo_fornecedor_min', $atributos) || ! array_key_exists('origem_envio', $atributos)) && $produto->id) {
+            $produto = Product::query()->withTrashed()->find($produto->id, ['id', 'parent_product_id', 'prazo_fornecedor_min', 'prazo_fornecedor_max', 'origem_envio']) ?? $produto;
+        }
+
+        // Só dropshipping promete o prazo do fornecedor (04/12/2026): estoque
+        // local sai do galpão com o prazo normal, mesmo com o prazo guardado.
+        if (! Product::ehDropshipping($produto)) {
+            return null;
         }
 
         $prazo = self::normalizar($produto->prazo_fornecedor_min, $produto->prazo_fornecedor_max);

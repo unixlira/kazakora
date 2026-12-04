@@ -5,6 +5,7 @@ namespace App\Services\Meta;
 use App\Models\User;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Checkout\Models\Order;
+use App\Support\DescontoPix;
 use App\Support\PixelMeta;
 use App\Support\Privacidade\Cookies;
 use Illuminate\Http\Request;
@@ -196,7 +197,47 @@ class ConversoesMeta
             'content_type' => 'product',
             'content_ids' => [(string) $product->id],
             'contents' => [['id' => (string) $product->id, 'quantity' => $quantidade, 'item_price' => $preco]],
+            'num_items' => $quantidade,
         ]);
+    }
+
+    /**
+     * ViewContent do servidor (T0.1, 04/12/2026), com o event_id que a página
+     * do produto mandou ao Pixel (pixelMeta.js → POST /meta/evento). Valor no
+     * Pix, o mesmo preco_pix que a página mostra e manda ao Pixel.
+     */
+    public function eventoViewContent(Request $request, Product $product, string $eventId): array
+    {
+        return $this->evento('ViewContent', $eventId, now()->getTimestamp(), $this->contextoDaRequisicao($request), $this->dadosDoCliente($request->user()), [
+            'value' => self::precoPixDoProduto($product),
+            'currency' => 'BRL',
+            'content_type' => 'product',
+            'content_ids' => [(string) $product->id],
+            'content_name' => $product->name,
+        ]);
+    }
+
+    /** Preço no Pix da unidade (DescontoPix); sem desconto Pix, o preço final. */
+    public static function precoPixDoProduto(Product $product): float
+    {
+        return round((float) (DescontoPix::precoPix($product) ?? $product->final_price), 2);
+    }
+
+    /**
+     * AddPaymentInfo do servidor (T0.1, 04/12/2026): forma de pagamento
+     * escolhida no checkout. Valor e produtos vêm da tela (o total depende de
+     * frete e cupom já calculados lá); só servem à medição da Meta.
+     *
+     * @param  array<int, string>  $contentIds
+     */
+    public function eventoAddPaymentInfo(Request $request, float $valor, array $contentIds, string $eventId): array
+    {
+        return $this->evento('AddPaymentInfo', $eventId, now()->getTimestamp(), $this->contextoDaRequisicao($request), $this->dadosDoCliente($request->user()), array_filter([
+            'value' => round($valor, 2),
+            'currency' => 'BRL',
+            'content_type' => $contentIds !== [] ? 'product' : null,
+            'content_ids' => $contentIds !== [] ? $contentIds : null,
+        ], fn ($campo) => $campo !== null));
     }
 
     /**

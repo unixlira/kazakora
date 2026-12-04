@@ -87,17 +87,25 @@ export function rastrearPagina(page, { imediato = false } = {}) {
 
     const { component, props } = page;
     if (component.startsWith('Catalog/ProductDetail') && props.product) {
+        // T0.1 (04/12/2026): valor no Pix (preco_pix, o que a página destaca) e
+        // o mesmo event_id no Pixel e no servidor (POST /meta/evento), que
+        // calcula o valor de novo pelo produto. content_ids = id do produto,
+        // o mesmo g:id do feed do catálogo (GoogleMerchantFeedController).
+        const eventId = novoEventId();
         window.fbq('track', 'ViewContent', {
             content_type: 'product',
             content_ids: [String(props.product.id)],
             content_name: props.product.name,
-            value: numero(props.product.final_price),
+            value: numero(props.product.preco_pix ?? props.product.final_price),
             currency: 'BRL',
-        });
+        }, { eventID: eventId });
+        enviarAoServidor({ evento: 'ViewContent', event_id: eventId, product_id: props.product.id });
     } else if (component === 'Checkout/CheckoutV2' && props.items?.length) {
+        const contents = itens(props.items);
         window.fbq('track', 'InitiateCheckout', {
             content_type: 'product',
-            contents: itens(props.items),
+            content_ids: [...new Set(contents.map((c) => c.id))],
+            contents,
             num_items: props.items.reduce((t, i) => t + Number(i.quantity ?? 1), 0),
             value: numero(props.subtotal),
             currency: 'BRL',
@@ -105,6 +113,22 @@ export function rastrearPagina(page, { imediato = false } = {}) {
     } else if (component === 'Checkout/Confirmation' && props.metaPurchase) {
         rastrearPurchase(props.metaPurchase);
     }
+}
+
+// Evento que o servidor também manda à API de Conversões (ViewContent e
+// AddPaymentInfo, T0.1 04/12/2026), com o event_id gerado aqui: a Meta junta
+// os dois. O servidor só manda com o OK de cookies. Nunca atrapalha a página.
+function enviarAoServidor(corpo) {
+    try {
+        const xsrf = decodeURIComponent((document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/) ?? [])[1] ?? '');
+        fetch('/meta/evento', {
+            method: 'POST',
+            credentials: 'same-origin',
+            keepalive: true,
+            headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'X-Requested-With': 'XMLHttpRequest', 'X-XSRF-TOKEN': xsrf },
+            body: JSON.stringify(corpo),
+        }).catch(() => {});
+    } catch (e) { /* rastreio é bônus */ }
 }
 
 // event_id dos eventos de clique: o mesmo vai ao Pixel e ao servidor (API de
@@ -125,9 +149,25 @@ export function rastrearAddToCart({ id, preco, quantidade = 1 }, eventId) {
         content_type: 'product',
         content_ids: [String(id)],
         contents: [{ id: String(id), quantity: qtd, item_price: numero(preco) }],
+        num_items: qtd,
         value: numero(Number(preco ?? 0) * qtd),
         currency: 'BRL',
     }, { eventID: eventId });
+}
+
+// AddPaymentInfo (T0.1, 04/12/2026): forma de pagamento escolhida no
+// checkout. Quem chama evita repetir a mesma forma na mesma tela. Mesmo
+// event_id no Pixel e no servidor (que só manda com o OK de cookies).
+export function rastrearAddPaymentInfo({ metodo, valor, ids = [] }) {
+    if (!liberado || !window.fbq) return;
+    const eventId = novoEventId();
+    const contentIds = [...new Set((ids ?? []).filter((id) => id != null).map(String))];
+    window.fbq('track', 'AddPaymentInfo', {
+        ...(contentIds.length ? { content_type: 'product', content_ids: contentIds } : {}),
+        value: numero(valor),
+        currency: 'BRL',
+    }, { eventID: eventId });
+    enviarAoServidor({ evento: 'AddPaymentInfo', event_id: eventId, metodo, valor: numero(valor), content_ids: contentIds });
 }
 
 // Purchase só com o pagamento APROVADO (modal do checkout ou página de

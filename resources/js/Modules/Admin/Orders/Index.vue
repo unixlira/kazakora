@@ -12,6 +12,24 @@ import { shippingBadge } from './envio';
 
 const { can } = usePermissions();
 
+// Origem do envio (04/12/2026): Dropshipping em laranja, com o atalho para
+// comprar no fornecedor; Estoque local em cinza.
+const origemEnvioTag = (pedido) => {
+    const origem = pedido.origem_envio;
+    if (!origem) return null;
+    if (origem.tipo !== 'dropshipping') {
+        return h('span', { class: 'mt-0.5 inline-block rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300', 'data-origem-envio': 'estoque_local' }, 'Estoque local');
+    }
+    return h('div', { class: 'mt-0.5 flex flex-wrap items-center gap-1' }, [
+        h('span', { class: 'rounded bg-orange-100 px-1.5 py-0.5 text-[10px] font-semibold text-orange-700 dark:bg-orange-900/40 dark:text-orange-300', 'data-origem-envio': 'dropshipping' }, 'Dropshipping'),
+        ...(origem.links ?? []).map((link) => h('a', {
+            href: link, target: '_blank', rel: 'noopener noreferrer',
+            class: 'text-[10px] font-semibold text-orange-700 underline',
+            onClick: (e) => e.stopPropagation(),
+        }, 'Comprar')),
+    ]);
+};
+
 const props = defineProps({
     orders: {
         type: [Array, Object],
@@ -157,6 +175,7 @@ const columns = [
             return h('div', {}, [
                 h('div', { class: 'tabular-nums' }, formatPrice(row.original.total)),
                 h('div', { class: 'text-xs text-slate-400' }, `${itens} ${itens === 1 ? 'item' : 'itens'}`),
+                origemEnvioTag(row.original),
             ]);
         },
     },
@@ -391,6 +410,7 @@ const formatDate = (value) => new Date(value).toLocaleDateString('pt-BR');
                         <div class="shrink-0 text-right">
                             <div class="text-lg font-bold tabular-nums">{{ formatPrice(order.total) }}</div>
                             <div class="text-xs text-slate-400">{{ Number(order.items_count ?? 0) }} {{ Number(order.items_count ?? 0) === 1 ? 'item' : 'itens' }}</div>
+                            <component :is="() => origemEnvioTag(order)" />
                         </div>
                     </div>
 

@@ -46,7 +46,7 @@ class RastreioInternacionalTest extends TestCase
             'subtotal' => 100, 'shipping_cost' => 0, 'total' => 100,
         ]);
         $produto = Product::factory()->create($dropshipping
-            ? ['fornecedor' => 'AliExpress loja X', 'fornecedor_link' => 'https://pt.aliexpress.com/item/1.html']
+            ? ['fornecedor' => 'AliExpress loja X', 'fornecedor_link' => 'https://pt.aliexpress.com/item/1.html', 'origem_envio' => Product::ORIGEM_DROPSHIPPING]
             : ['fornecedor' => null, 'fornecedor_link' => null]);
         $order->items()->create(['product_id' => $produto->id, 'product_name' => 'Comedouro', 'product_price' => 100, 'quantity' => 1, 'subtotal' => 100, 'item_type' => OrderItem::TYPE_PRODUCT]);
 

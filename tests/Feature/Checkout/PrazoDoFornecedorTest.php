@@ -106,7 +106,7 @@ class PrazoDoFornecedorTest extends TestCase
 
     private function doFornecedor(int $min = 10, int $max = 20): Product
     {
-        return $this->produto(['prazo_fornecedor_min' => $min, 'prazo_fornecedor_max' => $max]);
+        return $this->produto(['prazo_fornecedor_min' => $min, 'prazo_fornecedor_max' => $max, 'origem_envio' => Product::ORIGEM_DROPSHIPPING]);
     }
 
     public function test_datas_contam_dias_uteis_a_partir_de_hoje_sem_fim_de_semana_e_feriado(): void
@@ -136,7 +136,7 @@ class PrazoDoFornecedorTest extends TestCase
     public function test_variacao_herda_o_prazo_do_pai_e_carrinho_usa_o_maior(): void
     {
         $pai = $this->doFornecedor(10, 20);
-        $variacao = $this->produto(['parent_product_id' => $pai->id]);
+        $variacao = $this->produto(['parent_product_id' => $pai->id, 'origem_envio' => Product::ORIGEM_DROPSHIPPING]);
         $outro = $this->doFornecedor(7, 25);
 
         $this->assertSame(['min' => 10, 'max' => 20], PrazoDoFornecedor::doProduto($variacao->fresh()));
@@ -257,6 +257,14 @@ class PrazoDoFornecedorTest extends TestCase
 
         $this->get('/produtos/'.$comum->slug)->assertOk()
             ->assertInertia(fn (AssertableInertia $page) => $page->where('prazosFornecedor', null));
+
+        // Estoque local (04/12/2026): o prazo fica guardado, a página usa o prazo normal.
+        $produto->update(['origem_envio' => Product::ORIGEM_ESTOQUE_LOCAL]);
+        $this->get('/produtos/'.$produto->slug)->assertOk()
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('prazosFornecedor', null));
+        $this->getJson('/frete/prazo?cep=01310100&produto='.$produto->id)->assertOk()
+            ->assertJsonPath('prazo_fornecedor', null)
+            ->assertJsonPath('entregas.0.nome', 'Entrega Rápida');
     }
 
     public function test_admin_grava_o_prazo_do_fornecedor(): void

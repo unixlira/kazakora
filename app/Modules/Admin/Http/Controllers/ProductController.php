@@ -67,7 +67,7 @@ class ProductController extends Controller
         // marca, modelo e descrição costumam ser idênticos entre
         // variações; cor/preço/estoque não (ficam em branco de propósito).
         $parent = $request->integer('parent_product_id')
-            ? Product::query()->find($request->integer('parent_product_id'), ['id', 'name', 'category_id', 'brand', 'model', 'description', 'checkout_discount_percentage', 'checkout_discount_amount'])
+            ? Product::query()->find($request->integer('parent_product_id'), ['id', 'name', 'category_id', 'brand', 'model', 'description', 'checkout_discount_percentage', 'checkout_discount_amount', 'origem_envio'])
             : null;
 
         return Inertia::render('Admin/Products/Create', [
@@ -133,6 +133,11 @@ class ProductController extends Controller
         }
 
         $validated['slug'] = $this->uniqueSlug($validated['name']);
+
+        // Variação nova sem origem escolhida herda a do pai (04/12/2026).
+        if (! isset($validated['origem_envio']) && $validated['parent_product_id']) {
+            $validated['origem_envio'] = Product::query()->whereKey($validated['parent_product_id'])->value('origem_envio') ?? Product::ORIGEM_ESTOQUE_LOCAL;
+        }
 
         // Sem categoria no envio (cadastro pela API/teste) vale como nenhuma.
         $category = ! empty($validated['category_id'])
@@ -279,8 +284,15 @@ class ProductController extends Controller
             $validated['sku'] = strtoupper(trim($validated['sku']));
         }
 
+        $origemAntes = $product->origem_envio;
         $product->update($validated);
         $this->gerarConteudoAnuncioDepois($product);
+
+        // Origem do envio trocada no pai vale para as variações (04/12/2026);
+        // depois dá para trocar uma variação sozinha na tela dela.
+        if (! $product->parent_product_id && isset($validated['origem_envio']) && $validated['origem_envio'] !== $origemAntes) {
+            $product->children()->update(['origem_envio' => $validated['origem_envio']]);
+        }
 
         // $product->stock aqui já é o valor ATUAL do banco (route model
         // binding busca fresco no início desta requisição, e $validated
@@ -408,6 +420,8 @@ class ProductController extends Controller
             // "Chega entre DD/MM e DD/MM" por ele (PrazoDoFornecedor). Vazio = prazo normal.
             'prazo_fornecedor_min' => ['nullable', 'integer', 'min:1', 'max:180'],
             'prazo_fornecedor_max' => ['nullable', 'integer', 'min:1', 'max:180'],
+            // Origem do envio (04/12/2026): estoque local ou dropshipping. Ausente = não muda.
+            'origem_envio' => ['sometimes', 'required', Rule::in(Product::ORIGENS_ENVIO)],
             // "Desconto Site (%)" e "Desconto Checkout (%)" (Pix), pedido 2026-10-18.
             'discount_percentage' => ['nullable', 'numeric', 'min:0', 'max:100'],
             // "Desconto Site" em valor fixo (R$), no lugar do % (pedido 2026-10-18).

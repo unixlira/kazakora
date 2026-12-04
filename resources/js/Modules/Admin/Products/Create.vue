@@ -36,6 +36,8 @@ const form = useForm({
     fornecedor_link: '',
     prazo_fornecedor_min: '',
     prazo_fornecedor_max: '',
+    // Variação nova começa com a origem do envio do pai (04/12/2026).
+    origem_envio: props.parent?.origem_envio ?? 'estoque_local',
     discount_percentage: null,
     discount_amount: null,
     checkout_discount_percentage: props.parent?.checkout_discount_percentage ?? null,
@@ -65,7 +67,7 @@ const submit = () => {
         </div>
 
         <div class="mt-6">
-            <ProductForm :form="form" :categories="categories" submit-label="Criar produto" @submit="submit" />
+            <ProductForm :form="form" :categories="categories" :e-variacao="Boolean(parent)" submit-label="Criar produto" @submit="submit" />
         </div>
     </AdminLayout>
 </template>

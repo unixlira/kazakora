@@ -2,6 +2,7 @@
 
 namespace App\Modules\Checkout\Rastreio;
 
+use App\Modules\Catalog\Models\Product;
 use App\Modules\Checkout\Jobs\RegistrarRastreioInternacionalJob;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\RastreioInternacional;
@@ -18,19 +19,13 @@ use Throwable;
  * webhook e, de reserva, pelo comando rastreio:internacional 2x/dia. A tela
  * do cliente só lê o cache (rastreios_internacionais).
  *
- * Cota (17TRACK grátis ≈ 100/mês): só registra código de pedido do site que
- * tem produto de fornecedor estrangeiro, ou código que o rastreio de hoje
- * (Correios, Melhor Envio) não cobre; o colado no admin sempre registra. E
+ * Cota (17TRACK grátis ≈ 100/mês): só registra sozinho código de pedido do
+ * site com produto de dropshipping (origem_envio, 04/12/2026); o colado no
+ * admin sempre registra. E
  * para de registrar ao chegar em services.seventeen_track.cota_mes no mês.
  */
 class RastreiosInternacionais
 {
-    /** Fornecedor estrangeiro / marketplace de dropshipping no cadastro do produto. */
-    private const FORNECEDOR_ESTRANGEIRO = '/ali\s*express|aliexpress|alibaba|cainiao|temu|shein|dhgate|banggood|1688\.com|taobao|cjdropshipping|\bcj\b/i';
-
-    /** Código nacional dos Correios (o rastreio de hoje já cobre). */
-    private const CORREIOS_NACIONAL = '/^[A-Z]{2}\d{9}BR$/';
-
     public function __construct(private readonly ProvedorDeRastreio $provedor) {}
 
     public function ligado(): bool
@@ -43,29 +38,36 @@ class RastreiosInternacionais
         return strtoupper(preg_replace('/\s+/', '', (string) $codigo));
     }
 
-    public static function temFornecedorEstrangeiro(Order $order): bool
+    /**
+     * Pedido com item de dropshipping (origem_envio no produto, 04/12/2026).
+     * Antes era deduzido do texto do fornecedor (AliExpress, Temu...).
+     */
+    public static function temDropshipping(Order $order): bool
     {
         $order->loadMissing('items.product');
 
-        return $order->items->contains(function ($item) {
-            $produto = $item->product;
-
-            return $produto && preg_match(self::FORNECEDOR_ESTRANGEIRO, ($produto->fornecedor ?? '').' '.($produto->fornecedor_link ?? ''));
-        });
+        return $order->items->contains(fn ($item) => Product::ehDropshipping($item->product));
     }
 
-    /** Vale gastar cota com este código neste pedido. */
+    /** Nome antigo, mantido para quem ainda chama. */
+    public static function temFornecedorEstrangeiro(Order $order): bool
+    {
+        return self::temDropshipping($order);
+    }
+
+    /**
+     * Vale gastar cota com este código neste pedido: só pedido do site com
+     * item de dropshipping (04/12/2026). Estoque local sai pelos Correios ou
+     * Melhor Envio, que o rastreio de hoje já cobre.
+     */
     public function deveAcompanhar(Order $order, string $codigo): bool
     {
         $codigo = self::normalizar($codigo);
         if ($codigo === '' || $order->origin !== Order::ORIGIN_STORE) {
             return false;
         }
-        if (self::temFornecedorEstrangeiro($order)) {
-            return true;
-        }
 
-        return ! preg_match(self::CORREIOS_NACIONAL, $codigo) && ! $order->melhorEnvioEnvio()->exists();
+        return self::temDropshipping($order);
     }
 
     /**

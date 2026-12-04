@@ -110,6 +110,9 @@ class OrderController extends Controller
                 'melhorEnvioEnvio',
                 // Tipo de envio (Flex, Mercado Envios, Full...) na coluna Envios.
                 'channelShipment:id,order_id,channel,shipping_method',
+                // Origem do envio dos itens (04/12/2026): etiqueta Estoque local / Dropshipping.
+                'items:id,order_id,product_id',
+                'items.product:id,origem_envio,fornecedor_link',
             ])
             ->withCount('items')
             // 'loja' = só kazakora.com; FerraKora/Beauty Kora pelo site_origem;
@@ -136,6 +139,8 @@ class OrderController extends Controller
                 $order->setAttribute('shipping_type_label', $envio['label']);
                 $order->setAttribute('shipping_type_short', $envio['curto']);
                 $order->unsetRelation('channelShipment');
+                $order->setAttribute('origem_envio', self::origemEnvioDoPedido($order));
+                $order->unsetRelation('items');
 
                 return $order;
             });
@@ -157,6 +162,28 @@ class OrderController extends Controller
         ]);
     }
 
+    /**
+     * Resumo da origem do envio para a lista (04/12/2026): 'dropshipping' se
+     * algum item vem do fornecedor (com os links para comprar), senão
+     * 'estoque_local'; null sem item ligado a produto.
+     *
+     * @return array{tipo: string, links: list<string>}|null
+     */
+    private static function origemEnvioDoPedido(Order $order): ?array
+    {
+        $produtos = $order->items->pluck('product')->filter();
+        if ($produtos->isEmpty()) {
+            return null;
+        }
+
+        $drop = $produtos->filter(fn (Product $p) => $p->origem_envio === Product::ORIGEM_DROPSHIPPING);
+
+        return [
+            'tipo' => $drop->isNotEmpty() ? Product::ORIGEM_DROPSHIPPING : Product::ORIGEM_ESTOQUE_LOCAL,
+            'links' => $drop->pluck('fornecedor_link')->filter(fn ($link) => preg_match('#^https?://#i', (string) $link))->unique()->values()->all(),
+        ];
+    }
+
     private function dataDoFiltro(mixed $valor): ?Carbon
     {
         if (! is_string($valor) || ! preg_match('/^\d{4}-\d{2}-\d{2}$/', $valor)) {
@@ -172,7 +199,7 @@ class OrderController extends Controller
 
     public function show(Order $order, CancelamentoDoPedido $cancelamento): Response
     {
-        $order->load(['items.product:id,sku,name,variation,price,discount_percentage,discount_amount,stock,is_active', 'user:id,name,email,phone,cpf', 'invoice', 'channelShipment', 'latestCorreiosPrePostagem'])
+        $order->load(['items.product:id,sku,name,variation,price,discount_percentage,discount_amount,stock,is_active,origem_envio,fornecedor_link', 'user:id,name,email,phone,cpf', 'invoice', 'channelShipment', 'latestCorreiosPrePostagem'])
             ->loadSum('items as units_count', 'quantity');
 
         $selectedProductIds = $order->items
@@ -868,6 +895,12 @@ class OrderController extends Controller
                 'id' => $item->id,
                 'nome' => $item->product_name,
                 'sku' => $item->product?->sku,
+                // Origem do envio (04/12/2026): etiqueta no item e, se for
+                // dropshipping, o botão "Comprar no fornecedor".
+                'origem_envio' => $item->product ? ($item->product->origem_envio ?? Product::ORIGEM_ESTOQUE_LOCAL) : null,
+                'fornecedor_link' => Product::ehDropshipping($item->product) && preg_match('#^https?://#i', (string) $item->product->fornecedor_link)
+                    ? $item->product->fornecedor_link
+                    : null,
                 'variacao' => $item->product?->variation,
                 'anuncio_no_canal' => $item->external_item_id,
                 'variacao_no_canal' => $item->external_model_id,

@@ -1687,7 +1687,7 @@ const escolherKit = (kit, rolar = false) => {
                             <div class="autor"><i class="fas fa-user"></i> {{ review.reviewer_display_name }}
                                 <!-- 04/12/2026: o selo "Comprador do mesmo modelo em outro marketplace" saiu de todas as avaliações (pedido do Lira). -->
                                 <!-- T1.7 (04/12/2026): origem da avaliação; "Compra verificada" só para compra na KazaKora. -->
-                                <span v-else-if="review.compra_verificada && !brinquedo" class="selo-verificada"><i class="fas fa-circle-check" aria-hidden="true"></i> Compra verificada · {{ review.origem_publica }}</span>
+                                <span v-if="review.compra_verificada && !review.de_outra_loja && !brinquedo" class="selo-verificada"><i class="fas fa-circle-check" aria-hidden="true"></i> Compra verificada · {{ review.origem_publica }}</span>
                             </div>
                             <div class="nota-data">
                                 <span class="estrelas"><i v-for="n in 5" :key="n" :class="n <= review.rating ? 'fas fa-star' : 'far fa-star'"></i></span>

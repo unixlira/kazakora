@@ -57,7 +57,8 @@ class CheckoutYampiTest extends TestCase
 
         $this->patchJson("/finalizacao/itens/{$comprado->id}", ['quantity' => 2])->assertJson(['ok' => true, 'quantity' => 2]);
 
-        $this->assertSame([$noCarrinho->id => 1], session('cart'));
+        // O carrinho fica como estava (com o produto do Comprar guardado, 2026-12-04).
+        $this->assertEquals([$noCarrinho->id => 1, $comprado->id => 1], session('cart'));
         $this->get('/finalizacao')->assertInertia(fn (AssertableInertia $page) => $page
             ->has('items', 1)
             ->where('items.0.product.id', $comprado->id)

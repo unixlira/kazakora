@@ -229,7 +229,7 @@ onBeforeUnmount(() => observador?.disconnect());
                  produtos dos anúncios ativos da Meta e 3 sorteados do dia (VitrineHome::ofertas).
                  "Termina em" só quando há Oferta Relâmpago no ar. -->
             <SecaoProdutos titulo="Ofertas Relâmpago" :produtos="vitrine.ofertas" carrossel centro
-                subtitulo="Preço baixo por tempo limitado. Quando acabar, acabou."
+                :subtitulo="vitrine.ofertasTerminamEm ? 'Ofertas por tempo limitado e os destaques da KazaKora hoje.' : 'Os destaques da KazaKora hoje.'"
                 :favorite-ids="favoriteIds" :reviewable-product-ids="reviewableProductIds" :reviewed-product-ids="reviewedProductIds">
                 <template #titulo>
                     <TituloRelampago centro :relogio="!!vitrine.ofertasTerminamEm" />

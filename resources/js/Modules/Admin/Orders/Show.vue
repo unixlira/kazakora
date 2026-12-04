@@ -378,6 +378,8 @@ const temEtiquetaOriginal = computed(() =>
 const checkLabelForm = useForm({});
 
 // Código do fornecedor estrangeiro (AliExpress/Cainiao) colado à mão (28/11/2026).
+// Campo do rastreio internacional só com item de dropshipping (ou código já salvo), 04/12/2026.
+const temDropshipping = computed(() => (props.detalhe?.itens ?? []).some((item) => item.origem_envio === 'dropshipping'));
 const internacionalForm = useForm({ codigo: '' });
 const salvarInternacional = () => {
     internacionalForm.post(`/admin/pedidos/${props.order.id}/rastreio-internacional`, {
@@ -457,6 +459,15 @@ const cancelInvoice = () => {
                                     <td class="py-2 pr-3">
                                         <div class="font-medium">{{ item.nome }}</div>
                                         <div v-if="item.variacao" class="text-xs text-slate-500">Variação: {{ item.variacao }}</div>
+                                        <!-- Origem do envio (04/12/2026): de onde sai este item. -->
+                                        <div v-if="item.origem_envio" class="mt-1 flex flex-wrap items-center gap-2" :data-origem-envio="item.origem_envio">
+                                            <span v-if="item.origem_envio === 'dropshipping'" class="rounded bg-orange-100 px-1.5 py-0.5 text-[11px] font-semibold text-orange-700 dark:bg-orange-900/40 dark:text-orange-300">Dropshipping</span>
+                                            <span v-else class="rounded bg-emerald-50 px-1.5 py-0.5 text-[11px] font-semibold text-emerald-700 dark:bg-emerald-900/40 dark:text-emerald-300">Estoque local</span>
+                                            <a v-if="item.fornecedor_link" :href="item.fornecedor_link" target="_blank" rel="noopener noreferrer"
+                                                class="inline-flex items-center gap-1 rounded-lg bg-orange-500 px-2 py-0.5 text-xs font-semibold text-white hover:bg-orange-600" data-comprar-fornecedor>
+                                                <i class="fas fa-cart-shopping" aria-hidden="true"></i> Comprar no fornecedor
+                                            </a>
+                                        </div>
                                         <div v-if="item.anuncio_no_canal || item.variacao_no_canal" class="text-xs text-slate-400">
                                             Anúncio no canal: <span class="font-mono">{{ item.anuncio_no_canal ?? '—' }}</span>
                                             <span v-if="item.variacao_no_canal"> · variação <span class="font-mono">{{ item.variacao_no_canal }}</span></span>
@@ -736,7 +747,7 @@ const cancelInvoice = () => {
 
                     <!-- Rastreio internacional (dropshipping, 17TRACK, 28/11/2026): linha do
                          tempo completa, com o título que o cliente vê ao lado. -->
-                    <div class="mt-4 border-t border-[var(--surface-border)] pt-3">
+                    <div v-if="temDropshipping || rastreioInternacional" class="mt-4 border-t border-[var(--surface-border)] pt-3" data-rastreio-internacional>
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <h3 class="text-sm font-semibold text-slate-500">Rastreio internacional (fornecedor)</h3>
                             <span v-if="!rastreioInternacionalLigado" class="text-xs text-slate-400">Automático desligado: falta a chave do 17TRACK</span>

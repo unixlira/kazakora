@@ -683,7 +683,7 @@ class DashboardAgentController extends Controller
         // junto, pro payload de shortage.
         // category_id e parent_product_id: regra de quais caixas gravam vídeo
         // (RegraVideoEmbalagem, 2026-10-13).
-        'items.product:id,sku,stock,color,category_id,parent_product_id,kit_itens',
+        'items.product:id,sku,stock,color,category_id,parent_product_id,kit_itens,origem_envio',
         // external_shipment_id a mais: é a prova de que 2 pedidos do
         // Mercado Livre vão na MESMA caixa (carrinho — ver
         // groupOrdersShippedTogether()). Sem ele no select, a coluna
@@ -1292,6 +1292,9 @@ class DashboardAgentController extends Controller
                 // O que vai dentro do kit, já vezes a quantidade (pedido do
                 // Lira 30/11/2026, kit separado errado no #4731). Vazio = não é kit.
                 'kit' => ComposicaoKit::itens($item->product, (int) $item->quantity),
+                // Origem do envio (04/12/2026): 'estoque_local' | 'dropshipping'
+                // (null sem produto ligado). Campo novo; quem não lê, ignora.
+                'origem_envio' => $item->product ? ($item->product->origem_envio ?? 'estoque_local') : null,
             ]),
             // Pedido parado por logística incompleta (produto sem peso/
             // medida, sem vínculo, ou pré-postagem que não bate mais com o

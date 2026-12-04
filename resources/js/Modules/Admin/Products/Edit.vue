@@ -84,6 +84,7 @@ const form = useForm({
     fornecedor_link: props.product.fornecedor_link ?? '',
     prazo_fornecedor_min: props.product.prazo_fornecedor_min ?? '',
     prazo_fornecedor_max: props.product.prazo_fornecedor_max ?? '',
+    origem_envio: props.product.origem_envio ?? 'estoque_local',
     discount_percentage: props.product.discount_percentage,
     discount_amount: props.product.discount_amount,
     checkout_discount_percentage: props.product.checkout_discount_percentage,
@@ -258,7 +259,7 @@ const formatarData = (valor) => (valor ? new Date(valor).toLocaleString('pt-BR')
                             <p class="text-xs text-slate-500">"Usar esta descrição" coloca o texto no campo Descrição abaixo; ele só vale depois de "Salvar alterações".</p>
                         </div>
                     </div>
-                    <ProductForm :form="form" :categories="categories" :is-edit="true"
+                    <ProductForm :form="form" :categories="categories" :is-edit="true" :e-variacao="Boolean(product.parent_product_id)"
                         submit-label="Salvar alterações" @submit="submit" />
                 </div>
 

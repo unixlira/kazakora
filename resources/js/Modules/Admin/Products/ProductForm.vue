@@ -32,9 +32,21 @@ const props = defineProps({
         type: Boolean,
         default: false,
     },
+    // Variação: a origem do envio vem do pai e troca junto quando o pai troca.
+    eVariacao: {
+        type: Boolean,
+        default: false,
+    },
 });
 
 const emit = defineEmits(['submit']);
+
+// Origem do envio (pedido do Lira 04/12/2026): com Dropshipping o link do
+// fornecedor e o prazo aparecem em destaque; com Estoque local ficam guardados,
+// recolhidos, para quando faltar estoque e precisar comprar no fornecedor.
+const ehDropshipping = computed(() => props.form.origem_envio === 'dropshipping');
+const linkValido = computed(() => /^https?:\/\//.test(props.form.fornecedor_link || ''));
+const mostrarFornecedor = ref(false);
 
 // Desconto Site em % ou em valor fixo (R$), opcional (pedido 2026-10-18).
 const siteDiscountType = ref(
@@ -449,16 +461,45 @@ const resumo = computed(() => {
                 <InputError :message="form.errors.fornecedor" />
             </div>
 
+            <div v-if="form.origem_envio !== undefined" class="sm:col-span-3" data-origem-envio>
+                <span class="block text-sm font-medium">Origem do envio</span>
+                <div class="mt-1 inline-flex overflow-hidden rounded border border-gray-300" role="radiogroup" aria-label="Origem do envio">
+                    <label class="cursor-pointer px-3 py-2 text-sm" :class="!ehDropshipping ? 'bg-emerald-600 text-white' : 'bg-white text-gray-700'">
+                        <input v-model="form.origem_envio" type="radio" value="estoque_local" class="sr-only"> Estoque local
+                    </label>
+                    <label class="cursor-pointer border-l border-gray-300 px-3 py-2 text-sm" :class="ehDropshipping ? 'bg-orange-500 text-white' : 'bg-white text-gray-700'">
+                        <input v-model="form.origem_envio" type="radio" value="dropshipping" class="sr-only"> Dropshipping (comprar no fornecedor)
+                    </label>
+                </div>
+                <p class="mt-1 text-xs text-gray-400">
+                    Estoque local: sai do galpão com o prazo normal da loja. Dropshipping: a cada venda você compra no fornecedor; a loja promete o prazo do fornecedor e o pedido mostra o botão "Comprar no fornecedor" e o campo do rastreio internacional.
+                    <template v-if="eVariacao"> Esta é uma variação: ela segue o pai quando o pai troca, mas dá para trocar só ela aqui.</template>
+                    <template v-else> Trocar aqui troca também as variações.</template>
+                </p>
+                <InputError :message="form.errors.origem_envio" />
+            </div>
+
+            <div v-if="form.fornecedor_link !== undefined && !ehDropshipping && !mostrarFornecedor" class="sm:col-span-3">
+                <button type="button" class="text-sm text-blue-600 underline" @click="mostrarFornecedor = true">
+                    Link e prazo do fornecedor (guardados{{ linkValido ? ', com link' : '' }})
+                </button>
+            </div>
+
+            <template v-if="ehDropshipping || mostrarFornecedor || form.fornecedor_link === undefined">
             <div v-if="form.fornecedor_link !== undefined">
-                <label for="fornecedor_link" class="block text-sm font-medium">Link do fornecedor</label>
+                <label for="fornecedor_link" class="block text-sm font-medium">Link do fornecedor<span v-if="ehDropshipping" class="text-orange-600"> (para comprar a cada venda)</span></label>
                 <input
                     id="fornecedor_link"
                     v-model="form.fornecedor_link"
                     type="text"
                     maxlength="1000"
                     placeholder="https://"
-                    class="mt-1 w-full rounded border border-gray-300 px-3 py-2"
+                    class="mt-1 w-full rounded border px-3 py-2"
+                    :class="ehDropshipping ? 'border-orange-400 ring-1 ring-orange-200' : 'border-gray-300'"
                 >
+                <p v-if="ehDropshipping && !linkValido" class="mt-1 text-xs font-medium text-orange-600" data-aviso-link-fornecedor>
+                    Produto em dropshipping sem link do fornecedor: o botão "Comprar no fornecedor" do pedido não vai aparecer.
+                </p>
                 <p class="mt-1 text-xs text-gray-400">
                     Uso interno: onde comprar este produto. Não aparece na loja.
                     <a v-if="/^https?:\/\//.test(form.fornecedor_link || '')" :href="form.fornecedor_link" target="_blank" rel="noopener noreferrer" class="text-blue-600 underline">Abrir</a>
@@ -492,10 +533,12 @@ const resumo = computed(() => {
                     >
                 </div>
                 <p class="mt-1 text-xs text-gray-400">
-                    Só para produto que sai direto do fornecedor (ex.: AliExpress, 10 a 20). Preenchido, a página, o FAQ e o checkout mostram "Chega entre DD/MM e DD/MM" por este prazo, sem Entrega Rápida nem Expressa. Vazio = prazo normal da loja. No produto pai vale para todas as variações.
+                    Vale só com Origem do envio = Dropshipping (ex.: AliExpress, 10 a 20). Aí a página, o FAQ e o checkout mostram "Chega entre DD/MM e DD/MM" por este prazo, sem Entrega Rápida nem Expressa. Com Estoque local fica guardado e a loja usa o prazo normal. No produto pai vale para todas as variações.
                 </p>
                 <InputError :message="form.errors.prazo_fornecedor_min || form.errors.prazo_fornecedor_max" />
             </div>
+
+            </template>
 
             <div v-if="isEdit">
                 <label for="stock_adjustment" class="block text-sm font-medium">

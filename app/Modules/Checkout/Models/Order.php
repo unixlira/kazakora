@@ -35,6 +35,9 @@ class Order extends Model
 
     public const ORIGIN_STORE = 'loja';
 
+    /** Status de venda paga (pago, enviado, entregue). */
+    public const STATUS_DE_VENDA = [self::STATUS_PAID, self::STATUS_SHIPPED, self::STATUS_COMPLETED];
+
     /** site_origem do pedido feito no checkout do FerraKora (origin continua "loja"). */
     public const SITE_FERRAKORA = 'ferrakora';
 
@@ -67,6 +70,17 @@ class Order extends Model
             // Data da entrega (2026-11-23): base do pedido de avaliação, 5 dias depois (loja:pedir-avaliacao).
             if ($order->status === self::STATUS_COMPLETED && $order->entregue_em === null && $order->isDirty('status')) {
                 $order->entregue_em = now();
+            }
+
+            // Pago em (04/12/2026, #4880): pedido do site que vira pago depois
+            // de nascer (boleto, Pix pago mais tarde, carrinho recuperado)
+            // conta no dia do pagamento — ver dataDaVendaSql(). Pedido que já
+            // nasce pago fica nulo e segue pelo created_at.
+            if ($order->exists && $order->pago_em === null && $order->origin === self::ORIGIN_STORE
+                && $order->isDirty('status')
+                && in_array($order->status, self::STATUS_DE_VENDA, true)
+                && ! in_array($order->getOriginal('status'), self::STATUS_DE_VENDA, true)) {
+                $order->pago_em = now();
             }
         });
 
@@ -103,6 +117,43 @@ class Order extends Model
     {
         return "(CASE WHEN {$orders}.origin = '".self::ORIGIN_STORE."' AND {$orders}.site_origem IS NOT NULL"
             ." THEN {$orders}.site_origem ELSE {$orders}.origin END)";
+    }
+
+    /**
+     * Data da VENDA para métrica (pedido do Lira 04/12/2026, #4880): o pedido
+     * do site pago depois de criado (boleto, Pix pago mais tarde, carrinho
+     * recuperado) conta e aparece no dia do pagamento (pago_em). Sem pago_em
+     * (marketplace, que já entra com a data da venda no canal, ou pedido que
+     * nasceu pago) vale o created_at.
+     */
+    public static function dataDaVendaSql(string $orders = 'orders'): string
+    {
+        return "COALESCE({$orders}.pago_em, {$orders}.created_at)";
+    }
+
+    /**
+     * Venda no período [$de, $ate) pela data da venda (dataDaVendaSql). Com
+     * $ateInclusivo, [$de, $ate]. Sem $de/$ate, aquele lado fica aberto.
+     */
+    public static function filtrarVendidoEntre($query, ?\DateTimeInterface $de, ?\DateTimeInterface $ate = null, bool $ateInclusivo = false, string $orders = 'orders')
+    {
+        $data = self::dataDaVendaSql($orders);
+
+        return $query
+            ->when($de, fn ($q) => $q->whereRaw("{$data} >= ?", [$de->format('Y-m-d H:i:s')]))
+            ->when($ate, fn ($q) => $q->whereRaw("{$data} ".($ateInclusivo ? '<=' : '<').' ?', [$ate->format('Y-m-d H:i:s')]));
+    }
+
+    /** Ver filtrarVendidoEntre(). */
+    public function scopeVendidoEntre($query, ?\DateTimeInterface $de, ?\DateTimeInterface $ate = null, bool $ateInclusivo = false)
+    {
+        return self::filtrarVendidoEntre($query, $de, $ate, $ateInclusivo, $this->getTable());
+    }
+
+    /** Data da venda deste pedido (ver dataDaVendaSql). */
+    public function dataDaVenda(): ?\Illuminate\Support\Carbon
+    {
+        return $this->pago_em ?? $this->created_at;
     }
 
     /**
@@ -416,6 +467,7 @@ class Order extends Model
             'whatsapp_retirada_em' => 'datetime',
             'whatsapp_nao_recebi_em' => 'datetime',
             'entregue_em' => 'datetime',
+            'pago_em' => 'datetime',
             'pedido_avaliacao_enviado_em' => 'datetime',
             'projeto_origem' => 'integer',
             'disputed_at' => 'datetime',

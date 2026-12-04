@@ -46,11 +46,12 @@ class DadosDoApp
         $pagina = max(1, $pagina);
         $query = $this->daLoja($app)
             ->when(isset(self::FILTROS_STATUS[$status]), fn ($q) => $q->whereIn('orders.status', self::FILTROS_STATUS[$status]))
-            ->latest('orders.created_at')->latest('orders.id');
+            // Venda paga depois sobe no dia do pagamento (04/12/2026, #4880).
+            ->orderByRaw(Order::dataDaVendaSql().' desc')->latest('orders.id');
 
         $lista = (clone $query)->with(['items' => fn ($q) => $q->select('id', 'order_id', 'product_id', 'product_name', 'quantity')->orderBy('id'), 'items.product.images'])
             ->forPage($pagina, self::POR_PAGINA + 1)
-            ->get(['orders.id', 'orders.total', 'orders.status', 'orders.created_at']);
+            ->get(['orders.id', 'orders.total', 'orders.status', 'orders.created_at', 'orders.pago_em']);
 
         return [
             'pedidos' => $lista->take(self::POR_PAGINA)->map(fn (Order $o) => [
@@ -59,6 +60,7 @@ class DadosDoApp
                 'status' => $o->status,
                 'status_rotulo' => MetricasDaLoja::STATUS[$o->status] ?? ucfirst((string) $o->status),
                 'criado_em' => $o->created_at?->toIso8601String(),
+                'pago_em' => $o->pago_em?->toIso8601String(),
                 'produto' => $o->items->first()?->product_name,
                 'foto' => self::foto($o->items->first()),
                 'itens' => (int) $o->items->sum('quantity'),
@@ -82,6 +84,7 @@ class DadosDoApp
             'status_rotulo' => MetricasDaLoja::STATUS[$o->status] ?? ucfirst((string) $o->status),
             'pago' => in_array($o->status, ContributionMargin::REVENUE_STATUSES, true),
             'criado_em' => $o->created_at?->toIso8601String(),
+            'pago_em' => $o->pago_em?->toIso8601String(),
             'cliente' => Str::before(trim((string) $o->shipping_name), ' ') ?: null,
             'cidade' => trim(($o->shipping_city ?? '').($o->shipping_state ? ' / '.$o->shipping_state : '')) ?: null,
             'pagamento' => $pagamento ? [

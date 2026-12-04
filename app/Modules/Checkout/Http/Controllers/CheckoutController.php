@@ -39,6 +39,7 @@ use App\Modules\Checkout\Support\LeadsDoCheckout;
 use App\Modules\Checkout\Support\OrderPaymentFinalizer;
 use App\Modules\Checkout\Jobs\EnviarEventoMetaJob;
 use App\Services\Meta\ConversoesMeta;
+use App\Modules\Analytics\Support\UtmDoVisitante;
 use App\Modules\Inventory\Models\StockMovement;
 use App\Modules\Inventory\Support\StockManager;
 use App\Modules\Operacional\Models\ShippingMethod;
@@ -1051,6 +1052,8 @@ class CheckoutController extends Controller
                     // Para o Purchase da API de Conversões da Meta quando o
                     // pagamento aprovar (2026-10-18): só com o OK de cookies.
                     'meta_rastreio' => app(ConversoesMeta::class)->rastreioDoPedido($request),
+                    // Origem da venda (T0.3, 04/12/2026): UTMs e fbclid dos últimos 30 dias.
+                    ...UtmDoVisitante::paraPedido($request),
                     'subtotal' => $subtotal,
                     'shipping_cost' => $shipping['cost'],
                     'coupon_code' => $coupon?->code,

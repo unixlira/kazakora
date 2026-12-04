@@ -104,6 +104,20 @@ class CheckoutSeguroTest extends TestCase
         $this->get($destino)->assertCookie(Cookies::COOKIE_OK, Cookies::VERSAO);
     }
 
+    public function test_passagem_leva_a_origem_da_venda(): void
+    {
+        $product = Product::factory()->create(['price' => 50, 'stock' => 5, 'is_active' => true]);
+        $this->post('https://kazakora.com/carrinho', ['product_id' => $product->id, 'quantity' => 1]);
+        $utm = json_encode(['utm_campaign' => 'Compressor', 'utm_content' => 'VID06']);
+
+        $destino = $this->withCookie(\App\Modules\Analytics\Support\UtmDoVisitante::COOKIE, $utm)
+            ->get('https://kazakora.com/finalizacao')->headers->get('Location');
+
+        $this->trocarDeEndereco();
+
+        $this->get($destino)->assertCookie(\App\Modules\Analytics\Support\UtmDoVisitante::COOKIE, $utm);
+    }
+
     public function test_no_seguro_finalizacao_vira_pagamento(): void
     {
         $this->get('https://seguro.kazakora.com/finalizacao?v=1')->assertRedirect('/pagamento?v=1');

@@ -32,6 +32,9 @@ class Product extends Model
         'name',
         'nome_interno',
         'nome_produto',
+        'regra_preco_anterior',
+        'preco_anterior',
+        'preco_anterior_data',
         'garantia_meses',
         'especificacoes',
         'slug',
@@ -91,6 +94,9 @@ class Product extends Model
             'parent_product_id' => 'integer',
             'brinde_fisico' => 'array',
             'especificacoes' => 'array',
+            'regra_preco_anterior' => 'boolean',
+            'preco_anterior' => 'decimal:2',
+            'preco_anterior_data' => 'date',
             'garantia_meses' => 'integer',
             'price' => 'decimal:2',
             'cost_price' => 'decimal:2',
@@ -163,7 +169,26 @@ class Product extends Model
 
     public function getHasDiscountAttribute(): bool
     {
+        if ($this->regra_preco_anterior && ! $this->emOferta()) {
+            return $this->precoAnteriorValido() !== null;
+        }
+
         return (bool) ($this->discount_percentage || $this->discount_amount) || $this->emOferta();
+    }
+
+    /**
+     * Preço anterior praticado (T1.3, 04/12/2026, CDC): só vale com a data dos últimos 90 dias
+     * e acima do preço atual. Null = sem "de" riscado e sem % de desconto.
+     */
+    public function precoAnteriorValido(): ?float
+    {
+        $valor = (float) $this->preco_anterior;
+        $data = $this->preco_anterior_data;
+        if ($valor <= 0 || ! $data || $data->lt(now()->subDays(90)->startOfDay()) || $valor <= (float) $this->final_price) {
+            return null;
+        }
+
+        return round($valor, 2);
     }
 
     /**
@@ -249,6 +274,10 @@ class Product extends Model
     /** Preço "de" riscado no card quando há desconto, com o mesmo frete embutido do final_price. */
     public function getPrecoDeAttribute(): ?float
     {
+        if ($this->regra_preco_anterior) {
+            return $this->precoAnteriorValido();
+        }
+
         return $this->has_discount && ($this->discount_percentage || $this->discount_amount)
             ? round((float) $this->price + $this->freteEmbutido(), 2)
             : null;
@@ -358,7 +387,7 @@ class Product extends Model
     public function variacoesAtivas(): HasMany
     {
         return $this->children()->where('is_active', true)
-            ->select(['id', 'parent_product_id', 'price', 'discount_percentage', 'discount_amount', 'checkout_discount_percentage', 'checkout_discount_amount', 'stock', 'categoria_frete']);
+            ->select(['id', 'parent_product_id', 'price', 'discount_percentage', 'discount_amount', 'regra_preco_anterior', 'preco_anterior', 'preco_anterior_data', 'checkout_discount_percentage', 'checkout_discount_amount', 'stock', 'categoria_frete']);
     }
 
     /** Carrega as variações ativas do pai para o card mostrar o menor preço. */
@@ -576,6 +605,9 @@ class Product extends Model
                 'price',
                 'discount_percentage',
                 'discount_amount',
+                'regra_preco_anterior',
+                'preco_anterior',
+                'preco_anterior_data',
                 'checkout_discount_percentage',
                 'checkout_discount_amount',
                 'stock',
@@ -631,7 +663,7 @@ class Product extends Model
             $ids = self::query()->where('id', $produto->id)->orWhere('parent_product_id', $produto->id)->pluck('id')
                 ->merge(self::withTrashed()->whereIn('id', $outros)->orWhereIn('parent_product_id', $outros)->pluck('id'))
                 ->unique()->values();
-            $resumo = Review::query()->whereIn('product_id', $ids)->toBase()
+            $resumo = Review::query()->whereIn('product_id', $ids)->comOrigem()->toBase()
                 ->selectRaw('count(*) as total, avg(rating) as media')->first();
             $produto->setAttribute('reviews_count', (int) ($resumo->total ?? 0));
             $produto->setAttribute('reviews_avg_rating', ($resumo->total ?? 0) ? (float) $resumo->media : null);
@@ -656,6 +688,9 @@ class Product extends Model
         return DB::table('products as grupo_avaliado')
             ->join('reviews', 'reviews.product_id', '=', 'grupo_avaliado.id')
             ->whereNull('grupo_avaliado.deleted_at')
+            // Mesma regra da página (Review::scopeComOrigem, 04/12/2026): só avaliação com origem.
+            ->where(fn ($origem) => $origem->whereNotNull('reviews.order_id')->orWhereNotNull('reviews.user_id')
+                ->orWhereNotNull('reviews.external_id')->orWhereNotNull('reviews.origem_loja'))
             ->where(fn ($grupo) => $grupo->whereColumn('grupo_avaliado.id', 'products.id')
                 ->orWhereColumn('grupo_avaliado.parent_product_id', 'products.id'))
             ->selectRaw($ordemFixa.$agregado);

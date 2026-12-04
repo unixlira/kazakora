@@ -189,7 +189,7 @@ class CatalogController extends Controller
 
         $total = (clone $query)->count();
         $produtos = $query
-            ->select(['id', 'parent_product_id', 'name', 'slug', 'price', 'discount_percentage', 'discount_amount', 'stock', 'categoria_frete'])
+            ->select(['id', 'parent_product_id', 'name', 'slug', 'price', 'discount_percentage', 'discount_amount', 'regra_preco_anterior', 'preco_anterior', 'preco_anterior_data', 'stock', 'categoria_frete'])
             ->comPrecoDaVariacao()
             ->with(['images' => fn ($images) => $images->select(['id', 'product_id', 'path', 'thumb_path', 'position', 'is_primary'])
                 ->reorder()->orderByDesc('is_primary')->orderBy('position')->limit(1)])
@@ -715,6 +715,7 @@ class CatalogController extends Controller
     {
         $porNota = Review::query()
             ->whereIn('product_id', self::idsDasAvaliacoes($product))
+            ->comOrigem()
             ->selectRaw('rating, count(*) as total')
             ->groupBy('rating')
             ->pluck('total', 'rating');
@@ -749,6 +750,7 @@ class CatalogController extends Controller
 
         return Review::query()
             ->whereIn('product_id', self::idsDasAvaliacoes($product))
+            ->comOrigem()
             ->with(['user:id,name', 'images'])
             ->ordemDaVitrine()
             ->when($quantidade !== null, fn ($query) => $query->skip($pular)->take($quantidade))
@@ -792,6 +794,7 @@ class CatalogController extends Controller
 
         $todas = Review::query()
             ->whereIn('product_id', self::idsDasAvaliacoes($product))
+            ->comOrigem()
             ->with(['user:id,name', 'images'])
             ->withCount('images')
             ->orderByRaw('images_count > 0 desc')

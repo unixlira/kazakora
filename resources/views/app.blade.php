@@ -26,7 +26,7 @@
             $seoProduto = is_array($seoProduto) && filled($seoProduto['name'] ?? null) ? $seoProduto : null;
         @endphp
         {{-- Início com título próprio (2026-11-20): no Google aparecia só "KazaKora" e a descrição repetia o nome. Post do blog: título do post. --}}
-        <title inertia>{{ $seoEditorial ? $seoEditorial['title'].' | KazaKora' : ($seoProduto ? config('app.name', 'KazaKora').' - '.(filled($seoProduto['seo_title'] ?? null) ? $seoProduto['seo_title'] : $seoProduto['name']) : (request()->path() === '/' ? 'KazaKora: Loja de Casa, Cozinha e Eletrônicos' : config('app.name', 'KazaKora'))) }}</title>
+        <title inertia>{{ $seoEditorial ? $seoEditorial['title'].' | KazaKora' : ($seoProduto ? (filled($seoProduto['nome_produto'] ?? null) ? $seoProduto['nome_produto'] : (filled($seoProduto['seo_title'] ?? null) ? $seoProduto['seo_title'] : $seoProduto['name'])).' | KazaKora' : (request()->path() === '/' ? 'KazaKora: Loja de Casa, Cozinha e Eletrônicos' : config('app.name', 'KazaKora'))) }}</title>
         @if(request()->is('admin/editorial*'))
             <meta name="robots" content="noindex, nofollow">
         @endif

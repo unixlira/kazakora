@@ -225,11 +225,14 @@ onBeforeUnmount(() => observador?.disconnect());
             <!-- Oferta Relâmpago com o título e o cronômetro que a FerraKora tinha (pedido do Lira
                  em 27/11/2026): OFERTAS + despertador + RELÂMPAGO, "TERMINA EM" e caixas pretas,
                  no laranja da KazaKora. Celular: tudo no centro, cronômetro abaixo do título. -->
-            <SecaoProdutos titulo="Ofertas Relâmpago" :produtos="vitrine.ofertas" slider centro
+            <!-- Carrossel numa linha só (pedido do Lira em 04/12/2026): relâmpagos no ar, os
+                 produtos dos anúncios ativos da Meta e 3 sorteados do dia (VitrineHome::ofertas).
+                 "Termina em" só quando há Oferta Relâmpago no ar. -->
+            <SecaoProdutos titulo="Ofertas Relâmpago" :produtos="vitrine.ofertas" carrossel centro
                 subtitulo="Preço baixo por tempo limitado. Quando acabar, acabou."
                 :favorite-ids="favoriteIds" :reviewable-product-ids="reviewableProductIds" :reviewed-product-ids="reviewedProductIds">
                 <template #titulo>
-                    <TituloRelampago centro />
+                    <TituloRelampago centro :relogio="!!vitrine.ofertasTerminamEm" />
                 </template>
                 <template #acao>
                     <!-- Página com todas as ofertas e filtros (pedido 2026-10-15). -->

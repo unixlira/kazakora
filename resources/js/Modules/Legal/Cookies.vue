@@ -37,6 +37,13 @@ const cookies = [
         base: 'Cumprimento de obrigação legal: prova do consentimento (art. 8º, § 2º)',
     },
     {
+        nome: 'kazakora_carrinho',
+        tipo: 'Necessário',
+        finalidade: 'Guarda o carrinho neste aparelho, para os produtos continuarem lá quando você voltar, mesmo sem entrar na conta. É só um código aleatório, sem dado pessoal; some quando você esvazia o carrinho ou conclui a compra.',
+        duracao: '60 dias',
+        base: 'Execução de contrato (art. 7º, V)',
+    },
+    {
         nome: 'kazakora_cep',
         tipo: 'Necessário',
         finalidade: 'Guarda o CEP que você digitou, para os preços e o frete já saírem calculados para a sua região.',

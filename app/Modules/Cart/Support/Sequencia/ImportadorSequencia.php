@@ -101,6 +101,11 @@ class ImportadorSequencia
             ->where(fn ($q) => $q->whereNotNull('email')->orWhereNotNull('user_id'))
             ->get();
 
+        // "Comprar" também guarda no carrinho (2026-12-04): quem já é lead do
+        // checkout aberto com o mesmo produto segue pela sequência do lead, sem
+        // um segundo contato pelo carrinho salvo.
+        $carrinhos = $carrinhos->reject(fn (CartSnapshot $c) => $this->jaNoLead($c))->values();
+
         $ids = $carrinhos->flatMap(fn ($c) => array_keys($c->itens ?? []))->unique()->all();
         $produtos = Product::withTrashed()->whereIn('id', $ids)->get()->keyBy('id');
 
@@ -130,6 +135,31 @@ class ImportadorSequencia
                 'abandonado_em' => $carrinho->ultima_atividade_em->copy(),
             ];
         })->filter(fn ($c) => $c['itens'] !== [])->values()->all();
+    }
+
+    private ?\Illuminate\Support\Collection $leadsAbertos = null;
+
+    /** Carrinho salvo com produto que já está num lead aberto do checkout da mesma pessoa. */
+    private function jaNoLead(CartSnapshot $carrinho): bool
+    {
+        $this->leadsAbertos ??= LeadCheckout::query()
+            ->where('site', SiteAtual::KAZAKORA)
+            ->where('status', LeadCheckout::STATUS_ABERTO)
+            ->where('updated_at', '>=', now()->subDays(self::DIAS_MAXIMO))
+            ->get(['id', 'email', 'user_id', 'itens']);
+
+        $email = LeadsDoCheckout::email($carrinho->email ?: $carrinho->user?->email);
+        $produtos = array_map('intval', array_keys($carrinho->itens ?? []));
+
+        return $this->leadsAbertos->contains(function (LeadCheckout $lead) use ($carrinho, $email, $produtos) {
+            $mesmaPessoa = ($email && LeadsDoCheckout::email($lead->email) === $email)
+                || ($carrinho->user_id && (int) $lead->user_id === (int) $carrinho->user_id);
+
+            return $mesmaPessoa && array_intersect($produtos, array_map(
+                fn ($item) => (int) ($item['product_id'] ?? 0),
+                $lead->itens ?? [],
+            )) !== [];
+        });
     }
 
     /** @return 'novos'|'atualizados'|null */

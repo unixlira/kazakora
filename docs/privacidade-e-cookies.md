@@ -81,6 +81,7 @@ visita a loja.
 | `kazakora-session` | Necessário | login, carrinho, checkout | `SESSION_LIFETIME` (120 min sem uso) | art. 7º V e IX |
 | `XSRF-TOKEN` | Necessário | proteção contra CSRF | igual à sessão | art. 7º IX, art. 46 |
 | `kazakora_cookies` | Necessário | lembra o OK | 12 meses | art. 8º § 2º |
+| `kazakora_carrinho` | Necessário | carrinho salvo no aparelho (04/12/2026): código aleatório de 40 caracteres que aponta para `cart_snapshots.token`; sessão nova com o carrinho vazio volta com os itens (`RestaurarCarrinhoSalvo`). Sem dado pessoal; apagado ao esvaziar o carrinho ou concluir a compra | 60 dias (renova a cada mudança no carrinho) | art. 7º V |
 | `kazakora_cep` | Necessário | CEP que o cliente digitou, para o preço já sair com o frete dele (frete embutido, 2026-10-12) | 12 meses | art. 7º V |
 | `kazakora_cupom_1a` | Necessário | DESDE 2026-10-25 NÃO É MAIS GRAVADO (o pop-up aparece toda vez que o checkout abre sem cupom). Antes lembrava que o pop-up do cupom de 1ª compra do checkout já apareceu, para não mostrar de novo (2026-10-23). Gravado pelo navegador (JS), sem dado pessoal: só o valor `1` | 12 meses | art. 7º V |
 | `kazakora_visitor` | Navegação | liga as páginas abertas pelo mesmo navegador (histórico de navegação e número de páginas no olho de Visitas ao site). Desde 25/10/2026 criado no **primeiro acesso** (`Cookies::garantirVisitante`, no `TrackSiteVisit`), antes do aceite; o mesmo código fica na sessão (`kazakora_visitante`) para quem recusa cookie | 12 meses | art. 7º IX (legítimo interesse) |

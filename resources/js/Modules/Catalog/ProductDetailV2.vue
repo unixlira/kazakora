@@ -1164,16 +1164,21 @@ const escolherKit = (kit, rolar = false) => {
                                     <path d="M24 13c-3-7-12-9-12-3 0 3 6 3 12 3zm0 0c3-7 12-9 12-3 0 3-6 3-12 3z" fill="#21a346" />
                                 </svg>
                             </div>
+                            <!-- Mesmo formato do card de Natal dos brinquedos (pedido do Lira 04/12/2026: "coloca assim"):
+                                 faixa listrada, selo piscando, título e uma linha só (as faixas da oferta), presente à direita. -->
                             <div v-if="oferta && !brinquedo" class="oferta-bf" data-oferta-produto>
-                                <span v-if="oferta.selo" class="oferta-bf-selo"><i class="fa-solid fa-gift" aria-hidden="true"></i>{{ oferta.selo }}</span>
-                                <strong>{{ oferta.titulo }}</strong>
-                                <ul v-if="oferta.faixas?.length" class="oferta-bf-faixas">
-                                    <li v-for="faixa in oferta.faixas" :key="faixa.rotulo"><span>{{ faixa.rotulo }}</span><b>{{ faixa.valor }}</b></li>
-                                </ul>
-                                <p v-if="oferta.texto">{{ oferta.texto }}</p>
-                                <div v-if="brinquedo && contagem" class="pb-relogio" aria-label="Tempo até o fim da oferta">
-                                    <span v-if="contagem.dias"><b>{{ contagem.dias }}</b>dias</span><span><b>{{ contagem.horas }}</b>hrs</span><span><b>{{ contagem.min }}</b>min</span><span><b>{{ contagem.seg }}</b>seg</span>
+                                <div class="oferta-bf-txt">
+                                    <span class="oferta-bf-tag">{{ oferta.tag || 'Estoque acabando' }}</span>
+                                    <b>{{ oferta.titulo }}</b>
+                                    <small v-if="oferta.faixas?.length">{{ oferta.faixas.map((faixa) => `${faixa.rotulo}: ${faixa.valor}`).join(' · ') }}</small>
+                                    <small v-else-if="oferta.texto">{{ oferta.texto }}</small>
                                 </div>
+                                <svg class="oferta-bf-presente" viewBox="0 0 48 48" aria-hidden="true">
+                                    <rect x="6" y="20" width="36" height="24" rx="3" fill="#ef4136" />
+                                    <rect x="3" y="13" width="42" height="10" rx="3" fill="#ff5a4e" />
+                                    <rect x="21" y="13" width="6" height="31" fill="#ffc21a" />
+                                    <path d="M24 13c-3-7-12-9-12-3 0 3 6 3 12 3zm0 0c3-7 12-9 12-3 0 3-6 3-12 3z" fill="#21a346" />
+                                </svg>
                             </div>
 
                             <div v-if="!(brinquedo && variations.length) && !cartoes" class="preco">
@@ -2394,17 +2399,17 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 /* Oferta do produto acima do preço: caixa escura com o laranja da KazaKora (o da faixa do topo, #F37021).
    Na FerraKora a mesma caixa usa as cores de lá; aqui ficam as da KazaKora.
    As linhas Brinde e Cupom ficam soltas dentro da caixa, sem quadrinho (pedido do Lira 20/11/2026). */
-.pd2 .compra .oferta-bf { position: relative; overflow: hidden; margin: 0 0 16px; padding: 18px 18px 16px; border-radius: 16px; border: 1px solid rgba(245, 197, 66, .45); background: radial-gradient(rgba(255, 255, 255, .1) 1.2px, transparent 1.6px) 0 0 / 16px 16px, radial-gradient(circle at 100% 0%, rgba(214, 40, 40, .35), transparent 55%), linear-gradient(135deg, #0b3d2a 0%, #14532d 100%); color: #fff; box-shadow: 0 8px 20px -10px rgba(11, 61, 42, .6); }
-/* Natal (01/12/2026): verde de pinheiro com neve, listra de bengala doce no topo e selo vermelho. */
-.pd2 .compra .oferta-bf::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 5px; background: repeating-linear-gradient(-45deg, #d62828 0 8px, #fff 8px 16px); }
-.pd2 .compra .oferta-bf-selo { position: relative; display: inline-flex; align-items: center; gap: 5px; margin-bottom: 10px; padding: 5px 10px; border-radius: 999px; background: #d62828; color: #fff; font-size: 10.5px; font-weight: 800; line-height: 1; letter-spacing: .7px; text-transform: uppercase; }
-.pd2 .compra .oferta-bf-selo i { font-size: 10px; color: #fff; }
-.pd2 .compra .oferta-bf strong { position: relative; display: block; font-size: 21px; line-height: 1.15; font-weight: 800; letter-spacing: -.2px; color: #f5c542; text-transform: uppercase; text-wrap: balance; }
-.pd2 .compra .oferta-bf p { position: relative; margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: rgba(255, 255, 255, .88); text-wrap: pretty; }
-.pd2 .compra .oferta-bf-faixas { position: relative; list-style: none; margin: 10px 0 0; padding: 0; }
-.pd2 .compra .oferta-bf-faixas li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 4px 0 0; }
-.pd2 .compra .oferta-bf-faixas span { font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: rgba(255, 255, 255, .75); }
-.pd2 .compra .oferta-bf-faixas b { font-size: 15px; line-height: 1.2; color: #fff; }
+.pd2 .compra .oferta-bf { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; margin: 0 0 16px; padding: 18px 14px 13px; border-radius: 16px; background-color: #161a2c; background-image: radial-gradient(rgba(255, 255, 255, .13) 1.2px, transparent 1.6px); background-size: 16px 16px; color: #fff; box-shadow: 0 5px 0 #000; }
+.pd2 .compra .oferta-bf::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: repeating-linear-gradient(-45deg, #ef4136 0 8px, #fff 8px 16px, #21a346 16px 24px, #fff 24px 32px); }
+.pd2 .compra .oferta-bf-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.pd2 .compra .oferta-bf-tag { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 6px; padding: 5px 8px; border-radius: 6px; background: #ef4136; color: #fff; font-size: 11px; font-weight: 800; line-height: 1; }
+.pd2 .compra .oferta-bf-tag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: ofbf-pisca 1.2s ease-in-out infinite; }
+.pd2 .compra .oferta-bf-txt b { font-size: 19px; line-height: 1.15; font-weight: 800; color: #fff; text-wrap: balance; }
+.pd2 .compra .oferta-bf-txt small { margin-top: 3px; font-size: 12px; line-height: 1.3; font-weight: 700; color: rgba(255, 255, 255, .7); }
+.pd2 .compra .oferta-bf-presente { flex: 0 0 auto; width: 44px; height: 44px; animation: ofbf-balanca 2.5s ease-in-out infinite; }
+@keyframes ofbf-pisca { 50% { opacity: .25; } }
+@keyframes ofbf-balanca { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+@media (prefers-reduced-motion: reduce) { .pd2 .compra .oferta-bf-tag::before, .pd2 .compra .oferta-bf-presente { animation: none; } }
 @media (max-width: 767px) {
     /* No celular a oferta fica colada ao preço (a caixa de compra é reordenada por `order`). */
     .pd2 .compra > .oferta-bf { order: 3; margin: 12px 0 14px; }

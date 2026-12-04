@@ -1561,7 +1561,7 @@ const escolherKit = (kit, rolar = false) => {
                                             </template>
                                         </button>
                                     </div>
-                                    <span class="autor">{{ review.reviewer_display_name }}<template v-if="review.de_outra_loja"> · comprou o mesmo modelo em outro marketplace</template><template v-else-if="review.compra_verificada"> · Compra verificada · {{ review.origem_publica }}</template></span>
+                                    <span class="autor">{{ review.reviewer_display_name }}<template v-if="review.compra_verificada && !review.de_outra_loja"> · Compra verificada · {{ review.origem_publica }}</template></span>
                                 </div>
                             </div>
                             <a href="#avaliacoes" class="prova-todas">Ver todas as {{ reviewsCount }} avaliações</a>
@@ -1685,12 +1685,9 @@ const escolherKit = (kit, rolar = false) => {
                         <div v-for="review in reviewsNaTela" :key="review.id" class="aval-item">
                             <span v-if="brinquedo && review.produto_rotulo" class="pb-aval-produto">{{ review.produto_rotulo }}</span>
                             <div class="autor"><i class="fas fa-user"></i> {{ review.reviewer_display_name }}
-                                <!-- Avaliação do mesmo modelo trazida de outro marketplace (outra_loja = 1 no banco):
-                                     linha de origem para não parecer compra na KazaKora (OK do Lira 19/11, tarefa 4215). -->
-                                <!-- Página de brinquedo sem o selo "outro marketplace" (pedido do Lira 25/11/2026, para ver o cartão sem ele). -->
-                                <span v-if="review.de_outra_loja && !brinquedo" class="selo-outra-loja">Comprador do mesmo modelo em outro marketplace</span>
+                                <!-- 04/12/2026: o selo "Comprador do mesmo modelo em outro marketplace" saiu de todas as avaliações (pedido do Lira). -->
                                 <!-- T1.7 (04/12/2026): origem da avaliação; "Compra verificada" só para compra na KazaKora. -->
-                                <span v-else-if="review.compra_verificada && !brinquedo" class="selo-verificada"><i class="fas fa-circle-check" aria-hidden="true"></i> Compra verificada · {{ review.origem_publica }}</span>
+                                <span v-if="review.compra_verificada && !review.de_outra_loja && !brinquedo" class="selo-verificada"><i class="fas fa-circle-check" aria-hidden="true"></i> Compra verificada · {{ review.origem_publica }}</span>
                             </div>
                             <div class="nota-data">
                                 <span class="estrelas"><i v-for="n in 5" :key="n" :class="n <= review.rating ? 'fas fa-star' : 'far fa-star'"></i></span>

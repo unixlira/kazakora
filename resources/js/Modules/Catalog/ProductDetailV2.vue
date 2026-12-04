@@ -1186,14 +1186,17 @@ const escolherKit = (kit, rolar = false) => {
                                 <span v-if="precoDe" class="de"><template v-if="cupomBf">De </template>{{ formatPrice(precoDe) }}</span>
                                 <span v-if="cupomSecundario" class="a-partir">Por</span>
                                 <span v-if="aPartirDe" class="a-partir">A partir de</span>
+                                <!-- Parcela em destaque (pedido do Lira 04/12/2026): "12X DE R$ ..." grande, verde e em caixa alta;
+                                     o valor à vista vai pequeno embaixo; o selo de desconto fica grande. -->
                                 <div class="linha-por">
-                                    <span class="por">{{ formatPrice(precoPor) }}</span>
+                                    <span v-if="parcela" class="por por-parcela" data-preco-parcela>{{ parcela.parcelas }}x de {{ formatPrice(parcela.valor) }}</span>
+                                    <span v-else class="por">{{ formatPrice(precoPor) }}</span>
                                     <!-- Selo de desconto ao lado do preço, com seta para baixo (pedido 2026-10-26; antes ficava na foto com "-"). -->
                                     <span v-if="percentualTotal > 0" class="selo-desconto" :aria-label="`${percentualTotal}% de desconto`"><i class="fas fa-arrow-down" aria-hidden="true"></i>{{ percentualTotal }}%</span>
                                 </div>
                                 <div v-if="cupomSecundario" class="linha-cupom-bf" data-preco-cupom>com cupom <b>{{ cupomBf.code }}</b>: <b>{{ formatPrice(cupomBf.por) }}</b></div>
                                 <div v-else-if="cupomBf" class="linha-cupom-bf" data-preco-cupom>com cupom <b>{{ cupomBf.code }}</b></div>
-                                <div v-if="parcela" class="parc"><i class="far fa-credit-card" aria-hidden="true"></i> em até {{ parcela.parcelas }}x de <strong>{{ formatPrice(parcela.valor) }}</strong></div>
+                                <div v-if="parcela" class="a-vista" data-preco-a-vista>ou <b>{{ formatPrice(precoPor) }}</b> à vista</div>
                                 <div v-else-if="!page.props.parcelamento?.length" class="parc"><i class="far fa-credit-card" aria-hidden="true"></i> em até {{ PARCELAS }}x</div>
                                 <!-- Quando o card de cima já fala do Pix, a linha não repete (sem informação repetida na mesma tela). -->
                                 <div v-if="cupomBf && precoPix !== null" class="linha-pix" data-preco-pix-cupom>
@@ -2266,8 +2269,13 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 /* Endereço do CEP no azul do botão "calcular" desta caixa (#00c3ee, pedido do Lira 2026-10-24). */
 .pd2 .compra .prazo-cep .rua { color: #111827; }
 /* Selo de desconto ao lado do preço (pedido 2026-10-26): seta para baixo + "9%" quando o preço caiu. */
-.pd2 .selo-desconto { align-self: center; display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 50px; background: #e11d2a; color: #fff; font: 700 15px/1 Manrope, 'DM Sans', sans-serif; letter-spacing: .2px; box-shadow: 0 2px 6px rgba(225, 29, 42, .3); }
-.pd2 .selo-desconto i { font-size: 12px; }
+.pd2 .selo-desconto { align-self: center; display: inline-flex; align-items: center; gap: 5px; padding: 7px 14px; border-radius: 50px; background: #e11d2a; color: #fff; font: 800 21px/1 Manrope, 'DM Sans', sans-serif; letter-spacing: .2px; box-shadow: 0 2px 6px rgba(225, 29, 42, .3); }
+.pd2 .selo-desconto i { font-size: 16px; }
+.pd2 .compra .por-parcela { color: #0aac48; font-size: 30px; font-weight: 800; text-transform: uppercase; letter-spacing: -.2px; }
+.pd2 .compra .a-vista { color: #4a4a4a; font-size: 15px; line-height: 1.35; }
+.pd2 .compra .a-vista b { color: #1c1c1c; font-weight: 700; }
+.dark .pd2 .compra .a-vista, .dark .pd2 .compra .a-vista b { color: var(--ink); }
+.dark .pd2 .compra .por.por-parcela { color: #22c55e; }
 .pd2 .fav-foto { position: absolute; top: 10px; right: 10px; z-index: 2; width: 40px; height: 40px; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
 .dark .pd2 .compra, .dark .pd2 .compra h1, .dark .pd2 .compra .por, .dark .pd2 .compra .parc, .dark .pd2 .compra .parc i, .dark .pd2 .compra .linha-pix,
 .dark .pd2 .compra .estoque-baixo p, .dark .pd2 .compra .estoque-baixo b { color: var(--ink); }

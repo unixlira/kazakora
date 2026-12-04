@@ -384,4 +384,33 @@ class ConciliacaoMercadoPagoTest extends TestCase
         $this->assertEquals(294.0, $canais['loja']['receita']);
         $this->assertEquals(100.0, $canais['shopee']['receita']);
     }
+
+    public function test_bonus_do_flex_guarda_o_envio_e_nao_entra_no_repasse_da_venda(): void
+    {
+        // Venda 2000019953175062 (04/12/2026): o bônus do Flex (R$ 1,09) chega
+        // num pagamento à parte, sem order.id, com o envio em point_of_interaction.
+        $venda = $this->pedido(['external_order_id' => '2000019953175062', 'subtotal' => 114.90, 'total' => 114.90]);
+        $this->envio($venda, '48712194364', 'self_service');
+
+        $this->conciliar([
+            $this->pagamento(191892325207, ['order' => ['type' => 'mercadolibre', 'id' => '2000019953175062'], 'transaction_amount' => 114.90,
+                'transaction_details' => ['net_received_amount' => 102.26]]),
+            $this->pagamento(193012646408, ['operation_type' => 'money_transfer', 'description' => 'bonificaciones_flex',
+                'payment_method_id' => 'account_money', 'transaction_amount' => 1.09, 'transaction_details' => ['net_received_amount' => 1.09],
+                'external_reference' => 'cashback_3743692173',
+                'point_of_interaction' => ['type' => 'CASHBACKS', 'transaction_data' => ['reference_type' => 'shipment', 'reference_id' => '48712194364', 'tags' => ['shipping_flex']]]]),
+            $this->pagamento(193012646409, ['operation_type' => 'money_transfer', 'description' => 'bonificaciones_flex', 'transaction_amount' => 2.00,
+                'transaction_details' => ['net_received_amount' => 2.00]]),
+        ]);
+
+        $bonus = MercadoPagoPagamento::query()->where('mp_payment_id', '193012646408')->firstOrFail();
+        $this->assertSame('bonificacao', $bonus->canal);
+        $this->assertSame('48712194364', $bonus->envio_id);
+        $this->assertNull($bonus->order_id, 'o bônus não vira pagamento do pedido');
+        $this->assertNull(MercadoPagoPagamento::query()->where('mp_payment_id', '193012646409')->value('envio_id'));
+
+        // O repasse da venda é só o pagamento da venda; o bônus segue no lucro do canal.
+        $this->assertEqualsWithDelta(102.26, (float) $venda->fresh()->channelFee->payout_amount, 0.001);
+        $this->assertEqualsWithDelta(3.09, ContributionMargin::bonificacoes(Carbon::parse('2026-09-01'), Carbon::parse('2026-10-01')), 0.001);
+    }
 }

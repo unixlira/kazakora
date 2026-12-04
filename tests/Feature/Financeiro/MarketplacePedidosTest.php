@@ -369,4 +369,45 @@ class MarketplacePedidosTest extends TestCase
         $this->actingAs($assinante)->get('/admin/painel/marketplaces/shopee')->assertForbidden();
         $this->actingAs($assinante)->getJson("/admin/painel/marketplaces/shopee/pedidos/{$this->p['a']->id}")->assertForbidden();
     }
+
+    public function test_bonus_do_flex_aparece_no_detalhe_e_na_margem_do_pedido_do_ml(): void
+    {
+        // Venda 2000019953175062 (04/12/2026): o ML credita o bônus do Flex
+        // (R$ 1,09) num pagamento à parte, "bonificaciones_flex", ligado ao
+        // envio. Só entrava no lucro do canal; o olho do pedido não mostrava.
+        $c = $this->p['c'];
+        DB::table('channel_shipments')->insert(['order_id' => $c->id, 'channel' => 'mercado_livre', 'external_shipment_id' => '48712194364',
+            'shipping_method' => 'self_service', 'created_at' => now(), 'updated_at' => now()]);
+        $bonus = fn (string $id, string $status, float $valor) => DB::table('mercado_pago_pagamentos')->insert([
+            'mp_payment_id' => $id, 'data_criacao' => '2026-11-11 10:02:00', 'data_liberacao' => '2026-11-25 10:00:00', 'status_liberacao' => 'released',
+            'status' => $status, 'canal' => 'bonificacao', 'tipo_operacao' => 'money_transfer', 'descricao' => 'bonificaciones_flex',
+            'envio_id' => '48712194364', 'valor' => $valor, 'liquido' => $valor, 'reembolsado' => $status === 'refunded' ? $valor : 0,
+            'order_id' => null, 'created_at' => now(), 'updated_at' => now()]);
+        $bonus('193012646408', 'approved', 1.09);
+        $bonus('185973606259', 'refunded', 5.00);   // bônus devolvido não conta
+
+        [$de, $ate] = $this->novembro();
+        $lista = app(PedidosDoMarketplace::class)->listar($de, $ate, Order::ORIGIN_MERCADO_LIVRE);
+        $linha = collect($lista['linhas'])->firstWhere('id', $c->id);
+        $this->assertSame(1.09, $linha['bonus_flex']);
+        $this->assertSame(70.0, $linha['repasse'], 'o pago pela venda continua o do pagamento da venda');
+        $this->assertEqualsWithDelta(100 - 30 - 40 - 4.5 - 2 - 2.5 + 1.09, $linha['margem'], 0.001);
+
+        // Ponte com o painel: o bônus está na linha e sai da ponte, o lucro do canal não muda.
+        $concilia = $lista['conciliacao'];
+        $this->assertEqualsWithDelta(1.09, $concilia['bonificacoes_nos_pedidos'], 0.001);
+        $this->assertEqualsWithDelta(0.0, $concilia['bonificacoes'], 0.001);
+        $this->assertEqualsWithDelta(0.0, $concilia['arredondamento'], 0.001);
+        $card = app(ContributionMargin::class)->porCanal($de, $ate)['mercado_livre'];
+        $this->assertEqualsWithDelta($card['lucro'], $concilia['lucro_painel'], 0.001);
+
+        $detalhe = app(PedidosDoMarketplace::class)->detalhe($c->fresh(), $de, $ate);
+        $credito = collect($detalhe['cascata'])->firstWhere('tipo', 'credito');
+        $this->assertSame('Bônus do Flex (estorno de frete do ML)', $credito['rotulo']);
+        $this->assertSame(1.09, $credito['valor']);
+        $this->assertStringContainsString('193012646408', $credito['nota']);
+        $resultado = collect($detalhe['cascata'])->firstWhere('tipo', 'resultado')['valor'];
+        $this->assertEqualsWithDelta($linha['margem'], $resultado, 0.001);
+        $this->assertEqualsWithDelta($resultado, collect($detalhe['cascata'])->whereIn('tipo', ['base', 'desconto', 'credito', 'custo'])->sum('valor'), 0.001);
+    }
 }

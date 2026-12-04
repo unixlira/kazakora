@@ -93,7 +93,7 @@ const pontes = computed(() => [
     ...(c.value.zaio_no_painel ? [] : [{ rotulo: `Zaio (${props.regras.zaio_percentual}%) volta: o painel ainda não desconta`, valor: c.value.zaio }]),
     { rotulo: 'ADS do canal no período', valor: -c.value.ads },
     ...(c.value.flex ? [{ rotulo: 'Flex (motoboy)', valor: -c.value.flex }] : []),
-    ...(c.value.bonificacoes ? [{ rotulo: 'Bônus do Flex', valor: c.value.bonificacoes }] : []),
+    ...(c.value.bonificacoes ? [{ rotulo: 'Bônus do Flex sem pedido na lista', valor: c.value.bonificacoes }] : []),
     ...(c.value.cobrancas ? [{ rotulo: 'Cobranças e créditos sem pedido', valor: -c.value.cobrancas }] : []),
     ...(Math.abs(c.value.arredondamento) >= 0.01 ? [{ rotulo: 'Arredondamento', valor: c.value.arredondamento }] : []),
 ]);
@@ -218,7 +218,7 @@ const fechar = () => { aberto.value = false; };
                                     <template v-else>—</template>
                                 </td>
                                 <td class="px-3 py-2 text-right whitespace-nowrap">
-                                    <template v-if="p.efetiva && p.repasse_aguardando"><span class="estimado text-[11px] font-semibold">aguardando pagamento</span></template><template v-else-if="p.efetiva">{{ formatPrice(p.repasse) }}<span v-if="p.repasse_estimado" class="estimado block text-[10px] font-semibold">estimado</span><span v-else-if="p.repasse_a_liberar" class="block text-[10px] font-semibold text-sky-500">a liberar</span></template>
+                                    <template v-if="p.efetiva && p.repasse_aguardando"><span class="estimado text-[11px] font-semibold">aguardando pagamento</span></template><template v-else-if="p.efetiva">{{ formatPrice(p.repasse) }}<span v-if="p.repasse_estimado" class="estimado block text-[10px] font-semibold">estimado</span><span v-else-if="p.repasse_a_liberar" class="block text-[10px] font-semibold text-sky-500">a liberar</span><span v-if="p.bonus_flex" class="block text-[10px] font-semibold text-success">+ {{ formatPrice(p.bonus_flex) }} bônus Flex</span></template>
                                     <template v-else>—</template>
                                 </td>
                                 <td class="px-3 py-2 text-right whitespace-nowrap">{{ p.efetiva ? formatPrice(p.descontos) : '—' }}</td>
@@ -258,7 +258,7 @@ const fechar = () => { aberto.value = false; };
                             <dt class="text-[var(--texto-suave)]">Preço de venda</dt><dd class="text-right">{{ formatPrice(p.preco_venda) }}<span v-if="p.preco_sem_nota" class="estimado"> (sem nota)</span></dd>
                             <template v-if="p.efetiva">
                                 <dt class="text-[var(--texto-suave)]">Custo</dt><dd class="text-right">{{ formatPrice(p.custo) }}</dd>
-                                <dt class="text-[var(--texto-suave)]">Pago pela plataforma</dt><dd v-if="p.repasse_aguardando" class="text-right estimado">aguardando pagamento</dd><dd v-else class="text-right">{{ formatPrice(p.repasse) }}<span v-if="p.repasse_estimado" class="estimado"> (estimado)</span><span v-else-if="p.repasse_a_liberar" class="text-sky-500"> (a liberar)</span></dd>
+                                <dt class="text-[var(--texto-suave)]">Pago pela plataforma</dt><dd v-if="p.repasse_aguardando" class="text-right estimado">aguardando pagamento</dd><dd v-else class="text-right">{{ formatPrice(p.repasse) }}<span v-if="p.repasse_estimado" class="estimado"> (estimado)</span><span v-else-if="p.repasse_a_liberar" class="text-sky-500"> (a liberar)</span><span v-if="p.bonus_flex" class="text-success"> + {{ formatPrice(p.bonus_flex) }} bônus Flex</span></dd>
                                 <dt class="text-[var(--texto-suave)]">Descontos da plataforma</dt><dd class="text-right">{{ formatPrice(p.descontos) }}</dd>
                                 <dt class="font-semibold">Margem</dt><dd class="text-right font-semibold" :class="corMargem(p.margem)">{{ formatPrice(p.margem) }} · {{ pct(p.margem_pct) }}</dd>
                             </template>

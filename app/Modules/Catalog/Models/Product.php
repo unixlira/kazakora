@@ -690,7 +690,7 @@ class Product extends Model
             ->whereNull('grupo_avaliado.deleted_at')
             // Mesma regra da página (Review::scopeComOrigem, 04/12/2026): só avaliação com origem.
             ->where(fn ($origem) => $origem->whereNotNull('reviews.order_id')->orWhereNotNull('reviews.user_id')
-                ->orWhereNotNull('reviews.external_id')->orWhereNotNull('reviews.origem_loja'))
+                ->orWhereNotNull('reviews.external_id'))
             ->where(fn ($grupo) => $grupo->whereColumn('grupo_avaliado.id', 'products.id')
                 ->orWhereColumn('grupo_avaliado.parent_product_id', 'products.id'))
             ->selectRaw($ordemFixa.$agregado);

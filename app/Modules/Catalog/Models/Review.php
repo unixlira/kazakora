@@ -68,7 +68,7 @@ class Review extends Model
     public function scopeComOrigem(Builder $query): Builder
     {
         return $query->where(fn (Builder $q) => $q->whereNotNull('order_id')->orWhereNotNull('user_id')
-            ->orWhereNotNull('external_id')->orWhereNotNull('origem_loja'));
+            ->orWhereNotNull('external_id'));
     }
 
     /** Avaliação do mesmo modelo trazida da página de outro vendedor (canal "outra_loja" ou a marca outra_loja). */

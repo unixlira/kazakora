@@ -88,7 +88,7 @@ const ORIGEM = {
                                 <span v-if="l.tipo === 'subtotal' || l.tipo === 'resultado'" aria-hidden="true">= </span>{{ l.rotulo }}
                                 <span v-if="l.nota" class="block text-[11px] font-normal text-[var(--texto-suave)]">{{ l.nota }}</span>
                             </th>
-                            <td class="py-1 text-right whitespace-nowrap" :class="l.tipo === 'resultado' ? corMargem(l.valor) : ''">{{ l.valor === null ? 'aguardando' : formatPrice(l.valor) }}</td>
+                            <td class="py-1 text-right whitespace-nowrap" :class="l.tipo === 'resultado' ? corMargem(l.valor) : l.tipo === 'credito' ? 'text-success' : ''">{{ l.valor === null ? 'aguardando' : (l.tipo === 'credito' && l.valor > 0 ? '+ ' : '') + formatPrice(l.valor) }}</td>
                         </tr>
                     </tbody>
                 </table>

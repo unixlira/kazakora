@@ -112,6 +112,7 @@ class PedidosDoMarketplace
         $itens = $this->itens($ids);
         $taxas = DB::table('order_channel_fees')->whereIn('order_id', $ids ?: [0])->get()->keyBy('order_id');
         $full = $this->pedidosFull($ids);
+        $bonus = $canal === Order::ORIGIN_MERCADO_LIVRE ? $this->bonusFlex($ids) : collect();
 
         $simplesDesde = Carbon::parse((string) config('loja.simples.desde', '2026-09-01'))->startOfDay();
         $aliquota = ContributionMargin::aliquotaSimples();
@@ -123,7 +124,7 @@ class PedidosDoMarketplace
         $notaRateada = $this->notaDoPacote($pedidos);
 
         $linhas = [];
-        $soma = array_fill_keys(['preco_venda', 'receita', 'custo', 'taxas', 'repasse', 'descontos', 'frete', 'imposto', 'zaio', 'insumo', 'margem', 'margem_sem_zaio'], 0.0);
+        $soma = array_fill_keys(['preco_venda', 'receita', 'custo', 'taxas', 'repasse', 'bonus_flex', 'descontos', 'frete', 'imposto', 'zaio', 'insumo', 'margem', 'margem_sem_zaio'], 0.0);
 
         foreach ($porPedido as $orderId => $partes) {
             $p = $pedidos->get((int) $orderId);
@@ -139,16 +140,19 @@ class PedidosDoMarketplace
             $zaio = $precoVenda * $zaioPct / 100;
             $insumo = $full->has((int) $orderId) ? 0.0 : $insumoPorPedido;
             $repasse = $receita - $taxa;
+            // Bônus do Flex: o ML credita à parte, num pagamento só dele, e
+            // entra no lucro do pedido (antes só no lucro do canal).
+            $bonusFlex = (float) ($bonus->get((int) $orderId)['valor'] ?? 0.0);
 
             // A linha mostra valores de centavo; a margem da linha é a conta
             // dos valores mostrados, para a cascata do olho fechar.
             $r = fn (float $v) => round($v, 2);
-            $margem = $r($repasse) - $r($custo) - $r($frete) - $r($imposto) - $r($zaio) - $r($insumo);
+            $margem = $r($repasse) + $r($bonusFlex) - $r($custo) - $r($frete) - $r($imposto) - $r($zaio) - $r($insumo);
 
-            foreach (['preco_venda' => $precoVenda, 'receita' => $receita, 'custo' => $custo, 'taxas' => $taxa, 'repasse' => $repasse,
+            foreach (['preco_venda' => $precoVenda, 'receita' => $receita, 'custo' => $custo, 'taxas' => $taxa, 'repasse' => $repasse, 'bonus_flex' => $bonusFlex,
                 'descontos' => $precoVenda - $repasse, 'frete' => $frete, 'imposto' => $imposto, 'zaio' => $zaio, 'insumo' => $insumo,
-                'margem' => $repasse - $custo - $frete - $imposto - $zaio - $insumo,
-                'margem_sem_zaio' => $repasse - $custo - $frete - $imposto - $insumo] as $campo => $valor) {
+                'margem' => $repasse + $bonusFlex - $custo - $frete - $imposto - $zaio - $insumo,
+                'margem_sem_zaio' => $repasse + $bonusFlex - $custo - $frete - $imposto - $insumo] as $campo => $valor) {
                 $soma[$campo] += $valor;
             }
 
@@ -174,6 +178,8 @@ class PedidosDoMarketplace
                 'repasse_estimado' => in_array($origem['origem'], ['estimado', 'sem_dado'], true),
                 'repasse_aguardando' => $origem['origem'] === 'aguardando',
                 'repasse_a_liberar' => $origem['origem'] === 'a_liberar',
+                'bonus_flex' => $r($bonusFlex),
+                'bonus_flex_nota' => $bonus->get((int) $orderId)['nota'] ?? null,
                 'descontos' => round($r($precoVenda) - $r($repasse), 2),
                 'frete' => $r($frete),
                 'imposto' => $r($imposto),
@@ -269,7 +275,7 @@ class PedidosDoMarketplace
             }
         }
         // "Pago pela plataforma" e o resultado no fim, na ordem da cascata de um pedido
-        $ordem = ['base' => 0, 'desconto' => 1, 'subtotal' => 2, 'custo' => 3, 'resultado' => 4];
+        $ordem = ['base' => 0, 'desconto' => 1, 'subtotal' => 2, 'credito' => 2, 'custo' => 3, 'resultado' => 4];
         $linhas = array_values($cascata);
         usort($linhas, fn ($a, $b) => ($ordem[$a['tipo']] ?? 3) <=> ($ordem[$b['tipo']] ?? 3));
         $base['cascata'] = $linhas;
@@ -348,6 +354,9 @@ class PedidosDoMarketplace
             $cascata[] = ['rotulo' => $d['rotulo'], 'valor' => -$d['valor'], 'tipo' => 'desconto', 'nota' => $d['nota'] ?? null];
         }
         $cascata[] = ['rotulo' => 'Pago pela plataforma', 'valor' => $linha['repasse'], 'tipo' => 'subtotal', 'nota' => $linha['repasse_estimado'] ? 'estimado' : (($linha['repasse_a_liberar'] ?? false) ? 'informado pela plataforma, a liberar' : null)];
+        if (($linha['bonus_flex'] ?? 0.0) != 0.0) {
+            $cascata[] = ['rotulo' => 'Bônus do Flex (estorno de frete do ML)', 'valor' => $linha['bonus_flex'], 'tipo' => 'credito', 'nota' => $linha['bonus_flex_nota'] ?? null];
+        }
         $cascata[] = ['rotulo' => 'Custo dos produtos', 'valor' => -$linha['custo'], 'tipo' => 'custo', 'nota' => $linha['sem_custo'] ? 'item sem custo cadastrado' : null];
         if ($linha['frete'] != 0.0) {
             $cascata[] = ['rotulo' => 'Frete pago pela loja (etiqueta)', 'valor' => -$linha['frete'], 'tipo' => 'custo'];
@@ -619,7 +628,10 @@ class PedidosDoMarketplace
     {
         $painel = $this->margem->conta($desde, $ate, $canal);
         $zaioPainel = ContributionMargin::zaioNoPainel();
-        $calculado = $soma[$zaioPainel ? 'margem' : 'margem_sem_zaio'] - $doCanal['ads'] - $doCanal['flex'] + $doCanal['bonificacoes'] - $doCanal['cobrancas'];
+        // O bônus do Flex ligado a um pedido já está na margem da linha; a
+        // ponte mostra só o que não achou pedido na lista.
+        $bonusForaDaLista = $doCanal['bonificacoes'] - $soma['bonus_flex'];
+        $calculado = $soma[$zaioPainel ? 'margem' : 'margem_sem_zaio'] - $doCanal['ads'] - $doCanal['flex'] + $bonusForaDaLista - $doCanal['cobrancas'];
 
         return [
             'soma_pedidos' => round($soma['margem'], 2),
@@ -627,13 +639,48 @@ class PedidosDoMarketplace
             'zaio_no_painel' => $zaioPainel,
             'ads' => round($doCanal['ads'], 2),
             'flex' => round($doCanal['flex'], 2),
-            'bonificacoes' => round($doCanal['bonificacoes'], 2),
+            'bonificacoes' => round($bonusForaDaLista, 2),
+            'bonificacoes_nos_pedidos' => round($soma['bonus_flex'], 2),
             'cobrancas' => round($doCanal['cobrancas'], 2),
             'lucro_painel' => round((float) $painel['lucro'], 2),
             'receita_painel' => round((float) $painel['receita'], 2),
             'pedidos_painel' => (int) $painel['pedidos'],
             'arredondamento' => round((float) $painel['lucro'] - $calculado, 2),
         ];
+    }
+
+    /**
+     * Bônus do Flex de cada pedido do ML ("bonificaciones_flex" do Mercado
+     * Pago, ligado pelo envio em channel_shipments). Só o aprovado: bônus
+     * devolvido (venda cancelada) não conta, igual ContributionMargin::bonificacoes().
+     *
+     * @param  list<int>  $ids
+     * @return Collection<int, array{valor: float, nota: string}>
+     */
+    private function bonusFlex(array $ids): Collection
+    {
+        if ($ids === [] || ! Schema::hasTable('mercado_pago_pagamentos') || ! Schema::hasColumn('mercado_pago_pagamentos', 'envio_id')) {
+            return collect();
+        }
+
+        return DB::table('mercado_pago_pagamentos as mpp')
+            ->join('channel_shipments as cs', 'cs.external_shipment_id', '=', 'mpp.envio_id')
+            ->where('mpp.canal', 'bonificacao')
+            ->where('mpp.status', 'approved')
+            ->whereIn('cs.order_id', $ids)
+            ->get(['cs.order_id', 'mpp.mp_payment_id', 'mpp.liquido', 'mpp.reembolsado', 'mpp.data_liberacao', 'mpp.status_liberacao'])
+            ->unique('mp_payment_id')
+            ->groupBy('order_id')
+            ->map(function (Collection $ps) {
+                $liberacao = $ps->max('data_liberacao');
+                $liberado = $ps->every(fn ($p) => $p->status_liberacao === 'released');
+
+                return [
+                    'valor' => round((float) $ps->sum(fn ($p) => (float) $p->liquido - (float) $p->reembolsado), 2),
+                    'nota' => 'crédito à parte no Mercado Pago (pagamento '.$ps->pluck('mp_payment_id')->implode(', ').')'
+                        .($liberacao ? ($liberado ? ', liberado em ' : ', libera em ').Carbon::parse($liberacao)->format('d/m') : ''),
+                ];
+            });
     }
 
     /** Parte de cada pedido embalado nos lançamentos da tela Insumos (mesmo rateio do painel). */
@@ -735,7 +782,7 @@ class PedidosDoMarketplace
         $juntos = collect($grupos->flatten(1))->pluck('id')->all();
         $saida = array_values(array_filter($linhas, fn ($l) => ! in_array($l['id'], $juntos, true)));
 
-        $somar = ['preco_venda', 'receita', 'custo', 'repasse', 'descontos', 'frete', 'imposto', 'zaio', 'insumo', 'margem'];
+        $somar = ['preco_venda', 'receita', 'custo', 'repasse', 'bonus_flex', 'descontos', 'frete', 'imposto', 'zaio', 'insumo', 'margem'];
         foreach ($grupos as $pacote => $g) {
             $g = $g->sortBy('id')->values();
             $linha = $g[0];

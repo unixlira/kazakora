@@ -169,7 +169,7 @@ const abrir = (p) => { pedidoAberto.value = p; aberto.value = true; };
                                     <template v-if="p.efetiva">{{ formatPrice(p.custo) }}<span v-if="p.sem_custo" class="block text-[10px] font-semibold text-error">sem custo</span></template><template v-else>—</template>
                                 </td>
                                 <td class="px-3 py-2 text-right whitespace-nowrap">
-                                    <template v-if="p.efetiva">{{ formatPrice(p.repasse) }}<span v-if="p.repasse_estimado" class="block text-[10px] font-semibold text-amber-600">estimado</span><span v-else-if="p.repasse_a_liberar" class="block text-[10px] font-semibold text-sky-500">a liberar</span></template><template v-else>—</template>
+                                    <template v-if="p.efetiva">{{ formatPrice(p.repasse) }}<span v-if="p.repasse_estimado" class="block text-[10px] font-semibold text-amber-600">estimado</span><span v-else-if="p.repasse_a_liberar" class="block text-[10px] font-semibold text-sky-500">a liberar</span><span v-if="p.bonus_flex" class="block text-[10px] font-semibold text-success">+ {{ formatPrice(p.bonus_flex) }} bônus Flex</span></template><template v-else>—</template>
                                 </td>
                                 <td class="px-3 py-2 text-right whitespace-nowrap">{{ p.efetiva ? formatPrice(p.descontos) : '—' }}</td>
                                 <td class="px-3 py-2 text-right whitespace-nowrap">
@@ -202,7 +202,7 @@ const abrir = (p) => { pedidoAberto.value = p; aberto.value = true; };
                         <dl v-if="p.efetiva" class="mt-2 grid grid-cols-2 gap-x-3 gap-y-1 text-xs tabular-nums">
                             <dt class="text-slate-500">Preço de venda</dt><dd class="text-right">{{ formatPrice(p.preco_venda) }}</dd>
                             <dt class="text-slate-500">Custo</dt><dd class="text-right">{{ formatPrice(p.custo) }}</dd>
-                            <dt class="text-slate-500">Pago pela plataforma</dt><dd class="text-right">{{ formatPrice(p.repasse) }}</dd>
+                            <dt class="text-slate-500">Pago pela plataforma</dt><dd class="text-right">{{ formatPrice(p.repasse) }}<span v-if="p.bonus_flex" class="text-success"> + {{ formatPrice(p.bonus_flex) }} bônus Flex</span></dd>
                             <dt class="text-slate-500">Descontos</dt><dd class="text-right">{{ formatPrice(p.descontos) }}</dd>
                             <dt class="font-semibold">Margem</dt><dd class="text-right font-semibold" :class="corMargem(p.margem)">{{ formatPrice(p.margem) }} · {{ pct(p.margem_pct) }}</dd>
                         </dl>

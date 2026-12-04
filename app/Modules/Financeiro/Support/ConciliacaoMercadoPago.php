@@ -128,7 +128,11 @@ class ConciliacaoMercadoPago
             'tipo_operacao' => $p['operation_type'] ?? null,
             'canal' => $canal,
             'ml_order_id' => $mlOrderId,
-            'envio_id' => $descricao === self::FRETE_DO_COMPRADOR ? $mlOrderId : $this->envioDaCobranca($p),
+            'envio_id' => match (true) {
+                $descricao === self::FRETE_DO_COMPRADOR => $mlOrderId,
+                $canal === MercadoPagoPagamento::CANAL_BONIFICACAO => self::envioDaBonificacao($p),
+                default => $this->envioDaCobranca($p),
+            },
             'referencia_externa' => isset($p['external_reference']) ? mb_substr((string) $p['external_reference'], 0, 120) : null,
             'descricao' => mb_substr($descricao, 0, 190) ?: null,
             'meio_pagamento' => $p['payment_method_id'] ?? null,
@@ -319,6 +323,25 @@ class ConciliacaoMercadoPago
             ->first(fn ($c) => ($c['type'] ?? null) === 'shipping' && ! empty($c['metadata']['shipment_id']));
 
         return $envio ? (string) $envio['metadata']['shipment_id'] : null;
+    }
+
+    /**
+     * Envio do ML a que o bônus do Flex ("bonificaciones_flex") se refere
+     * (04/12/2026, venda 2000019953175062: o ML creditou R$ 1,09 à parte, no
+     * pagamento 193012646408, e o detalhe do pedido não mostrava). O MP
+     * informa em point_of_interaction.transaction_data, reference_type
+     * "shipment"; o pedido sai de channel_shipments. Sem a referência, null.
+     *
+     * @param  array<string, mixed>  $p
+     */
+    public static function envioDaBonificacao(array $p): ?string
+    {
+        $dados = $p['point_of_interaction']['transaction_data'] ?? null;
+        if (! is_array($dados) || ($dados['reference_type'] ?? null) !== 'shipment' || empty($dados['reference_id'])) {
+            return null;
+        }
+
+        return mb_substr((string) $dados['reference_id'], 0, 30);
     }
 
     /** Pedido do ML pelo número do envio (channel_shipments). */

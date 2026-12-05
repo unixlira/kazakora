@@ -213,7 +213,8 @@ const expressaEscolhida = ref(false);
 const itens = ref(props.items);
 // Estrelas do resumo (pedido 2026-10-21): cada estrela preenche a fração da
 // média que cabe nela (4,8 = 4 cheias e 80% da 5ª), como no StarRating.
-const livrosBrindeNome = computed(() => (props.livrosBrinde?.quantidade === 1 ? 'Livro digital (PDF) de presente' : `${props.livrosBrinde?.quantidade} livros digitais (PDF) de presente`));
+// Regra do Lira (03/12/2026): o brinde se chama sempre BRINDE ESPECIAL, nunca livro digital, PDF ou e-book.
+const livrosBrindeNome = computed(() => (props.livrosBrinde?.quantidade === 1 ? 'BRINDE ESPECIAL de presente' : `${props.livrosBrinde?.quantidade} BRINDES ESPECIAIS de presente`));
 const livrosBrindeAlt = computed(() => `Livros digitais grátis com a compra: ${(props.livrosBrinde?.titulos ?? []).join(', ')}`);
 const notaItens = computed(() => Math.max(0, Math.min(5, Number(props.avaliacaoItens?.media) || 0)));
 const preenchimentoEstrela = (estrela) => Math.max(0, Math.min(100, (notaItens.value - (estrela - 1)) * 100));
@@ -1397,7 +1398,7 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
             <span class="min-w-0">
                 <span class="block text-sm font-bold text-slate-900">Resumo ({{ totalProdutosResumo }}) <span class="font-semibold text-sky-700">{{ resumoAberto ? 'fechar' : 'ver' }}</span></span>
                 <!-- Brinde digital em segundo plano: uma linha pequena; o detalhe fica no resumo aberto. -->
-                <span v-if="livrosBrinde" class="block truncate text-[11px] text-slate-500"><i class="fa-solid fa-gift mr-1 text-[#00843f]" aria-hidden="true"></i>Inclui brinde digital grátis</span>
+                <span v-if="livrosBrinde" class="block truncate text-[11px] text-slate-500"><i class="fa-solid fa-gift mr-1 text-[#00843f]" aria-hidden="true"></i>Inclui BRINDE ESPECIAL grátis</span>
             </span>
             <span class="flex shrink-0 items-center gap-2 text-right text-slate-900">
                 <span>

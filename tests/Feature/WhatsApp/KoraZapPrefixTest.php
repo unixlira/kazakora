@@ -184,6 +184,15 @@ class KoraZapPrefixTest extends TestCase
         $this->assertSame(url('/kora-zap/?c=91'), $response->getTargetUrl());
     }
 
+    public function test_manifesto_e_worker_nao_viram_pagina_anterior(): void
+    {
+        $this->get('https://app.kazakora.com/kora-zap/entrar')->assertOk();
+        foreach (['/kora-zap/manifest.webmanifest', '/kora-zap/sw.js'] as $arquivo) {
+            $this->get('https://app.kazakora.com'.$arquivo)->assertOk();
+            $this->assertSame('https://app.kazakora.com/kora-zap/entrar', session()->previousUrl(), $arquivo);
+        }
+    }
+
     public function test_csrf_real_recusa_login_sem_token(): void
     {
         $this->app->bind(\Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class, fn ($app) => new class($app, $app['encrypter']) extends \Illuminate\Foundation\Http\Middleware\PreventRequestForgery {

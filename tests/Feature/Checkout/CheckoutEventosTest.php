@@ -175,6 +175,25 @@ class CheckoutEventosTest extends TestCase
         }
     }
 
+    public function test_toque_nos_botoes_de_avancar_etapa_e_gravado(): void
+    {
+        $this->enviar(['pagina' => 'abc123def456', 'eventos' => [
+            ['evento' => 'avancar', 'campo' => 'entrega'],
+            ['evento' => 'erro', 'campo' => 'nome'],
+            ['evento' => 'avancar', 'campo' => 'pagamento'],
+        ]])->assertNoContent();
+
+        $this->assertSame(['entrega', 'pagamento'], CheckoutEvento::where('evento', 'avancar')->orderBy('id')->pluck('campo')->all());
+
+        foreach ([
+            ['evento' => 'avancar'],
+            ['evento' => 'avancar', 'campo' => 'nome'],
+            ['evento' => 'avancar', 'campo' => 'entrega', 'valor' => 1],
+        ] as $evento) {
+            $this->enviar(['pagina' => 'abc123def456', 'eventos' => [['evento' => 'abriu'], $evento]])->assertStatus(422);
+        }
+    }
+
     public function test_evento_do_cupom_com_o_codigo_digitado_e_recusado(): void
     {
         // O código no lugar do campo, numa chave a mais ou sem o campo: lote recusado inteiro.

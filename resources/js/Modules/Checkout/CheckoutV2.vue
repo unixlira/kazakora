@@ -128,7 +128,10 @@ const onCep = async (event) => {
     rolarAteFrete = zip.replace(/\D/g, '').length === 8;
     endereco.zip = zip;
     if (!rolarAteFrete) return;
-    const result = await lookupCep(endereco.zip);
+    const cepPedido = endereco.zip;
+    const result = await lookupCep(cepPedido);
+    // Resposta atrasada de um CEP que a pessoa já trocou: ignora.
+    if (endereco.zip !== cepPedido) return;
     cepConsultado.value = true;
     if (result) {
         endereco.street = result.street || endereco.street;
@@ -137,7 +140,12 @@ const onCep = async (event) => {
         endereco.state = result.state;
     }
     await nextTick();
-    (result?.street ? numeroInput : ruaInput).value?.focus();
+    // Só move o cursor se ele ainda está no CEP (05/12/2026): a busca que
+    // demorava tirava a pessoa do Número, que ela já estava digitando.
+    const ativo = document.activeElement;
+    if (!ativo || ativo === document.body || ativo === cepInput.value) {
+        (result?.street ? numeroInput : ruaInput).value?.focus();
+    }
     conferirWhatsapp();
 };
 
@@ -205,7 +213,8 @@ const expressaEscolhida = ref(false);
 const itens = ref(props.items);
 // Estrelas do resumo (pedido 2026-10-21): cada estrela preenche a fração da
 // média que cabe nela (4,8 = 4 cheias e 80% da 5ª), como no StarRating.
-const livrosBrindeNome = computed(() => (props.livrosBrinde?.quantidade === 1 ? 'Livro digital (PDF) de presente' : `${props.livrosBrinde?.quantidade} livros digitais (PDF) de presente`));
+// Regra do Lira (03/12/2026): o brinde se chama sempre BRINDE ESPECIAL, nunca livro digital, PDF ou e-book.
+const livrosBrindeNome = computed(() => (props.livrosBrinde?.quantidade === 1 ? 'BRINDE ESPECIAL de presente' : `${props.livrosBrinde?.quantidade} BRINDES ESPECIAIS de presente`));
 const livrosBrindeAlt = computed(() => `Livros digitais grátis com a compra: ${(props.livrosBrinde?.titulos ?? []).join(', ')}`);
 const notaItens = computed(() => Math.max(0, Math.min(5, Number(props.avaliacaoItens?.media) || 0)));
 const preenchimentoEstrela = (estrela) => Math.max(0, Math.min(100, (notaItens.value - (estrela - 1)) * 100));
@@ -873,6 +882,20 @@ const errosDosDados = () => {
     return lista;
 };
 
+// Erro velho sai assim que o campo fica certo (05/12/2026): quem tocava em
+// "Ir para Entrega" antes de digitar via os 4 avisos em vermelho, preenchia
+// e-mail e celular certinho e os avisos "Digite seu e-mail." e "Informe seu
+// celular com DDD." continuavam lá (só nome e CPF tinham conferência no blur).
+const tirarErro = (chave) => {
+    if (!erros.value[chave]) return;
+    const { [chave]: _, ...resto } = erros.value;
+    erros.value = resto;
+};
+watch(() => pessoa.email, () => { if (emailValido()) tirarErro('guest.email'); });
+watch(() => pessoa.phone, () => { if (telefoneValido()) tirarErro('new_address.phone'); });
+watch(() => pessoa.name, () => { if (!nomeCurto()) tirarErro('guest.name'); });
+watch(() => pessoa.cpf, () => { if (cpfValido(pessoa.cpf)) tirarErro(campoCpf.value); });
+
 // Carrinho abandonado (pedido 2026-10-24): manda o contato para o servidor
 // sem esperar a resposta. Falhou? Tanto faz para o cliente: nada aparece na
 // tela e a compra segue. CSRF pelo X-XSRF-TOKEN, como o resto da página.
@@ -930,6 +953,7 @@ if (!props.order) {
 }
 
 const irParaEntrega = () => {
+    medicao.registrar('avancar', { campo: 'entrega' });
     tentouAqui.value = true;
     erroGeral.value = null;
     erros.value = errosDosDados();
@@ -999,6 +1023,7 @@ onMounted(() => {
 const aceiteMostrado = ref(false);
 const irParaPagamento = async () => {
     if (freteCarregando.value || salvandoEntrega.value) return;
+    medicao.registrar('avancar', { campo: 'pagamento' });
     tentouAqui.value = true;
     erroGeral.value = null;
     erros.value = errosDosDados();
@@ -1373,7 +1398,7 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
             <span class="min-w-0">
                 <span class="block text-sm font-bold text-slate-900">Resumo ({{ totalProdutosResumo }}) <span class="font-semibold text-sky-700">{{ resumoAberto ? 'fechar' : 'ver' }}</span></span>
                 <!-- Brinde digital em segundo plano: uma linha pequena; o detalhe fica no resumo aberto. -->
-                <span v-if="livrosBrinde" class="block truncate text-[11px] text-slate-500"><i class="fa-solid fa-gift mr-1 text-[#00843f]" aria-hidden="true"></i>Inclui brinde digital grátis</span>
+                <span v-if="livrosBrinde" class="block truncate text-[11px] text-slate-500"><i class="fa-solid fa-gift mr-1 text-[#00843f]" aria-hidden="true"></i>Inclui BRINDE ESPECIAL grátis</span>
             </span>
             <span class="flex shrink-0 items-center gap-2 text-right text-slate-900">
                 <span>

@@ -135,6 +135,8 @@ class CheckoutEventosController extends Controller
             'cupom_clicou', 'cupom_aplicado', 'cupom_erro' => $so(['campo']) && $campoEm(['cupom']),
             // Alerta do WhatsApp com DDD 55 (2026-11-23): só o nome do campo, nunca o número.
             'whatsapp_alerta_ddd55', 'whatsapp_confirmou', 'whatsapp_corrigiu' => $so(['campo']) && $campoEm(['celular']),
+            // Botão de avançar etapa (05/12/2026): só a etapa de destino.
+            CheckoutEvento::AVANCAR => $so(['campo']) && $campoEm(CheckoutEvento::AVANCAR_PARA),
             default => $so([]),
         };
     }

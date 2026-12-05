@@ -13,6 +13,7 @@ import '../../../css/fontes-manrope.css';
 import AppLayout from '@/Shared/Layouts/AppLayout.vue';
 import Modal from '@/Shared/Modal.vue';
 import CarrosselProdutos from '@/Shared/Components/CarrosselProdutos.vue';
+import SeloConfianca from '@/Shared/Components/SeloConfianca.vue';
 import { COMPANY } from '@/Shared/company';
 import { fotoAvaliacaoAmpliada, miniaturaAvaliacao } from '@/Shared/fotoAvaliacao';
 import { formatPrice, toggleFavorite } from '@/Shared/productCard';
@@ -80,6 +81,8 @@ const props = defineProps({
     cartoesOpcoes: { type: Object, default: null },
     // "Compre 1, o 2º sai por R$ X" (LeveDois, 27/11/2026): { code, precos: { id da opção: X } } ou null.
     leveDois: { type: Object, default: null },
+    // Pagamento pelo Mercado Pago (PaymentGateway::active()): só então o selo diz "Compra protegida pelo Mercado Pago".
+    mercadoPago: { type: Boolean, default: false },
 });
 const brinquedo = computed(() => props.layout === 'brinquedo');
 // Cartões de opção (pedido do Lira 26/11/2026, Compressor 4 em 1): como o "Escolha seu kit" do livro, no
@@ -871,6 +874,12 @@ const avaliacoesDestaque = computed(() => props.reviews
     .filter((review) => Number(review.rating) >= 5 && textoAvaliacao(review).length >= 25 && !FORA_DO_DESTAQUE.test(review.comment ?? ''))
     .sort((a, b) => (b.images?.length ? 1 : 0) - (a.images?.length ? 1 : 0))
     .slice(0, 3));
+// Fotos de clientes perto do preço (pedido do Lira 05/12/2026, prova contra a desconfiança): só fotos de
+// avaliações reais já carregadas (4 e 5 estrelas, sem vídeo, sem as de saúde acima); o toque abre a foto.
+const fotosClientes = computed(() => props.reviews
+    .filter((review) => Number(review.rating) >= 4 && !FORA_DO_DESTAQUE.test(review.comment ?? ''))
+    .flatMap((review) => (review.images ?? []).filter((image) => !ehVideo(image)))
+    .slice(0, 8));
 const showReviews = computed(() => props.reviews.length > 0 || (props.canReview && !props.hasReviewed));
 
 // Lista de avaliações (pedido 2026-10-11): já vem ordenada do servidor (mais
@@ -1192,6 +1201,18 @@ const escolherKit = (kit, rolar = false) => {
                                 <span class="qtd-aval-topo">({{ reviewsCount }} {{ reviewsCount === 1 ? 'Avaliação' : 'Avaliações' }})</span>
                             </component>
 
+                            <!-- Fotos de clientes (05/12/2026): faixa curta com as fotos das avaliações reais, perto do preço. -->
+                            <div v-if="!brinquedo && fotosClientes.length" class="fotos-clientes" data-fotos-clientes>
+                                <a v-if="showReviews" href="#avaliacoes" class="fotos-clientes-titulo">Fotos de clientes <span>ver avaliações</span></a>
+                                <span v-else class="fotos-clientes-titulo">Fotos de clientes</span>
+                                <div class="fotos-clientes-lista">
+                                    <button v-for="(image, indice) in fotosClientes" :key="image.id" type="button" class="foto-btn"
+                                        :aria-label="`Ver foto ${indice + 1} de cliente`" @click="abrirFoto(fotosClientes, indice)">
+                                        <img :src="image.thumb_url || miniaturaAvaliacao(image.image_url)" alt="" width="56" height="56" loading="lazy" decoding="async">
+                                    </button>
+                                </div>
+                            </div>
+
                             <ul v-if="brinquedo && chipsBrinquedo.length" class="pb-chips">
                                 <li v-for="(chip, index) in chipsBrinquedo" :key="index" :class="`cor-${['verde', 'azul', 'laranja', 'amarelo'][index % 4]}`">
                                     <Cubo class="pb-chip-cubo" :cor="['verde', 'azul', 'laranja', 'amarelo'][index % 4]" :tamanho="26" />
@@ -1404,6 +1425,8 @@ const escolherKit = (kit, rolar = false) => {
                                 </div>
                                 <button type="button" class="btn comprar-agora" data-kzm="comprar" :aria-disabled="faltaVariacao" :disabled="buyingNow" @click="buyNow">{{ brinquedo ? 'Comprar' : textoBotaoCompra }}</button>
                             </div>
+                            <!-- Selo de confiança e WhatsApp logo abaixo do botão de compra (pedido do Lira 05/12/2026). -->
+                            <SeloConfianca :produto="product.nome_produto || selecionada.name" :mercado-pago="mercadoPago" origem="produto" />
                             <!-- Aviso de entrega do conteúdo da página (ex.: "Chega antes do Natal"), com data para sumir. -->
                             <div v-if="brinquedo && avisoEntrega" class="pb-aviso" data-aviso-entrega>
                                 <span class="pb-aviso-ico" aria-hidden="true"><Icone :nome="avisoEntrega.icone || 'truck'" :tamanho="20" /></span>
@@ -2128,6 +2151,13 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
     .pd2 .aval-item small { font-size: 11px; }
     .pd2 .fotos-avaliacao img, .pd2 .fotos-avaliacao video, .pd2 .video-sem-capa { width: 44px; height: 44px; }
 }
+.pd2 .fotos-clientes { margin: 10px 0 2px; }
+.pd2 .fotos-clientes-titulo { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; color: #111827; font-size: 13px; font-weight: 700; text-decoration: none; }
+.pd2 .fotos-clientes-titulo span { color: #2563eb; font-size: 12px; font-weight: 600; }
+.pd2 .fotos-clientes-lista { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.pd2 .fotos-clientes-lista::-webkit-scrollbar { display: none; }
+.pd2 .fotos-clientes-lista .foto-btn { flex: 0 0 56px; }
+.pd2 .fotos-clientes-lista img { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; border: 1px solid #e5e7eb; }
 .pd2 .foto-btn { position: relative; padding: 0; border: 0; background: none; cursor: zoom-in; line-height: 0; }
 .pd2 .play-video { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
 .pd2 .play-video i { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 10px; padding-left: 2px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.9); }

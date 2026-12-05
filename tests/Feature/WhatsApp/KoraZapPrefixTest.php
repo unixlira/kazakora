@@ -162,6 +162,28 @@ class KoraZapPrefixTest extends TestCase
         $this->assertSame(url('/kora-zap/'), $response->getTargetUrl());
     }
 
+    public function test_intended_de_api_volta_para_a_tela_do_app(): void
+    {
+        $user = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        foreach (['/kora-zap/conversas/atualizacoes?since=2026-12-05T20:00:00Z', '/kora-zap/sw.js', '/kora-zap/manifest.webmanifest', '/kora-zap/conversas/91/mensagens'] as $intended) {
+            $request = \Illuminate\Http\Request::create('https://app.kazakora.com/kora-zap/entrar/codigo', 'POST');
+            $request->setLaravelSession(app('session.store'));
+            $request->session()->put('url.intended', 'https://app.kazakora.com'.$intended);
+            $response = app(\App\Modules\Auth\Http\Controllers\AuthenticatedSessionController::class)->concluirLogin($request, $user, app(\App\Modules\Inventory\Support\LowStockAlertService::class));
+            $this->assertSame(url('/kora-zap/'), $response->getTargetUrl(), $intended);
+        }
+    }
+
+    public function test_intended_da_tela_com_conversa_e_mantido(): void
+    {
+        $user = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $request = \Illuminate\Http\Request::create('https://app.kazakora.com/kora-zap/entrar/codigo', 'POST');
+        $request->setLaravelSession(app('session.store'));
+        $request->session()->put('url.intended', 'https://app.kazakora.com/kora-zap/?c=91');
+        $response = app(\App\Modules\Auth\Http\Controllers\AuthenticatedSessionController::class)->concluirLogin($request, $user, app(\App\Modules\Inventory\Support\LowStockAlertService::class));
+        $this->assertSame(url('/kora-zap/?c=91'), $response->getTargetUrl());
+    }
+
     public function test_csrf_real_recusa_login_sem_token(): void
     {
         $this->app->bind(\Illuminate\Foundation\Http\Middleware\PreventRequestForgery::class, fn ($app) => new class($app, $app['encrypter']) extends \Illuminate\Foundation\Http\Middleware\PreventRequestForgery {

@@ -215,7 +215,7 @@ const itens = ref(props.items);
 // média que cabe nela (4,8 = 4 cheias e 80% da 5ª), como no StarRating.
 // Regra do Lira (03/12/2026): o brinde se chama sempre BRINDE ESPECIAL, nunca livro digital, PDF ou e-book.
 const livrosBrindeNome = computed(() => (props.livrosBrinde?.quantidade === 1 ? 'BRINDE ESPECIAL de presente' : `${props.livrosBrinde?.quantidade} BRINDES ESPECIAIS de presente`));
-const livrosBrindeAlt = computed(() => `Livros digitais grátis com a compra: ${(props.livrosBrinde?.titulos ?? []).join(', ')}`);
+const livrosBrindeAlt = computed(() => 'BRINDE ESPECIAL grátis com a compra');
 const notaItens = computed(() => Math.max(0, Math.min(5, Number(props.avaliacaoItens?.media) || 0)));
 const preenchimentoEstrela = (estrela) => Math.max(0, Math.min(100, (notaItens.value - (estrela - 1)) * 100));
 const subtotalAtual = ref(Number(props.subtotal) || 0);

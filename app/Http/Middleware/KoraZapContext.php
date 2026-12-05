@@ -14,6 +14,14 @@ class KoraZapContext
         if (parse_url($request->server('REQUEST_URI'), PHP_URL_PATH) === '/kora-zap' && $request->isMethod('GET')) {
             return new \Symfony\Component\HttpFoundation\RedirectResponse($request->getSchemeAndHttpHost().'/kora-zap/'.($request->getQueryString() ? '?'.$request->getQueryString() : ''), 308);
         }
+        // Arquivos de apoio (manifesto, worker, ícones) não são tela. O Safari
+        // os pede levando o cookie da sessão, e o Laravel guardava o endereço
+        // como "página anterior"; o login errado voltava (back()) para o
+        // manifesto e o iPhone mostrava "erro de Inertia" com o JSON (05/12/2026).
+        // Marcado como XHR, o StartSession não guarda o endereço.
+        if ($request->is('kora-zap/manifest.webmanifest', 'kora-zap/sw.js', 'kora-zap/icons/*', 'kora-zap/build/*')) {
+            $request->headers->set('X-Requested-With', 'XMLHttpRequest');
+        }
         $previous = config('session');
         config(['session.domain' => null, 'session.secure' => true, 'session.http_only' => true, 'session.same_site' => 'lax']);
         try {

@@ -64,7 +64,7 @@ class WhatsAppAppController extends Controller
         $codigo = (string) file_get_contents(resource_path('pwa/whatsapp-sw.js'));
         $escopo = request()->is('kora-zap/*') ? '/kora-zap' : self::ESCOPO;
         if ($escopo === '/kora-zap') {
-            $codigo = str_replace(['/admin/app/whatsapp', '/images/app-whatsapp/', '/build/assets/', 'kora-zap-v1'], ['/kora-zap', '/kora-zap/icons/', '/kora-zap/build/assets/', 'kora-zap-v4'], $codigo);
+            $codigo = str_replace(['/admin/app/whatsapp', '/images/app-whatsapp/', '/build/assets/', 'kora-zap-v1'], ['/kora-zap', '/kora-zap/icons/', '/kora-zap/build/assets/', 'kora-zap-v5'], $codigo);
             // Legacy push payload is shared with the panel. Rebase only in this worker.
             $codigo = str_replace('const titulo = dados.title', "dados.url = typeof dados.url === 'string' ? dados.url.replace(/^\\/admin\\/app\\/whatsapp(?=[?#]|$)/, '/kora-zap') : '/kora-zap';\n    dados.icon = '/kora-zap/icons/icon-192.png';\n    dados.badge = '/kora-zap/icons/badge-96.png';\n    const titulo = dados.title", $codigo);
         }

@@ -50,12 +50,18 @@ self.addEventListener('fetch', (event) => {
     if (request.method !== 'GET') return;
     const url = new URL(request.url);
 
-    // Página do app: sempre da rede (tem as conversas). Sem rede, o aviso.
+    // Página do app: o navegador abre direto da rede, sem passar pelo worker.
+    // Antes o worker buscava a página com fetch(); no iPhone (Safari) a ida do
+    // login para a tela do código é um redirecionamento, o Safari recusa
+    // resposta redirecionada vinda do worker e caía no aviso "Sem internet"
+    // (05/12/2026). O aviso agora só aparece quando o aparelho está offline.
     if (request.mode === 'navigate') {
-        event.respondWith(fetch(request).catch(() => new Response(SEM_INTERNET, {
-            status: 503,
-            headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
-        })));
+        if (self.navigator && self.navigator.onLine === false) {
+            event.respondWith(new Response(SEM_INTERNET, {
+                status: 503,
+                headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' },
+            }));
+        }
         return;
     }
 

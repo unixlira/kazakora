@@ -28,6 +28,7 @@ use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\OrderItem;
 use App\Modules\Checkout\Support\PrazoDoFornecedor;
 use App\Modules\Operacional\Models\ShippingMethod;
+use App\Support\PaymentGateway;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -545,6 +546,8 @@ class CatalogController extends Controller
             'reviews' => $reviews,
             // Barras por estrela e total, contados no servidor (a lista vem em partes).
             'reviewsResumo' => $publico['resumo'],
+            // Selo "Compra protegida pelo Mercado Pago" (05/12/2026): só quando ele é o gateway ativo.
+            'mercadoPago' => PaymentGateway::active() === PaymentGateway::MERCADOPAGO,
             'shippingMethods' => ShippingMethod::query()
                 ->where('is_active', true)
                 ->orderBy('price')

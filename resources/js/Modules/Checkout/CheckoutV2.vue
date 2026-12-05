@@ -661,6 +661,8 @@ const SELOS_VERIFICADOS = [
 // 26/11/2026 (pedido do Lira): a nota sai depois que o cliente confirma o endereço no WhatsApp
 // (SendOrderApprovedWhatsAppJob segura a NF-e até o "Tudo certo" ou 30 min). Os livros digitais
 // já aparecem como linha própria "de presente / GRÁTIS" no resumo do pedido.
+// Mensagem pronta do "Tirar dúvida no WhatsApp" (05/12/2026): o nome do(s) produto(s) do carrinho.
+const produtoWhatsapp = computed(() => itens.value.map((item) => item.product?.name).filter(Boolean).join(', '));
 const CHECKS_LOJA = computed(() => [
     'Nota fiscal enviada para o seu e-mail assim que você confirmar o endereço na mensagem de WhatsApp que vamos te enviar',
 ]);
@@ -1792,7 +1794,7 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                          Ocultas e de volta no mesmo dia (2026-11-23), agora paradas e com bullets. -->
                     <!-- Depoimentos comentados a pedido do Lira (2026-11-24), KazaKora e FerraKora.
                     <CarrosselAvaliacoes :avaliacoes="avaliacoesCarrossel" class="lg:hidden" /> -->
-                    <CardConfianca :mercado-pago="paymentGateway === 'mercadopago'" :nota-fiscal="CHECKS_LOJA[0]" class="mt-4 lg:hidden" />
+                    <CardConfianca :mercado-pago="paymentGateway === 'mercadopago'" :nota-fiscal="CHECKS_LOJA[0]" :produto="produtoWhatsapp" class="mt-4 lg:hidden" />
                     </div>
                 </div>
             </main>
@@ -1930,7 +1932,7 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                      Ocultas e de volta no mesmo dia (2026-11-23), agora paradas e com bullets. -->
                 <!-- Depoimentos comentados a pedido do Lira (2026-11-24), KazaKora e FerraKora.
                 <CarrosselAvaliacoes :avaliacoes="avaliacoesCarrossel" class="mt-4 hidden lg:block lg:mt-0" /> -->
-                <CardConfianca :mercado-pago="paymentGateway === 'mercadopago'" :nota-fiscal="CHECKS_LOJA[0]" class="mt-4 hidden lg:mt-0 lg:block" />
+                <CardConfianca :mercado-pago="paymentGateway === 'mercadopago'" :nota-fiscal="CHECKS_LOJA[0]" :produto="produtoWhatsapp" class="mt-4 hidden lg:mt-0 lg:block" />
             </aside>
         </div>
 

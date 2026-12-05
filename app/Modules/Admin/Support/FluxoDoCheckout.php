@@ -267,6 +267,7 @@ class FluxoDoCheckout
             'cep_respondido' => 'entrega',
             'pagamento' => 'pagamento',
             'finalizar' => 'finalizar',
+            CheckoutEvento::AVANCAR => $campo === 'pagamento' ? 'entrega' : 'identificacao',
             CheckoutEvento::PEDIDO_CRIADO => 'comprou',
             'erro' => in_array($campo, self::CAMPOS_IDENTIFICACAO, true) ? 'identificacao'
                 : (in_array($campo, [...self::CAMPOS_ENTREGA, 'entrega'], true) ? 'entrega'
@@ -288,6 +289,7 @@ class FluxoDoCheckout
             'cep_respondido' => 'O CEP respondeu (frete calculado)',
             'pagamento' => 'Escolheu pagamento: '.(self::NOME_PAGAMENTO[$e->campo] ?? (string) $e->campo),
             'finalizar' => 'Clicou em Finalizar',
+            CheckoutEvento::AVANCAR => $e->campo === 'pagamento' ? 'Tocou em Ir para Pagamento' : 'Tocou em Ir para Entrega',
             'erro' => $this->temMotivoCartao($e) ? 'Viu um erro no cartão: '.$this->textoMotivo($e) : 'Viu um erro em '.$this->nomeCampo($e->campo),
             // Botão do cupom (2026-11-23): o código digitado nunca é gravado.
             'cupom_clicou' => 'Clicou em Aplicar cupom',

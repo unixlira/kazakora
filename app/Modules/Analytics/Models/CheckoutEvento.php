@@ -61,7 +61,17 @@ class CheckoutEvento extends Model
         'pagamento', 'finalizar', 'erro', 'saiu',
         ...self::EVENTOS_CUPOM,
         ...self::EVENTOS_WHATSAPP,
+        self::AVANCAR,
     ];
+
+    /**
+     * Tocou em "Ir para Entrega" ou "Ir para Pagamento" (05/12/2026): sem isso,
+     * quem tocava no botão antes de digitar aparecia no passo a passo com 4
+     * erros "do nada". `campo` = etapa de destino (AVANCAR_PARA) e só isso.
+     */
+    public const AVANCAR = 'avancar';
+
+    public const AVANCAR_PARA = ['entrega', 'pagamento'];
 
     /**
      * Botão do cupom (pedido do Lira 2026-11-23): clicou em "Aplicar cupom" (ou

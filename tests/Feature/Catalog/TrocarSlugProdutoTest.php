@@ -40,7 +40,7 @@ class TrocarSlugProdutoTest extends TestCase
         $this->get('/produtos/mini-power-bank-10000mah-de-bolso')->assertOk();
         $this->get('/produtos/power-bank-5000mah-pdf-gratis?utm_source=meta&fbclid=abc')
             ->assertStatus(301)
-            ->assertRedirect(route('produtos.ver', 'mini-power-bank-10000mah-de-bolso').'?utm_source=meta&fbclid=abc');
+            ->assertRedirect(route('produtos.ver', 'mini-power-bank-10000mah-de-bolso').'?fbclid=abc&utm_source=meta');
         // Slug que já era antigo vai direto para o novo (sem cadeia de 301).
         $this->get('/produtos/carregador-portatil-antigo')->assertStatus(301)
             ->assertRedirect(route('produtos.ver', 'mini-power-bank-10000mah-de-bolso'));

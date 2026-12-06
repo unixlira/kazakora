@@ -159,8 +159,8 @@ class ResponderEscolhaPedido implements ShouldQueue
             // Toque repetido (ou reentrega) não pede o endereço de novo.
             $faltaOpcao = EscolhaDoCliente::aguardando($order->fresh());
             if ($mudou === 1) {
-                    $partes[] = "Claro{$saudacao}! Me manda aqui o endereço completo (rua, número, complemento, bairro, cidade e CEP) que o nosso time ajusta o pedido #{$order->numero} antes do envio."
-                .($faltaOpcao && $this->opcao === null ? " E me diz também: o {$produto} vai com {$opcoes[0]} ou {$opcoes[1]}?" : '');
+                $partes[] = "Claro{$saudacao}! Me manda aqui o endereço completo (rua, número, complemento, bairro, cidade e CEP) que o nosso time ajusta o pedido #{$order->numero} antes do envio."
+                    .($faltaOpcao && $this->opcao === null ? " E me diz também: o {$produto} vai com {$opcoes[0]} ou {$opcoes[1]}?" : '');
             }
 
             $conversation->update(['needs_human' => true, 'status' => 'needs_human']);

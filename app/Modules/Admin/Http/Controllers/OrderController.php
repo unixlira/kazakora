@@ -12,6 +12,7 @@ use App\Modules\Checkout\Models\OrderFulfillmentEvent;
 use App\Modules\Checkout\Models\PagamentoRecusado;
 use App\Modules\Checkout\Support\CancelamentoDoPedido;
 use App\Modules\Checkout\Support\EnderecoDoPedido;
+use App\Modules\Checkout\Support\EscolhaDoCliente;
 use App\Modules\Checkout\Support\FreteEmbutido;
 use App\Modules\Checkout\Support\MotivoRecusaMercadoPago;
 use App\Modules\Checkout\Support\SituacaoDoPagamento;
@@ -371,6 +372,24 @@ class OrderController extends Controller
         }
 
         return back()->with('success', 'Endereço de entrega alterado. O endereço que a cliente digitou ficou no histórico do pedido.');
+    }
+
+    /**
+     * Grava à mão a escolha do cliente (conector do Power Bank, 06/12/2026):
+     * a equipe falou com o cliente por outro caminho. Vale mesmo embalado.
+     */
+    public function escolhaCliente(Request $request, Order $order): RedirectResponse
+    {
+        $grupo = EscolhaDoCliente::grupoDoPedido($order);
+        abort_if($grupo === null, 404);
+
+        $validated = $request->validate([
+            'opcao' => ['required', 'string', Rule::in(array_keys(EscolhaDoCliente::opcoes($grupo)))],
+        ]);
+
+        EscolhaDoCliente::registrar($order, $validated['opcao'], EscolhaDoCliente::ORIGEM_ADMIN, null, $request->user()?->name);
+
+        return back()->with('success', 'Escolha do cliente gravada: '.EscolhaDoCliente::opcoes($grupo)[$validated['opcao']].'.');
     }
 
     public function reenviarEstorno(Order $order, CancelamentoDoPedido $cancelamento): RedirectResponse
@@ -826,6 +845,8 @@ class OrderController extends Controller
             ],
             // O que a cliente digitou, quando o endereço foi alterado depois (2026-11-17).
             'endereco_digitado' => $order->endereco_digitado,
+            // Escolha do cliente pelo WhatsApp (conector do Power Bank, 06/12/2026).
+            'escolha_cliente' => EscolhaDoCliente::resumo($order),
             'amostra_em' => $order->amostra_em,
             'canal' => [
                 'origin' => $order->origin,

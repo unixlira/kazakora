@@ -47,6 +47,9 @@ Schedule::command('correios:acompanhar-pre-postagens')->cron('40 */2 * * *')->wi
 // fluxo pela API do Melhor Envio (rastreio, postado, entregue, WhatsApp).
 Schedule::command('melhorenvio:acompanhar')->everyThirtyMinutes()->withoutOverlapping(25);
 Schedule::command('loja:avisar-retirada')->everyThirtyMinutes()->withoutOverlapping(25);
+// Pedido esperando a escolha do cliente (conector do Power Bank, 06/12/2026)
+// além do prazo: alerta no sino do admin, uma vez por pedido.
+Schedule::command('pedidos:escolha-pendente')->everyThirtyMinutes()->withoutOverlapping(25);
 // Prazos de guarda da LGPD/Marco Civil (docs/privacidade-e-cookies.md).
 Schedule::command('privacidade:limpar')->dailyAt('03:50');
 // Carrinho abandonado (lead_checkout): 3 meses desde a última interação (decisão do Lira 2026-10-24).

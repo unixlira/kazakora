@@ -111,6 +111,12 @@ const salvarEndereco = () => {
     });
 };
 
+// Escolha do cliente pelo WhatsApp (conector do Power Bank, 06/12/2026): gravar à mão.
+const escolhaForm = useForm({ opcao: '' });
+const salvarEscolha = () => {
+    escolhaForm.patch(`/admin/pedidos/${props.order.id}/escolha-cliente`, { preserveScroll: true });
+};
+
 const formatPrice = (value) =>
     new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(value);
 
@@ -1048,6 +1054,18 @@ const cancelInvoice = () => {
                             <span v-if="d.cliente.whatsapp_confirmacao === 'ok'" class="font-medium text-emerald-600">Cliente confirmou os dados</span>
                             <span v-else class="font-medium text-red-600">Cliente pediu correção</span>
                             <span class="text-xs text-slate-400"> · {{ d.cliente.whatsapp_confirmacao_em }}</span>
+                        </dd></div>
+                        <div v-if="d.escolha_cliente"><dt class="text-xs text-slate-400">{{ d.escolha_cliente.titulo }} (escolha do cliente)</dt><dd>
+                            <span v-if="d.escolha_cliente.pendente" class="font-semibold text-amber-600">Aguardando o cliente<span v-if="!d.escolha_cliente.perguntada"> (pergunta não saiu no WhatsApp)</span></span>
+                            <span v-else class="font-semibold text-emerald-600">{{ d.escolha_cliente.opcao_rotulo }}</span>
+                            <span v-if="!d.escolha_cliente.pendente" class="text-xs text-slate-400"> · {{ d.escolha_cliente.origem === 'admin' ? `gravado por ${d.escolha_cliente.por || 'admin'}` : (d.escolha_cliente.origem === 'texto' ? `cliente escreveu: “${d.escolha_cliente.texto_cliente}”` : 'botão no WhatsApp') }}</span>
+                            <form class="mt-1 flex items-center gap-2" @submit.prevent="salvarEscolha">
+                                <select v-model="escolhaForm.opcao" class="rounded border border-[var(--surface-border)] bg-[var(--surface)] px-2 py-1 text-xs">
+                                    <option value="" disabled>Gravar escolha…</option>
+                                    <option v-for="(rotulo, chave) in d.escolha_cliente.opcoes" :key="chave" :value="chave">{{ rotulo }}</option>
+                                </select>
+                                <button type="submit" class="rounded bg-primary px-2 py-1 text-xs font-medium text-white disabled:opacity-50" :disabled="!escolhaForm.opcao || escolhaForm.processing">Salvar</button>
+                            </form>
                         </dd></div>
                         <div v-if="d.cliente?.whatsapp_nao_recebi_em"><dt class="text-xs text-slate-400">Entrega no WhatsApp</dt><dd>
                             <span class="font-medium text-red-600">Cliente disse que não recebeu</span>

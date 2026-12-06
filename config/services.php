@@ -477,6 +477,8 @@ return [
                     'pedido_aprovado' => env('WHATSAPP_FERRAKORA_TEMPLATE_PEDIDO_APROVADO'),
                     'pedido_aprovado_idioma' => env('WHATSAPP_FERRAKORA_TEMPLATE_PEDIDO_APROVADO_IDIOMA', 'pt_BR'),
                     'pedido_aprovado_imagem' => env('WHATSAPP_FERRAKORA_TEMPLATE_PEDIDO_APROVADO_IMAGEM'),
+                    'confirmar_opcao' => env('WHATSAPP_FERRAKORA_TEMPLATE_CONFIRMAR_OPCAO'),
+                    'confirmar_opcao_idioma' => env('WHATSAPP_FERRAKORA_TEMPLATE_CONFIRMAR_OPCAO_IDIOMA', 'pt_BR'),
                     'pedido_enviado' => env('WHATSAPP_FERRAKORA_TEMPLATE_PEDIDO_ENVIADO'),
                     'pedido_enviado_idioma' => env('WHATSAPP_FERRAKORA_TEMPLATE_PEDIDO_ENVIADO_IDIOMA', 'pt_BR'),
                     'pedido_enviado_imagem' => env('WHATSAPP_FERRAKORA_TEMPLATE_PEDIDO_ENVIADO_IMAGEM'),
@@ -526,6 +528,16 @@ return [
             'pedido_aprovado_idioma' => env('WHATSAPP_TEMPLATE_PEDIDO_APROVADO_IDIOMA', 'pt_BR'),
             // Vazio = imagem da própria loja (public/images/whatsapp).
             'pedido_aprovado_imagem' => env('WHATSAPP_TEMPLATE_PEDIDO_APROVADO_IMAGEM'),
+            // Pedido com escolha do cliente (06/12/2026, conector do Power Bank,
+            // config/escolha_pedido.php): este modelo vai NO LUGAR do
+            // pedido_aprovado. Sem cabeçalho; corpo com variáveis nomeadas
+            // {{nome}}, {{pedido}}, {{produto}}, {{pergunta}}, {{opcao_1}},
+            // {{opcao_2}}, {{endereco}}; botões de resposta rápida 0 "Opção 1",
+            // 1 "Opção 2", 2 "Alterar endereço". Vazio = sai o pedido_aprovado
+            // de sempre e a escolha fica "aguardando cliente" (equipe avisada).
+            // Texto proposto: docs/whatsapp-modelos/confirmar_opcao_pedido_kazakora.json.
+            'confirmar_opcao' => env('WHATSAPP_TEMPLATE_CONFIRMAR_OPCAO'),
+            'confirmar_opcao_idioma' => env('WHATSAPP_TEMPLATE_CONFIRMAR_OPCAO_IDIOMA', 'pt_BR'),
             // Pedido postado nos Correios (loja:acompanhar-rastreio).
             'pedido_enviado' => env('WHATSAPP_TEMPLATE_PEDIDO_ENVIADO'),
             'pedido_enviado_idioma' => env('WHATSAPP_TEMPLATE_PEDIDO_ENVIADO_IDIOMA', 'pt_BR'),

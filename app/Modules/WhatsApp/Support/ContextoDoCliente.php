@@ -4,6 +4,7 @@ namespace App\Modules\WhatsApp\Support;
 
 use App\Models\User;
 use App\Modules\Checkout\Models\Order;
+use App\Modules\Checkout\Support\EscolhaDoCliente;
 use App\Modules\WhatsApp\Models\WhatsAppConversation;
 use App\Modules\WhatsApp\Models\WhatsAppMessage;
 use Illuminate\Support\Collection;
@@ -119,7 +120,8 @@ class ContextoDoCliente
             $quando = $p['criado_em']?->copy()->setTimezone('America/Sao_Paulo')->format('d/m H:i');
             $produtos = collect($p['produtos'])->map(fn ($x) => $x['nome'].($x['quantidade'] > 1 ? " ({$x['quantidade']} un.)" : '').(($x['id'] ?? null) ? " (origem loja, id {$x['id']})" : ''))->implode(', ');
             $linhas[] = "- Pedido {$p['numero']} de {$quando}: {$produtos}. Situação: {$p['situacao']}"
-                .($p['rastreio'] ? ", rastreio {$p['rastreio']}" : '').'.';
+                .($p['rastreio'] ? ", rastreio {$p['rastreio']}" : '').'.'
+                .self::linhaDaEscolha($p['escolha'] ?? null);
         }
 
         if ($linhas === []) {
@@ -132,7 +134,20 @@ class ContextoDoCliente
             ."- Comprovante de Pix, foto de pagamento, \"feito\" ou \"paguei\" depois de um pedido: agradeça e confirme o pedido (número, produto, que está pago e que o rastreio vai por aqui), sem fazer pergunta.\n"
             ."- Dúvida sobre o pedido: responda com o número e a situação acima, sem pedir o número de novo.\n"
             ."- Dúvida de uso de um produto que o cliente comprou (como liga, como abre, onde vai a pilha, como troca o idioma): abra a ficha com abrir_produto (origem loja e o id acima) e responda pelo que está nela.\n"
+            ."- Pedido aguardando a escolha do cliente (ex.: conector): peça para ele responder com o número ou o nome de uma das opções. NUNCA escolha por ele, não diga que já está anotado e não diga qual serve no celular dele se não tiver certeza.\n"
+            ."- Pedido de mudança de endereço: diga que a equipe vai ajustar e peça o endereço completo; não confirme a mudança.\n"
             .'- Seja curta e calorosa, como uma pessoa da loja. No máximo 1 pergunta por mensagem, e só se for realmente necessária.';
+    }
+
+    private static function linhaDaEscolha(?array $escolha): string
+    {
+        if ($escolha === null) {
+            return '';
+        }
+
+        return $escolha['pendente']
+            ? " Aguardando o cliente escolher o {$escolha['titulo']}: ".implode(' ou ', $escolha['opcoes']).'.'
+            : " {$escolha['titulo']} escolhido: {$escolha['opcao_rotulo']}.";
     }
 
     /**
@@ -312,6 +327,8 @@ class ContextoDoCliente
             'criado_em' => $o->created_at,
             'nome' => $o->shipping_name ? mb_convert_case(mb_strtolower((string) strtok(trim($o->shipping_name), ' ')), MB_CASE_TITLE) : null,
             'rastreio' => rescue(fn () => $o->trackingCode(), null, false),
+            // Escolha do cliente (conector do Power Bank, 06/12/2026).
+            'escolha' => EscolhaDoCliente::resumo($o),
             'produtos' => $o->items->map(fn ($i) => [
                 'id' => $i->product_id ? (int) $i->product_id : null,
                 'nome' => self::nomeCurto($i->product_name),

@@ -1,0 +1,36 @@
+{
+  "_leia": "Modelo proposto em 06/12/2026 (escolha do conector do Power Bank). NÃO foi enviado à Meta. Para cadastrar: POST https://graph.facebook.com/v20.0/{WABA_ID}/message_templates com o corpo abaixo (sem esta chave _leia), ou criar igual no Gerenciador do WhatsApp. Depois de aprovado: WHATSAPP_TEMPLATE_CONFIRMAR_OPCAO=confirmar_opcao_pedido_kazakora no .env. Os botões têm de ficar nesta ordem (0 Opção 1, 1 Opção 2, 2 Alterar endereço).",
+  "name": "confirmar_opcao_pedido_kazakora",
+  "language": "pt_BR",
+  "category": "UTILITY",
+  "parameter_format": "NAMED",
+  "components": [
+    {
+      "type": "BODY",
+      "text": "Olá, {{nome}}! O pagamento do seu pedido #{{pedido}} foi confirmado.\n\nAntes de separar, precisamos de uma resposta sua sobre o {{produto}}: {{pergunta}}\n\nOpção 1: {{opcao_1}}\nOpção 2: {{opcao_2}}\n\nToque no botão da sua escolha ou responda aqui com o nome da opção.\n\nConfira também o endereço de entrega:\n{{endereco}}\n\nSe o endereço estiver certo, é só escolher a opção. Para mudar, toque em Alterar endereço.",
+      "example": {
+        "body_text_named_params": [
+          { "param_name": "nome", "example": "Maria" },
+          { "param_name": "pedido", "example": "261206AB12CD34" },
+          { "param_name": "produto", "example": "Mini Power Bank 10000mAh" },
+          { "param_name": "pergunta", "example": "qual conector você quer no seu carregador?" },
+          { "param_name": "opcao_1", "example": "iPhone (Lightning)" },
+          { "param_name": "opcao_2", "example": "Tipo C" },
+          { "param_name": "endereco", "example": "Rua das Flores, 120 - Apto 3 - Mooca - 03187-040 - São Paulo/SP" }
+        ]
+      }
+    },
+    {
+      "type": "FOOTER",
+      "text": "KazaKora"
+    },
+    {
+      "type": "BUTTONS",
+      "buttons": [
+        { "type": "QUICK_REPLY", "text": "Opção 1" },
+        { "type": "QUICK_REPLY", "text": "Opção 2" },
+        { "type": "QUICK_REPLY", "text": "Alterar endereço" }
+      ]
+    }
+  ]
+}

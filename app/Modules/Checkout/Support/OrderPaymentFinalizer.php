@@ -106,6 +106,11 @@ class OrderPaymentFinalizer
         // Pedido do site com a confirmação pelo WhatsApp ligada (2026-10-17):
         // a nota espera o "Tudo Certo" ou 30 min sem resposta, e quem dispara
         // é o SendOrderApprovedWhatsAppJob (ver FaturarPedidoSemResposta).
+        // Produto que sai em versões escolhidas pelo cliente (conector do
+        // Power Bank, 06/12/2026): o pedido passa a esperar a resposta.
+        // Antes do seguraNota: a pergunta vai no lugar da confirmação.
+        rescue(fn () => EscolhaDoCliente::marcar($order), report: true);
+
         if (! SendOrderApprovedWhatsAppJob::seguraNota($order)) {
             GenerateInvoiceJob::dispatch($order->id);
         }

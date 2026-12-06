@@ -10,6 +10,8 @@ use App\Modules\Marketing\Support\ForaDoMarketing;
 use App\Modules\WhatsApp\Jobs\ReplyWithManuela;
 use App\Modules\WhatsApp\Jobs\ResponderNaoRecebi;
 use App\Modules\WhatsApp\Jobs\ResponderConfirmacaoPedido;
+use App\Modules\WhatsApp\Jobs\ResponderEscolhaPedido;
+use App\Modules\Checkout\Support\EscolhaDoCliente;
 use App\Modules\WhatsApp\Models\WhatsAppConversation;
 use App\Modules\WhatsApp\Models\WhatsAppMessage;
 use App\Modules\WhatsApp\Services\WhatsAppOutbox;
@@ -144,6 +146,25 @@ class WhatsAppWebhookController extends Controller
                         continue;
                     }
 
+                    // Botões "Opção 1"/"Opção 2"/"Alterar endereço" da escolha do
+                    // pedido (conector do Power Bank, 06/12/2026): sem a IA.
+                    if (ResponderEscolhaPedido::interpretar($message['button']['payload'] ?? null)) {
+                        if ($stored->wasRecentlyCreated && ($job = ResponderEscolhaPedido::doBotao($conversation->id, $message['button']['payload'], $message['button']['text'] ?? null))) {
+                            dispatch($job)->afterResponse();
+                        }
+
+                        continue;
+                    }
+
+                    // Mesma pergunta respondida por texto ("tipo c", "é pra iphone",
+                    // "2"): a resposta entendida vai para o pedido sem a Manuela.
+                    // Pergunta ou texto que não fala da escolha segue para ela.
+                    if ($stored->wasRecentlyCreated && ($job = $this->respostaDeEscolhaPorTexto($conversation, $message, $loja))) {
+                        dispatch($job)->afterResponse();
+
+                        continue;
+                    }
+
                     // A chave da conversa é quem manda (pedido 2026-10-08: "a Manu
                     // não está respondendo depois de ticar a chave"). Reentrega
                     // da Meta (mesmo wa_message_id) não responde de novo.
@@ -155,6 +176,31 @@ class WhatsAppWebhookController extends Controller
         }
 
         return response()->json(['status' => 'ok', 'handled' => $handled]);
+    }
+
+    /** Texto do cliente que responde a escolha pendente de um pedido dele (ou null). */
+    private function respostaDeEscolhaPorTexto(WhatsAppConversation $conversation, array $message, string $loja): ?ResponderEscolhaPedido
+    {
+        $texto = $message['text']['body'] ?? null;
+        if (($message['type'] ?? null) !== 'text' || ! filled($texto)) {
+            return null;
+        }
+
+        $pedido = rescue(fn () => EscolhaDoCliente::pedidoPerguntadoDoNumero($message['from'] ?? $conversation->wa_id, $loja), null, report: true);
+        $grupo = $pedido ? EscolhaDoCliente::grupoDoPedido($pedido) : null;
+        if (! $grupo) {
+            return null;
+        }
+
+        $leitura = EscolhaDoCliente::lerTexto($grupo, $texto);
+        // Depois do "Alterar endereço" o cliente manda o endereço novo: isso é com a equipe.
+        $endereco = $leitura['endereco'] && $pedido->whatsapp_confirmacao !== 'corrigir';
+
+        if ($leitura['opcao'] === null && ! $leitura['ambigua'] && ! $endereco) {
+            return null;
+        }
+
+        return new ResponderEscolhaPedido($conversation->id, $pedido->id, $leitura['opcao'], $endereco, $leitura['ambigua'], EscolhaDoCliente::ORIGEM_TEXTO, $texto);
     }
 
     /**

@@ -46,6 +46,9 @@ class AlertasAdmin
     /** Pedido do Lira em 25/11/2026: gestor de tráfego avisa CPA máximo batido e hora de subir 20%. */
     public const TRAFEGO_META = 'trafego_meta';
 
+    /** Pedido do Lira em 06/12/2026: cliente não respondeu a escolha (conector do Power Bank) pelo WhatsApp. */
+    public const ESCOLHA_PEDIDO = 'escolha_pedido';
+
     /** @var array<string, array{nome: string, descricao: string}> */
     public const TIPOS = [
         self::COLETA_FINANCEIRA => [
@@ -79,6 +82,10 @@ class AlertasAdmin
         self::TRAFEGO_META => [
             'nome' => 'Tráfego Meta: desligar ou escalar conjunto',
             'descricao' => 'O gestor de tráfego mede cada conjunto desde o início do ciclo: avisa quando um conjunto gastou o CPA máximo (0 a 0) sem vender (desligar), quando está fraco sem carrinho (baixar 20%) e quando está abaixo do CPA alvo por 2 dias fechados (subir 20%). Mesmo aviso vai por e-mail. Marque como resolvido depois de agir.',
+        ],
+        self::ESCOLHA_PEDIDO => [
+            'nome' => 'Pedido esperando a escolha do cliente',
+            'descricao' => 'O pedido tem produto que sai em versões (ex.: conector iPhone ou Tipo C do Power Bank) e o cliente não respondeu no WhatsApp dentro do prazo, mandou uma resposta que o sistema não entendeu ou quis trocar depois de embalado. Fale com o cliente e grave a escolha no pedido. Some sozinho quando a escolha é gravada.',
         ],
         self::MELHOR_ENVIO_CONEXAO => [
             'nome' => 'Conexão do Melhor Envio caiu',

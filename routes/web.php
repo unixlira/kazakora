@@ -658,6 +658,10 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
     Route::patch('pedidos/{order}/endereco', [AdminOrderController::class, 'updateEndereco'])
         ->name('pedidos.endereco')
         ->middleware('permission:pedidos.edit');
+    // Escolha do cliente gravada à mão (conector do Power Bank, 06/12/2026).
+    Route::patch('pedidos/{order}/escolha-cliente', [AdminOrderController::class, 'escolhaCliente'])
+        ->name('pedidos.escolha-cliente')
+        ->middleware('permission:pedidos.edit');
     // Marca ou desmarca o pedido como amostra: fora do faturamento e das vendas (Lira, 2026-11-12, #4108).
     Route::post('pedidos/{order}/amostra', [AdminOrderController::class, 'amostra'])
         ->name('pedidos.amostra')

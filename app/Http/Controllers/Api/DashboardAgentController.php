@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Modules\Catalog\Support\ComposicaoKit;
+use App\Modules\Checkout\Support\EscolhaDoCliente;
 use Illuminate\Support\Facades\DB;
 use App\Modules\Marketplace\Support\ContributionMargin;
 use App\Http\Controllers\Controller;
@@ -1203,6 +1204,9 @@ class DashboardAgentController extends Controller
         // diferencie, o card mostrava 3 SKUs diferentes como o mesmo item.
         $nomesRepetidos = $itensDaCaixa->countBy('product_name')->filter(fn ($n) => $n > 1)->keys()->all();
         $stockShortage = $group->flatMap(fn (Order $item) => $shortages[$item->id] ?? [])->values()->all();
+        // Escolha do cliente pelo WhatsApp (conector do Power Bank, 06/12/2026):
+        // vai na linha do produto e no campo próprio, com "AGUARDANDO CLIENTE".
+        $escolhas = $group->mapWithKeys(fn (Order $packOrder) => [$packOrder->id => EscolhaDoCliente::resumo($packOrder)]);
 
         // Como a caixa sai da loja (Flex, Mercado Envios, Full, Shopee
         // Xpress, coleta...). Canal sozinho não responde isso, e é a
@@ -1275,8 +1279,11 @@ class DashboardAgentController extends Controller
                 // Linha de baixo do nome no card (o KoraSync web já exibe
                 // `variation_name`): a cor do produto, ou o SKU inteiro
                 // quando o nome se repete na caixa e não há cor cadastrada.
-                'variation_name' => $item->product?->color
-                    ?: (in_array($item->product_name, $nomesRepetidos, true) ? $item->product?->sku : null),
+                'variation_name' => self::comEscolha(
+                    $item->product?->color ?: (in_array($item->product_name, $nomesRepetidos, true) ? $item->product?->sku : null),
+                    $escolhas[$item->order_id] ?? null,
+                    $item,
+                ),
                 'quantity' => $item->quantity,
                 'sku' => $item->product?->sku,
                 // O que vai dentro do kit, já vezes a quantidade (pedido do
@@ -1310,6 +1317,15 @@ class DashboardAgentController extends Controller
             // "falta Nx SKU" no card da aba Sem Estoque (pedido explícito
             // 2026-08-29, ver partitionByStock()).
             'stock_shortage' => $stockShortage,
+            // Escolha do cliente: {titulo, opcao_rotulo, pendente, texto} ou null.
+            // pendente = true ⇒ "AGUARDANDO CLIENTE": não separar o item ainda.
+            'escolha_cliente' => $escolhas->filter()->map(fn (array $e) => [
+                'titulo' => $e['titulo'],
+                'opcao' => $e['opcao'],
+                'opcao_rotulo' => $e['opcao_rotulo'],
+                'pendente' => $e['pendente'],
+                'texto' => $e['texto'],
+            ])->first(),
             // Quando a etiqueta desta caixa já saiu na impressora (null se
             // nunca saiu). O KoraSync mostra no card e pergunta antes de
             // mandar outra — ver reprintLabel().
@@ -1318,6 +1334,16 @@ class DashboardAgentController extends Controller
             // tela Vídeos de embalagem (2026-10-13). Ausente = não grava.
             'gravar_video' => app(RegraVideoEmbalagem::class)->deveGravar($itensDaCaixa, $this->regraVideo ??= app(RegraVideoEmbalagem::class)->atual()),
         ];
+    }
+
+    /** "Rosa · Conector: Tipo C" (ou "· Conector: AGUARDANDO CLIENTE") só no item que tem a escolha. */
+    private static function comEscolha(?string $variacao, ?array $escolha, $item): ?string
+    {
+        if ($escolha === null || EscolhaDoCliente::grupoDoItem($item) === null) {
+            return $variacao;
+        }
+
+        return trim(($variacao ? $variacao.' · ' : '').$escolha['texto']);
     }
 
     /**

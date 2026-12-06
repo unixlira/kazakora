@@ -3,6 +3,8 @@
 namespace App\Modules\Checkout\Jobs;
 
 use App\Modules\Checkout\Models\Order;
+use App\Modules\Checkout\Support\EscolhaDoCliente;
+use App\Modules\WhatsApp\Jobs\ResponderEscolhaPedido;
 use App\Modules\WhatsApp\Jobs\FaturarPedidoSemResposta;
 use App\Modules\WhatsApp\Jobs\ResponderConfirmacaoPedido;
 use App\Modules\WhatsApp\Models\WhatsAppConversation;
@@ -32,6 +34,12 @@ use Throwable;
  * Com a confirmação ligada, a NF-e do pedido fica com este job: sai no
  * "Tudo Certo" ou 30 min depois da mensagem (FaturarPedidoSemResposta).
  * Se a mensagem não sai (sem telefone, falha esgotada), a nota sai na hora.
+ *
+ * Pedido que espera uma escolha do cliente (conector do Power Bank,
+ * 06/12/2026, EscolhaDoCliente) e com o modelo confirmar_opcao no .env: sai
+ * ESSE modelo no lugar da confirmação (pergunta + endereço, botões "Opção 1",
+ * "Opção 2" e "Alterar endereço"); a resposta volta por ResponderEscolhaPedido.
+ * A NF-e segue a mesma regra (escolher a opção = dados certos).
  */
 class SendOrderApprovedWhatsAppJob implements ShouldQueue
 {
@@ -56,8 +64,19 @@ class SendOrderApprovedWhatsAppJob implements ShouldQueue
         $loja = WhatsAppNumeros::lojaDoPedido($order);
 
         return $order->origin === Order::ORIGIN_STORE
-            && filled(WhatsAppNumeros::template($loja, 'pedido_aprovado'))
+            && (filled(WhatsAppNumeros::template($loja, 'pedido_aprovado')) || self::perguntaEscolha($order, $loja))
             && app(WhatsAppSettings::class)->isReadyToSend($loja);
+    }
+
+    /** Pedido esperando a escolha do cliente, com o modelo da pergunta configurado e 2 opções (os 2 botões). */
+    public static function perguntaEscolha(Order $order, string $loja): bool
+    {
+        $grupo = EscolhaDoCliente::grupoDoPedido($order);
+
+        return EscolhaDoCliente::aguardando($order)
+            && filled(WhatsAppNumeros::template($loja, 'confirmar_opcao'))
+            && $grupo !== null
+            && count(EscolhaDoCliente::opcoes($grupo)) === 2;
     }
 
     public function handle(WhatsAppCloudApiClient $client, WhatsAppSettings $settings): void
@@ -68,9 +87,14 @@ class SendOrderApprovedWhatsAppJob implements ShouldQueue
             return;
         }
 
+        // Pagamento que não passou pelo OrderPaymentFinalizer também pergunta.
+        EscolhaDoCliente::marcar($order);
+
         // Pedido do site da FerraKora sai pelo número dela, se estiver ligado.
         $loja = WhatsAppNumeros::lojaDoPedido($order);
-        $template = WhatsAppNumeros::template($loja, 'pedido_aprovado');
+        $escolha = self::perguntaEscolha($order, $loja);
+        $template = WhatsAppNumeros::template($loja, $escolha ? 'confirmar_opcao' : 'pedido_aprovado');
+        $idioma = (string) WhatsAppNumeros::template($loja, $escolha ? 'confirmar_opcao_idioma' : 'pedido_aprovado_idioma', 'pt_BR');
 
         if (! filled($template) || ! $settings->isReadyToSend($loja)) {
             FaturarPedidoSemResposta::emitir($order->id);
@@ -102,10 +126,10 @@ class SendOrderApprovedWhatsAppJob implements ShouldQueue
             : 'images/whatsapp/confirmacao-pedido.jpg');
 
         try {
-            $response = $client->paraLoja($loja)->sendTemplate(
+            $response = $escolha ? $this->enviarEscolha($client, $loja, $phone, $template, $idioma, $order, $nome) : $client->paraLoja($loja)->sendTemplate(
                 $phone,
                 $template,
-                (string) WhatsAppNumeros::template($loja, 'pedido_aprovado_idioma', 'pt_BR'),
+                $idioma,
                 headerMediaType: 'image',
                 bodyParams: [$nome, $order->numero, $nomeCompleto, $email, self::endereco($order)],
                 quickReplyPayloads: [
@@ -134,7 +158,74 @@ class SendOrderApprovedWhatsAppJob implements ShouldQueue
 
         FaturarPedidoSemResposta::agendar($order->id);
 
+        if ($escolha) {
+            EscolhaDoCliente::marcarPerguntada($order);
+            $variaveis = self::variaveisDaEscolha($order, $nome);
+            $this->registrarNaConversa($loja, $phone, $order, $response,
+                "Pedido #{$order->numero} confirmado. Pergunta sobre o {$variaveis['produto']}: {$variaveis['pergunta']} [Opção 1: {$variaveis['opcao_1']}] [Opção 2: {$variaveis['opcao_2']}] [Alterar endereço] Endereço: {$variaveis['endereco']}",
+                WhatsAppModelos::payloadDoEnvio($template, $idioma, $variaveis) + ['order_id' => $order->id, 'escolha_pedido' => true],
+            );
+
+            return;
+        }
+
         // Aparece no histórico da conversa no painel do WhatsApp.
+        $this->registrarNaConversa($loja, $phone, $order, $response,
+            "Pedido #{$order->numero} confirmado. Conferência de dados enviada: {$nomeCompleto}, {$email}, ".self::endereco($order).' [Tudo Certo] [Corrigir Informações]',
+            // Dados do envio: a tela de Conversas redesenha o balão igual ao WhatsApp.
+            WhatsAppModelos::payloadDoEnvio(
+                $template,
+                $idioma,
+                [$nome, $order->numero, $nomeCompleto, $email, self::endereco($order)],
+                $imagem,
+            ) + ['order_id' => $order->id],
+        );
+    }
+
+    /** Pergunta da escolha (modelo confirmar_opcao): variáveis nomeadas e os 3 botões. */
+    private function enviarEscolha(WhatsAppCloudApiClient $client, string $loja, string $phone, string $template, string $idioma, Order $order, string $nome): array
+    {
+        return $client->paraLoja($loja)->sendTemplate(
+            $phone,
+            $template,
+            $idioma,
+            bodyParams: self::variaveisDaEscolha($order, $nome),
+            quickReplyPayloads: [
+                0 => ResponderEscolhaPedido::payload($order->id, '1'),
+                1 => ResponderEscolhaPedido::payload($order->id, '2'),
+                2 => ResponderEscolhaPedido::payload($order->id, ResponderEscolhaPedido::ENDERECO),
+            ],
+        );
+    }
+
+    /**
+     * Variáveis nomeadas do modelo confirmar_opcao_pedido (sem quebra de linha:
+     * a Meta recusa).
+     *
+     * @return array{nome: string, pedido: string, produto: string, pergunta: string, opcao_1: string, opcao_2: string, endereco: string}
+     */
+    public static function variaveisDaEscolha(Order $order, string $nome): array
+    {
+        $escolha = (array) $order->escolha_cliente;
+        $grupo = EscolhaDoCliente::grupoDoPedido($order);
+        $config = $grupo ? (array) config("escolha_pedido.grupos.{$grupo}") : [];
+        $opcoes = array_values($grupo ? EscolhaDoCliente::opcoes($grupo) : []);
+        $limpa = fn ($v) => trim((string) preg_replace('/\s+/', ' ', (string) $v));
+
+        return [
+            'nome' => $limpa($nome),
+            'pedido' => (string) $order->numero,
+            'produto' => $limpa($escolha['produto'] ?? ($config['produto'] ?? 'produto')),
+            'pergunta' => $limpa($config['pergunta'] ?? 'qual opção você prefere?'),
+            'opcao_1' => $limpa($opcoes[0] ?? ''),
+            'opcao_2' => $limpa($opcoes[1] ?? ''),
+            'endereco' => self::endereco($order),
+        ];
+    }
+
+    /** @param  array<string, mixed>  $payload */
+    private function registrarNaConversa(string $loja, string $phone, Order $order, array $response, string $texto, array $payload): void
+    {
         $conversation = WhatsAppConversation::paraNumero($phone, $loja, [
             'phone' => $phone,
             'profile_name' => $order->shipping_name,
@@ -146,16 +237,10 @@ class SendOrderApprovedWhatsAppJob implements ShouldQueue
             'wa_message_id' => $response['messages'][0]['id'] ?? null,
             'direction' => 'outbound',
             'type' => 'template',
-            'body' => "Pedido #{$order->numero} confirmado. Conferência de dados enviada: {$nomeCompleto}, {$email}, ".self::endereco($order).' [Tudo Certo] [Corrigir Informações]',
+            'body' => $texto,
             'status' => 'sent',
             'sent_by' => 'system',
-            // Dados do envio: a tela de Conversas redesenha o balão igual ao WhatsApp.
-            'payload' => WhatsAppModelos::payloadDoEnvio(
-                $template,
-                (string) WhatsAppNumeros::template($loja, 'pedido_aprovado_idioma', 'pt_BR'),
-                [$nome, $order->numero, $nomeCompleto, $email, self::endereco($order)],
-                $imagem,
-            ) + ['order_id' => $order->id],
+            'payload' => $payload,
             'sent_at' => now(),
         ]);
         $conversation->registerMessage($message);

@@ -381,6 +381,10 @@ class Order extends Model
         // API de Conversões da Meta (2026-10-18, ver ConversoesMeta).
         'meta_rastreio',
         'meta_purchase_enviado_em',
+        // Escolha do cliente pelo WhatsApp (conector do Power Bank, 06/12/2026, EscolhaDoCliente).
+        'escolha_cliente',
+        'escolha_pendente_desde',
+        'escolha_alertada_em',
     ];
 
     // IP, navegador e cookies da Meta (2026-10-18): nunca vão para a tela
@@ -409,6 +413,9 @@ class Order extends Model
             'visitante_longitude' => 'decimal:7',
             'meta_rastreio' => 'array',
             'meta_purchase_enviado_em' => 'datetime',
+            'escolha_cliente' => 'array',
+            'escolha_pendente_desde' => 'datetime',
+            'escolha_alertada_em' => 'datetime',
             'fiscal_finality' => 'integer',
             'whatsapp_confirmacao_em' => 'datetime',
             'whatsapp_enviado_em' => 'datetime',

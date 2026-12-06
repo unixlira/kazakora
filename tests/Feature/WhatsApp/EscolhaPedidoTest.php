@@ -243,9 +243,10 @@ class EscolhaPedidoTest extends TestCase
         Bus::assertNotDispatched(GenerateInvoiceJob::class);
 
         // O endereço novo digitado depois é com a equipe: não pergunta de novo.
-        $antes = count(Http::recorded());
+        $pedidosDeEndereco = fn () => collect(Http::recorded())->filter(fn ($par) => str_contains($par[0]['text']['body'] ?? '', 'endereço completo'))->count();
         $this->texto('Rua Nova, 20, CEP 01000-000', 'wamid.E2');
-        $this->assertSame($antes, count(Http::recorded()));
+        $this->assertSame(1, $pedidosDeEndereco());
+        $this->assertSame('corrigir', $order->fresh()->whatsapp_confirmacao);
     }
 
     public function test_botao_de_outro_numero_e_ignorado(): void

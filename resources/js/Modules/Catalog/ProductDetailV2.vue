@@ -816,8 +816,9 @@ const ratingRows = computed(() => {
 });
 
 // 3 melhores avaliações para o quadro "Quem comprou aprova" (antes da oferta): nota 5, com comentário, com foto primeiro.
+// Nota 5 com reclamação no texto ("não carrega nada", 06/12/2026) não entra no quadro (review.reclamacao vem do servidor).
 const avaliacoesDestaque = computed(() => props.reviews
-    .filter((review) => Number(review.rating) >= 5 && (review.comment ?? '').trim().length >= 25)
+    .filter((review) => Number(review.rating) >= 5 && !review.reclamacao && (review.comment ?? '').trim().length >= 25)
     .sort((a, b) => (b.images?.length ? 1 : 0) - (a.images?.length ? 1 : 0))
     .slice(0, 3));
 const showReviews = computed(() => props.reviews.length > 0 || (props.canReview && !props.hasReviewed));
@@ -956,12 +957,16 @@ const botaoCompraEl = ref(null);
 const MARGEM_CAIXA = 16;
 const compraEl = ref(null);
 const topoCompra = ref(null);
+const alturaAcao = ref(0);
 let observadorCaixa = null;
 const ajustarTopoCompra = () => {
     const caixa = compraEl.value;
     if (!caixa) return;
     const cabecalho = document.querySelector('.loja-topo')?.offsetHeight ?? 0;
     topoCompra.value = Math.min(cabecalho + MARGEM_CAIXA, window.innerHeight - caixa.offsetHeight - MARGEM_CAIXA);
+    // Altura do COMPRAR preso no rodapé: as cores ficam presas logo acima dele (06/12/2026).
+    const acao = caixa.querySelector(':scope > .acao');
+    alturaAcao.value = acao && getComputedStyle(acao).position === 'sticky' ? acao.offsetHeight : 0;
 };
 onMounted(() => {
     ajustarTopoCompra();
@@ -1166,7 +1171,7 @@ const escolherKit = (kit, rolar = false) => {
                         </section>
 
                         <!-- BOX DE COMPRA (fica à direita no computador; no celular entra aqui, logo depois da galeria) -->
-                        <aside id="comprar" ref="compraEl" class="card compra" :style="topoCompra !== null ? { top: `${topoCompra}px` } : null">
+                        <aside id="comprar" ref="compraEl" class="card compra" :style="{ ...(topoCompra !== null ? { top: `${topoCompra}px` } : {}), '--altura-acao': `${alturaAcao}px` }">
                             <!-- Caixa de compra no formato da Mavo (tarefa 2656, print de 23/10 21h), com
                                  os números reais: vendidos, oferta no ar, nota, estoque e desconto do Pix. -->
                             <div class="condicao">
@@ -2405,6 +2410,11 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 }
 @media (min-width: 768px) {
     .pd2 .compra .acao { position: sticky; bottom: 0; z-index: 2; margin: 0 0 -12px; padding: 12px 0; background: var(--card); }
+    /* Botões de cor no computador (Power Bank, 06/12/2026): o COMPRAR preso no rodapé cobria as cores
+       em telas de até ~900px de altura (no celular a barra fixa fica fora da caixa, por isso lá aparecia).
+       As cores ficam presas logo acima do botão enquanto o lugar delas está abaixo dele e voltam
+       para o lugar, perto do preço, quando a caixa rola. --altura-acao vem do ajustarTopoCompra. */
+    .pd2 .compra:has(> .acao) > .variacoes:not(.modelos) { position: sticky; bottom: var(--altura-acao, 0px); z-index: 2; margin: 0 0 10px; padding: 8px 0 12px; background: var(--card); }
 }
 .pd2 .compra .comprar-agora { width: 100%; min-height: 64px; padding: 0 14px; border: 0; border-radius: 50px; background: #0aac48; color: #fff; font: 600 17px/1.2 Manrope, 'DM Sans', system-ui, sans-serif; letter-spacing: 0; text-transform: uppercase; }
 .pd2 .compra .comprar-agora:hover { background: #089a3f; }

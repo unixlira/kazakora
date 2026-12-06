@@ -2302,6 +2302,10 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 .pd2 .compra .opcao { min-height: 44px; padding: 0 18px; border: 1px solid #d4d4d4; border-radius: 999px; background: #fff; color: #333; font-size: 15px; font-weight: 400; }
 .pd2 .compra .opcao:hover { border-color: #888; }
 .pd2 .compra .opcao.atual { border: 2px solid #2b2b2b; background: #f2f2f2; font-weight: 400; padding: 0 17px; }
+/* Cores numa linha só (Power Bank, pedido do Lira 06/12/2026): 5 cores sem quebrar linha; a fonte diminui no lugar de pular para baixo. */
+.pd2 .compra .variacoes:not(.modelos) .opcoes { flex-wrap: nowrap; gap: 6px; }
+.pd2 .compra .variacoes:not(.modelos) .opcao { flex: 1 1 0; min-width: 0; justify-content: center; min-height: 40px; padding: 0 6px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd2 .compra .variacoes:not(.modelos) .opcao.atual { padding: 0 5px; }
 .pd2 .compra .variacoes.com-alerta .opcao { border-color: #dc2626; }
 .pd2 .compra .estoque-baixo { margin: 34px 0 10px; }
 .pd2 .compra .estoque-baixo p { margin: 0 0 6px; text-align: center; font-size: 13.5px; color: #111; line-height: 1.4; }

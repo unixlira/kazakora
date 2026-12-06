@@ -423,7 +423,9 @@ class MetaAdsGerenciarController extends Controller
     private function produtoDoLink(string $link): ?int
     {
         return preg_match('#^https?://(www\.)?kazakora\.com/produtos/([^/?\#]+)#', $link, $m)
-            ? Product::query()->where('slug', $m[2])->value('id')
+            // Slug antigo (produto renomeado, 06/12/2026) continua apontando para o produto.
+            ? (Product::query()->where('slug', $m[2])->value('id')
+                ?? \App\Modules\Catalog\Models\ProductSlugAntigo::query()->where('slug', $m[2])->value('product_id'))
             : null;
     }
 

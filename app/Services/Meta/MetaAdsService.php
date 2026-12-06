@@ -1981,7 +1981,9 @@ class MetaAdsService
             $slug = preg_match('#^https?://(www\.)?kazakora\.com/produtos/([^/?\#]+)#', (string) $link, $m) ? $m[2] : null;
 
             return $slug === null ? null
-                : ($produtos[$slug] ??= Product::query()->where('slug', $slug)->value('id'));
+                // Link com slug antigo (produto renomeado, 06/12/2026) continua ligado ao produto.
+                : ($produtos[$slug] ??= Product::query()->where('slug', $slug)->value('id')
+                    ?? \App\Modules\Catalog\Models\ProductSlugAntigo::query()->where('slug', $slug)->value('product_id'));
         };
 
         foreach ($locais as $campanha) {

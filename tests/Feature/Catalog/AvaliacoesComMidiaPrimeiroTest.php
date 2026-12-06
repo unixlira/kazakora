@@ -11,8 +11,9 @@ use Tests\TestCase;
 
 /**
  * Ordem das avaliações (pedido 2026-10-20): com foto/vídeo primeiro e, dentro
- * de cada grupo, da mais recente para a mais antiga, sem olhar a nota. Inclui
- * as avaliações gravadas nas variações do produto.
+ * de cada grupo, da mais recente para a mais antiga. Desde 06/12/2026 a nota
+ * vem antes (boas primeiro) e, na mesma nota, reclamação no texto vai para o fim.
+ * Inclui as avaliações gravadas nas variações do produto.
  */
 class AvaliacoesComMidiaPrimeiroTest extends TestCase
 {
@@ -29,7 +30,7 @@ class AvaliacoesComMidiaPrimeiroTest extends TestCase
         return $review;
     }
 
-    public function test_com_foto_primeiro_e_mais_recentes_antes(): void
+    public function test_nota_maior_primeiro_e_com_foto_antes_na_mesma_nota(): void
     {
         $produto = Product::factory()->create(['is_active' => true]);
         $fotoAntiga = $this->avaliacao($produto, 5, foto: true, data: '2026-08-01 10:00:00');
@@ -38,10 +39,32 @@ class AvaliacoesComMidiaPrimeiroTest extends TestCase
         $semFotoAntiga = $this->avaliacao($produto, 4, data: '2026-09-01 10:00:00');
 
         $this->get('/produtos/'.$produto->slug)->assertInertia(fn (AssertableInertia $page) => $page
-            ->where('reviews.0.id', $fotoRecenteUmaEstrela->id)
-            ->where('reviews.1.id', $fotoAntiga->id)
-            ->where('reviews.2.id', $semFotoRecente->id)
-            ->where('reviews.3.id', $semFotoAntiga->id));
+            ->where('reviews.0.id', $fotoAntiga->id)
+            ->where('reviews.1.id', $semFotoRecente->id)
+            ->where('reviews.2.id', $semFotoAntiga->id)
+            ->where('reviews.3.id', $fotoRecenteUmaEstrela->id));
+    }
+
+    public function test_nota_5_com_reclamacao_fica_depois_das_boas_e_fora_do_destaque(): void
+    {
+        $produto = Product::factory()->create(['is_active' => true]);
+        $reclamacao = $this->avaliacao($produto, 5, foto: true, data: '2026-10-19 10:00:00', texto: 'Pra quem usa o celular o dia todo, não carrega nada! descarrega muito rápido.');
+        $boa = $this->avaliacao($produto, 5, data: '2026-09-01 10:00:00', texto: 'Chegou no prazo e carregou bem rápido.');
+        $tres = $this->avaliacao($produto, 3, foto: true, data: '2026-10-20 10:00:00', texto: 'Muito fraco. Não recomendo.');
+        $quatro = $this->avaliacao($produto, 4, data: '2026-08-01 10:00:00', texto: 'Bom e pequeno.');
+
+        $this->get('/produtos/'.$produto->slug)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('reviews.0.id', $boa->id)
+            ->where('reviews.0.reclamacao', false)
+            ->where('reviews.1.id', $reclamacao->id)
+            ->where('reviews.1.reclamacao', true)
+            ->where('reviews.2.id', $quatro->id)
+            ->where('reviews.3.id', $tres->id));
+
+        // "Carregar mais" segue a mesma ordem.
+        $this->getJson('/produtos/'.$produto->slug.'/avaliacoes?pular=1')
+            ->assertJsonPath('avaliacoes.0.id', $reclamacao->id)
+            ->assertJsonPath('avaliacoes.2.id', $tres->id);
     }
 
     public function test_inclui_avaliacoes_das_variacoes(): void

@@ -663,6 +663,11 @@ const highlights = computed(() => {
 // tabela Informação adicional; seguem a variação escolhida.
 const medidasEmbalagem = computed(() => selecionada.value.medidas_embalagem ?? props.product.medidas_embalagem ?? null);
 const dimensoesEmbalagem = computed(() => selecionada.value.dimensoes_embalagem ?? props.product.dimensoes_embalagem ?? null);
+// Sanfona "Especificações" (pedido do Lira 06/12/2026): só no produto com products.especificacoes;
+// as linhas seguem a variação escolhida, então a Cor troca junto com a opção.
+const especificacoes = computed(() => (props.product.especificacoes_na_pagina
+    ? (selecionada.value.ficha_tecnica ?? props.product.ficha_tecnica ?? [])
+    : []));
 
 const isFreeShipping = computed(() => props.shippingMethods.length > 0);
 
@@ -1639,6 +1644,17 @@ const escolherKit = (kit, rolar = false) => {
                     </details>
                 </section>
 
+                <!-- ESPECIFICAÇÕES: a última sanfona da página (pedido do Lira 06/12/2026, Mini Power Bank).
+                     Marca/Modelo da página vêm de products.especificacoes; cor, medidas e peso do cadastro da variação. -->
+                <section v-if="especificacoes.length" class="card largura-total especificacoes-card">
+                    <details class="especificacoes">
+                        <summary><i class="fas fa-caret-right fechado"></i><i class="fas fa-caret-up aberto"></i> Especificações</summary>
+                        <dl class="especificacoes-lista">
+                            <div v-for="[rotulo, valor] in especificacoes" :key="rotulo"><dt>{{ rotulo }}</dt><dd>{{ valor }}</dd></div>
+                        </dl>
+                    </details>
+                </section>
+
                 <!-- AVALIAÇÕES (largura total). Seção no estilo da página do fornecedor dos Blocos Magnéticos
                      (pedido do Lira 01/12/2026): sobretítulo, "Quem comprou, aprovou", carrossel com as fotos dos
                      clientes, nota grande, barras por estrela, botão e ordem, resumo e os cartões (sem data). -->
@@ -2275,6 +2291,12 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 .pd2 details[open] summary .aberto { display: inline-block; }
 .pd2 details[open] summary { color: var(--blue); }
 .pd2 details p { padding: 0 15px 15px; margin: 0; }
+.pd2 .especificacoes-card { padding-top: 0; padding-bottom: 0; }
+.pd2 .especificacoes { border-bottom: 0; }
+.pd2 .especificacoes-lista { margin: 0; padding: 0 15px 15px; }
+.pd2 .especificacoes-lista div { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 3fr); gap: 12px; padding: 9px 0; border-top: 1px solid var(--line); font-size: 15px; line-height: 1.4; }
+.pd2 .especificacoes-lista dt { font-weight: 700; color: var(--ink); }
+.pd2 .especificacoes-lista dd { margin: 0; color: var(--ink); }
 
 /* Faixa de confiança no mesmo tamanho da FerraKora (pedido do Lira 21/11/2026): círculo laranja
    da KazaKora (#F37021) com ícone preto, título laranja em negrito e texto em preto. */

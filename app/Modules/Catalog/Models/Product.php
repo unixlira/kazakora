@@ -36,6 +36,7 @@ class Product extends Model
         'brand',
         'model',
         'color',
+        'especificacoes',
         'variation',
         'layout_pagina',
         'avaliacoes_de',
@@ -88,6 +89,7 @@ class Product extends Model
         return [
             'parent_product_id' => 'integer',
             'brinde_fisico' => 'array',
+            'especificacoes' => 'array',
             'price' => 'decimal:2',
             'cost_price' => 'decimal:2',
             'discount_percentage' => 'decimal:4',

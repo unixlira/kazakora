@@ -157,6 +157,7 @@ const blocosDaDescricao = computed(() => {
 // Anúncio com opções (26/11/2026, Compressor 4 em 1): o vídeo da opção escolhida, se ela tiver.
 const videoDescricao = computed(() => escolhida.value?.video_url || props.product.video_url || null);
 
+// Cada foto leva o próprio texto alternativo (alt) quando cadastrado no admin (06/12/2026, SEO).
 // Galeria do topo: só fotos (sem o vídeo), em ordem, e sem repetir as que ilustram a descrição
 // (pedido do Lira 14/11/2026: carrossel com o produto em vários ângulos; a descrição reforça com
 // outras imagens). A primeira foto (capa) fica sempre, e a foto de uma variação também (escolher a
@@ -174,7 +175,7 @@ const mediaItems = computed(() => {
     // Página de brinquedo: a galeria mostra todas as fotos, mesmo as que ilustram as seções (pedido do Lira 24/11/2026).
     const semRepetir = props.layout === 'brinquedo' ? fotos : fotos.filter((foto, indice) => indice === 0 || foto.variant_id || !naDescricao.has(foto.url));
     return (semRepetir.length >= 2 ? semRepetir : fotos)
-        .map((image) => ({ type: 'image', src: image.media_url ?? image.url, srcset: srcsetFoto(image), full: image.url, thumb: image.thumb_url, mini: image.mini_url, variantId: image.variant_id }));
+        .map((image) => ({ type: 'image', src: image.media_url ?? image.url, srcset: srcsetFoto(image), full: image.url, thumb: image.thumb_url, mini: image.mini_url, variantId: image.variant_id, alt: image.alt || null }));
 });
 
 // Variação escolhida (pedido 2026-10-15): trocar de modelo é na própria
@@ -1141,7 +1142,7 @@ const escolherKit = (kit, rolar = false) => {
                                             <span class="play grande"><i class="fas fa-play"></i></span>
                                         </button>
                                     </template>
-                                    <img v-else-if="activeMedia" :src="activeMedia.src" :srcset="activeMedia.srcset" :sizes="activeMedia.srcset ? FOTO_SIZES : null" :alt="`${product.name} — foto ${activeIndex + 1}`" fetchpriority="high">
+                                    <img v-else-if="activeMedia" :src="activeMedia.src" :srcset="activeMedia.srcset" :sizes="activeMedia.srcset ? FOTO_SIZES : null" :alt="activeMedia.alt || `${product.name} — foto ${activeIndex + 1}`" fetchpriority="high">
                                     <div v-else class="vazio"><i class="fas fa-box-open"></i></div>
                                     <span v-if="brinquedo && mediaItems.length > 1" class="pb-contador" aria-hidden="true">{{ activeIndex + 1 }} / {{ mediaItems.length }}</span>
 
@@ -1803,7 +1804,7 @@ const escolherKit = (kit, rolar = false) => {
                 </template>
                 <div class="relative z-0 flex max-h-[90vh] max-w-[90vw] items-center justify-center" @touchstart="onTouchStart" @touchend="onTouchEnd">
                     <video v-if="activeMedia?.type === 'video'" :src="activeMedia.src" :poster="videoPoster" controls playsinline preload="metadata" class="max-h-[90vh] max-w-[90vw] rounded-[2px]"></video>
-                    <img v-else-if="activeMedia" :src="activeMedia.full ?? activeMedia.src" :alt="product.name" class="max-h-[90vh] max-w-[90vw] rounded-[2px] object-contain shadow-2xl">
+                    <img v-else-if="activeMedia" :src="activeMedia.full ?? activeMedia.src" :alt="activeMedia.alt || product.name" class="max-h-[90vh] max-w-[90vw] rounded-[2px] object-contain shadow-2xl">
                 </div>
             </div>
         </Teleport>

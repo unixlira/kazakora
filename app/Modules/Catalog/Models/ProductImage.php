@@ -15,6 +15,7 @@ class ProductImage extends Model
         'thumb_path',
         'medium_path',
         'mini_path',
+        'alt',
         'position',
         'is_primary',
         'is_variant',

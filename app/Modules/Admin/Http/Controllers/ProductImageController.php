@@ -11,6 +11,7 @@ use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
 
 class ProductImageController extends Controller
 {
@@ -25,7 +26,13 @@ class ProductImageController extends Controller
             'image' => ['required', 'image', 'max:15360'],
         ]);
 
-        $path = $request->file('image')->store("products/{$product->id}", 'public');
+        // Nome do arquivo descritivo (06/12/2026, SEO do Google Imagens): o nome
+        // do arquivo enviado vira o nome no servidor, com um sufixo para não colidir.
+        $arquivo = $request->file('image');
+        $nome = Str::limit(Str::slug(pathinfo($arquivo->getClientOriginalName(), PATHINFO_FILENAME)), 80, '');
+        $path = $nome !== ''
+            ? $arquivo->storeAs("products/{$product->id}", $nome.'-'.Str::lower(Str::random(6)).'.'.($arquivo->guessExtension() ?: 'jpg'), 'public')
+            : $arquivo->store("products/{$product->id}", 'public');
         $path = ProductImageOptimizer::optimize($path) ?? $path;
 
         // Trava de duplicado (2026-10-15): foto idêntica à de outro produto
@@ -97,6 +104,22 @@ class ProductImageController extends Controller
         return back()->with('success', $imageId
             ? "Foto da variação de \"{$product->name}\" salva."
             : "\"{$product->name}\" voltou para a foto automática (a principal).");
+    }
+
+    /**
+     * Texto alternativo da foto (06/12/2026, SEO): o que a foto mostra, para o
+     * Google Imagens e leitores de tela. Vazio volta ao nome do produto.
+     */
+    public function alt(Request $request, Product $product, ProductImage $image): RedirectResponse
+    {
+        abort_unless($image->product_id === $product->id, 404);
+
+        $request->validate(['alt' => ['nullable', 'string', 'max:160']]);
+        $alt = trim((string) $request->input('alt'));
+
+        $image->update(['alt' => $alt !== '' ? $alt : null]);
+
+        return back()->with('success', 'Texto da foto salvo.');
     }
 
     public function destroy(Product $product, ProductImage $image): RedirectResponse

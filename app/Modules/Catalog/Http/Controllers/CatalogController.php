@@ -466,6 +466,7 @@ class CatalogController extends Controller
                     'thumb_url' => $image->thumb_url,
                     'media_url' => $image->media_url,
                     'mini_url' => $image->mini_url,
+                    'alt' => $image->alt,
                     'variant_id' => $fotoDoPai && $image->id === $fotoDoPai->id ? $pai->id : null,
                 ])->all();
 
@@ -485,7 +486,7 @@ class CatalogController extends Controller
 
                         continue;
                     }
-                    $galeria[] = ['url' => $imagem->url, 'thumb_url' => $imagem->thumb_url, 'media_url' => $imagem->media_url, 'mini_url' => $imagem->mini_url, 'variant_id' => $irmaId];
+                    $galeria[] = ['url' => $imagem->url, 'thumb_url' => $imagem->thumb_url, 'media_url' => $imagem->media_url, 'mini_url' => $imagem->mini_url, 'alt' => $imagem->alt, 'variant_id' => $irmaId];
                 }
             }
         }

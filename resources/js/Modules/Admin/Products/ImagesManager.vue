@@ -113,6 +113,16 @@ const onFileSelect = (event) => {
     event.target.value = '';
 };
 
+// Texto alternativo (06/12/2026, SEO): salva ao sair do campo, só se mudou.
+const salvarAlt = (image, valor) => {
+    const alt = valor.trim();
+    if (alt === (image.alt ?? '')) return;
+    router.put(`/admin/produtos/${props.product.id}/imagens/${image.id}/alt`, { alt }, {
+        preserveScroll: true,
+        onError: (errors) => notifyError(errors.alt ?? 'Não foi possível salvar o texto da foto.'),
+    });
+};
+
 const remove = async (image) => {
     if (await confirmDelete({ text: 'Essa foto será removida permanentemente.' })) {
         router.delete(`/admin/produtos/${props.product.id}/imagens/${image.id}`, { preserveScroll: true });
@@ -127,26 +137,32 @@ const remove = async (image) => {
             <span v-else>Arraste as fotos para mudar a ordem. A primeira é a principal.</span>
         </p>
         <TransitionGroup tag="div" move-class="transition-transform duration-200" class="flex flex-wrap gap-4">
-            <div v-for="(image, index) in ordem" :key="image.id"
-                class="relative h-28 w-28 cursor-grab overflow-hidden rounded border border-slate-200 active:cursor-grabbing"
-                :class="arrastando === image.id ? 'opacity-40 ring-2 ring-emerald-500' : ''"
-                draggable="true"
-                @dragstart="onImageDragStart($event, image)"
-                @dragenter.prevent="onImageDragEnter(image)"
-                @dragover.prevent
-                @drop.prevent
-                @dragend="onImageDragEnd">
-                <!-- Miniatura de 512 px (thumb_url), não a original de 2048 px: 12 fotos
-                     originais custavam ~400 MB de memória na aba (medido 2026-10-18). -->
-                <img :src="image.thumb_url || image.url" width="112" height="112" loading="lazy" decoding="async"
-                    class="pointer-events-none h-full w-full object-cover" :alt="product.name" draggable="false">
-                <span v-if="index === 0" class="absolute left-1 top-1 rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-                    Principal
-                </span>
-                <button type="button" class="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-red-500 shadow"
-                    @click="remove(image)">
-                    <i class="fas fa-times"></i>
-                </button>
+            <div v-for="(image, index) in ordem" :key="image.id" class="w-28">
+                <div
+                    class="relative h-28 w-28 cursor-grab overflow-hidden rounded border border-slate-200 active:cursor-grabbing"
+                    :class="arrastando === image.id ? 'opacity-40 ring-2 ring-emerald-500' : ''"
+                    draggable="true"
+                    @dragstart="onImageDragStart($event, image)"
+                    @dragenter.prevent="onImageDragEnter(image)"
+                    @dragover.prevent
+                    @drop.prevent
+                    @dragend="onImageDragEnd">
+                    <!-- Miniatura de 512 px (thumb_url), não a original de 2048 px: 12 fotos
+                         originais custavam ~400 MB de memória na aba (medido 2026-10-18). -->
+                    <img :src="image.thumb_url || image.url" width="112" height="112" loading="lazy" decoding="async"
+                        class="pointer-events-none h-full w-full object-cover" :alt="image.alt || product.name" draggable="false">
+                    <span v-if="index === 0" class="absolute left-1 top-1 rounded bg-emerald-600 px-1.5 py-0.5 text-[10px] font-semibold text-white">
+                        Principal
+                    </span>
+                    <button type="button" class="absolute right-1 top-1 flex h-6 w-6 items-center justify-center rounded-full bg-white/90 text-red-500 shadow"
+                        @click="remove(image)">
+                        <i class="fas fa-times"></i>
+                    </button>
+                </div>
+                <input type="text" maxlength="160" :value="image.alt ?? ''" placeholder="Texto da foto (SEO)"
+                    :title="image.alt || 'Descreva o que a foto mostra, ex.: power bank encaixado no iPhone'"
+                    class="mt-1 w-28 rounded border border-slate-200 px-1.5 py-1 text-[11px]"
+                    @change="salvarAlt(image, $event.target.value)">
             </div>
         </TransitionGroup>
 

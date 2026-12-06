@@ -166,6 +166,47 @@ class Review extends Model
             ->orderByDesc('id');
     }
 
+    /**
+     * Trechos que marcam a avaliação como reclamação, mesmo com nota alta (Power Bank, 06/12/2026:
+     * "não carrega nada" com 5 estrelas e "Não recomendo" apareciam em destaque). Em minúsculas;
+     * com e sem acento porque o SQLite dos testes não ignora acento como o MySQL.
+     * Busca com LIKE no banco: sem expressão regular (o PCRE da produção é o 10.39).
+     */
+    public const TRECHOS_NEGATIVOS = [
+        'não carrega', 'nao carrega', 'não carregou', 'nao carregou', 'não está carregando', 'nao esta carregando',
+        'não recomendo', 'nao recomendo', 'descarrega', 'fraco', 'lento', 'não funciona', 'nao funciona',
+        'parou de funcionar', 'defeito', 'quebrou', 'péssimo', 'pessimo', 'horrível', 'horrivel',
+        'não gostei', 'nao gostei', 'decepcion', 'arrependi', 'a desejar', 'não consegue', 'nao consegue',
+        'não chega', 'nao chega', 'ruim',
+    ];
+
+    /** O texto tem reclamação (TRECHOS_NEGATIVOS)? Mesmo critério do boasPrimeiro(), em PHP e sem regex. */
+    public static function temReclamacao(?string $texto): bool
+    {
+        $texto = mb_strtolower((string) $texto);
+        foreach (self::TRECHOS_NEGATIVOS as $trecho) {
+            if (str_contains($texto, $trecho)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Boas primeiro na página da KazaKora (pedido do Lira 06/12/2026): da nota maior para a menor e,
+     * na mesma nota, as sem reclamação no texto antes das com reclamação. Nada é escondido nem apagado;
+     * vem antes do ordemDaVitrine(), que continua decidindo dentro de cada grupo (foto + texto, foto, data).
+     */
+    public function scopeBoasPrimeiro(Builder $query): Builder
+    {
+        $condicoes = implode(' or ', array_fill(0, count(self::TRECHOS_NEGATIVOS), "lower(coalesce(comment, '')) like ?"));
+
+        return $query
+            ->orderByDesc('rating')
+            ->orderByRaw("case when {$condicoes} then 1 else 0 end", array_map(fn ($t) => '%'.$t.'%', self::TRECHOS_NEGATIVOS));
+    }
+
     public function images(): HasMany
     {
         return $this->hasMany(ReviewImage::class)->orderBy('position');

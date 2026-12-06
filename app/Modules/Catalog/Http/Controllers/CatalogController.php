@@ -634,7 +634,8 @@ class CatalogController extends Controller
     /** Cache dos dados públicos da página (vendidos e avaliações), por produto. */
     public static function chaveCacheDoProduto(int $productId): string
     {
-        return "pagina-produto:{$productId}:avaliacoes";
+        // v3 (06/12/2026): avaliações boas primeiro (Review::boasPrimeiro); a ordem nova vale na hora do deploy.
+        return "pagina-produto:{$productId}:avaliacoes:v3";
     }
 
     /**
@@ -755,6 +756,8 @@ class CatalogController extends Controller
             ->whereIn('product_id', self::idsDasAvaliacoes($product))
             ->comOrigem()
             ->with(['user:id,name', 'images'])
+            // Boas primeiro (06/12/2026): nota maior antes e, na mesma nota, sem reclamação no texto antes.
+            ->boasPrimeiro()
             ->ordemDaVitrine()
             ->when($quantidade !== null, fn ($query) => $query->skip($pular)->take($quantidade))
             ->get()
@@ -767,6 +770,8 @@ class CatalogController extends Controller
                 if (isset($rotulos[$review->product_id]) && $rotulos[$review->product_id] !== '') {
                     $review->setAttribute('produto_rotulo', $rotulos[$review->product_id]);
                 }
+                // Reclamação no texto (06/12/2026): fica na lista, mas não vai para o quadro de destaque.
+                $review->setAttribute('reclamacao', Review::temReclamacao($review->comment));
                 // Sem selo "Comprado em outra loja" na página (pedido do Lira 07/11,
                 // tarefa 3908): o canal da avaliação não vira selo na tela.
             })

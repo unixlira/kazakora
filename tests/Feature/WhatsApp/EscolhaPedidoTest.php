@@ -49,7 +49,8 @@ class EscolhaPedidoTest extends TestCase
             'services.whatsapp.templates.confirmar_opcao' => 'confirmar_opcao_pedido_kazakora',
             'escolha_pedido.grupos.conector.produtos' => [$this->pai->id],
         ]);
-        Http::fake(['graph.facebook.com/*' => Http::response(['messages' => [['id' => 'wamid.X']]])]);
+        // Um id por mensagem: o histórico da conversa não aceita id repetido.
+        Http::fake(['graph.facebook.com/*' => fn () => Http::response(['messages' => [['id' => 'wamid.'.uniqid('', true)]]])]);
     }
 
     private function pedido(?Product $produto = null, array $extra = []): Order

@@ -83,4 +83,56 @@ class FichaTecnicaTest extends TestCase
             ->component('Catalog/ProductDetailV2', false)
             ->where('product.dimensoes_embalagem', '28C x 8L x 23A CM'));
     }
+
+    public function test_especificacoes_da_pagina_trocam_marca_e_modelo_e_a_variacao_herda_com_a_propria_cor(): void
+    {
+        $pai = Product::factory()->create(['brand' => 'Sem Marca', 'model' => 'Power Bank', 'color' => 'Preto',
+            'especificacoes' => ['Marca' => 'KazaKora', 'Modelo' => 'Mini Power Bank 10000mAh']]);
+        ProductFiscalData::create(['product_id' => $pai->id, 'peso_bruto' => 0.08, 'altura_cm' => 8, 'largura_cm' => 5, 'profundidade_cm' => 2.5]);
+        $rosa = Product::factory()->create(['parent_product_id' => $pai->id, 'brand' => 'Sem Marca', 'model' => 'Power Bank', 'color' => 'Rosa']);
+
+        $this->assertSame([
+            ['Marca', 'KazaKora'],
+            ['Modelo', 'Mini Power Bank 10000mAh'],
+            ['Cor', 'Rosa'],
+            ['Dimensões da embalagem (C x L x A)', '2,5 x 5 x 8 cm'],
+            ['Peso com embalagem', '80 g'],
+        ], FichaTecnica::linhas($rosa->fresh()));
+        $this->assertTrue(FichaTecnica::naPagina($rosa->fresh()));
+        $this->assertSame('KazaKora', FichaTecnica::marca($rosa->fresh()));
+        // O cadastro (Mercado Livre, Bling) não muda.
+        $this->assertSame('Sem Marca', $rosa->fresh()->brand);
+    }
+
+    public function test_sem_marca_nao_aparece_e_produto_sem_especificacoes_nao_liga_a_sanfona(): void
+    {
+        $produto = Product::factory()->create(['brand' => 'Sem Marca', 'model' => 'X1', 'color' => 'Azul']);
+
+        $rotulos = collect(FichaTecnica::linhas($produto->fresh()))->pluck(0);
+
+        $this->assertNotContains('Marca', $rotulos->all());
+        $this->assertFalse(FichaTecnica::naPagina($produto->fresh()));
+        $this->assertNull(FichaTecnica::marca($produto->fresh()));
+    }
+
+    public function test_pagina_leva_a_sanfona_e_a_marca_no_json_ld(): void
+    {
+        $pai = Product::factory()->create(['is_active' => true, 'stock' => 5, 'brand' => 'Sem Marca', 'color' => 'Preto',
+            'especificacoes' => ['Marca' => 'KazaKora', 'Modelo' => 'Mini Power Bank 10000mAh']]);
+        $verde = Product::factory()->create(['is_active' => true, 'stock' => 5, 'parent_product_id' => $pai->id, 'brand' => 'Sem Marca', 'color' => 'Verde']);
+        $outro = Product::factory()->create(['is_active' => true, 'stock' => 5, 'brand' => 'Sem Marca']);
+
+        $this->get('/produtos/'.$verde->slug)
+            ->assertInertia(fn (AssertableInertia $page) => $page
+                ->component('Catalog/ProductDetailV2', false)
+                ->where('product.especificacoes_na_pagina', true)
+                ->where('product.ficha_tecnica', fn ($ficha) => collect($ficha)->contains(fn ($l) => $l[0] === 'Cor' && $l[1] === 'Verde')
+                    && collect($ficha)->contains(fn ($l) => $l[0] === 'Marca' && $l[1] === 'KazaKora'))
+                ->where('variations', fn ($variacoes) => collect($variacoes)->contains(fn ($v) => collect($v['ficha_tecnica'])->contains(fn ($l) => $l[0] === 'Cor' && $l[1] === 'Preto'))))
+            ->assertSee('"brand":{"@type":"Brand","name":"KazaKora"}', false);
+
+        $this->get('/produtos/'.$outro->slug)
+            ->assertInertia(fn (AssertableInertia $page) => $page->where('product.especificacoes_na_pagina', false))
+            ->assertSee('"brand":{"@type":"Brand","name":"KazaKora"}', false);
+    }
 }

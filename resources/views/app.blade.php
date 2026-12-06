@@ -89,7 +89,7 @@
                     'name' => $seoProduto['name'],
                     'description' => $descricao,
                     'sku' => $seoProduto['sku'] ?? null,
-                    'brand' => filled($seoProduto['brand'] ?? null) ? ['@type' => 'Brand', 'name' => $seoProduto['brand']] : null,
+                    'brand' => ['@type' => 'Brand', 'name' => filled($seoProduto['marca_pagina'] ?? null) ? $seoProduto['marca_pagina'] : 'KazaKora'],
                     'image' => $imagens ?: null,
                     'keywords' => $tagsSeo ? implode(', ', $tagsSeo) : null,
                     'offers' => [

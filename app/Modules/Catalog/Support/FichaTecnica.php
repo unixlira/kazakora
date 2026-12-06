@@ -15,21 +15,43 @@ use App\Modules\Fiscal\Models\ProductFiscalData;
  * frete): na variação sem medida própria vale a do produto pai. Voltagem não
  * tem coluna: sai de "110V", "127V", "220V" ou "bivolt" escrito na variação,
  * cor ou modelo; produto sem isso não mostra a linha.
+ *
+ * products.especificacoes (06/12/2026, Mini Power Bank) troca ou acrescenta
+ * linhas só na página (rótulo => valor, ex. Marca "KazaKora"), sem mexer no
+ * brand/model que vão para os marketplaces. A variação herda a do pai. Marca
+ * "Sem Marca"/"Genérico" do cadastro não aparece.
  */
 class FichaTecnica
 {
+    private const ROTULO_DIMENSOES = 'Dimensões da embalagem (C x L x A)';
+
+    private const ROTULO_PESO = 'Peso com embalagem';
+
     /** @return array<int, array{0: string, 1: string}> pares [rótulo, valor] */
     public static function linhas(Product $produto): array
     {
         $linhas = [];
+        $especificacoes = self::especificacoes($produto);
+        $marcaCadastro = self::semMarca($produto->brand) ? null : $produto->brand;
 
-        foreach ([['Marca', $produto->brand], ['Modelo', $produto->model], ['Cor', $produto->color]] as [$rotulo, $valor]) {
+        foreach ([['Marca', $marcaCadastro], ['Modelo', $produto->model], ['Cor', $produto->color]] as [$rotulo, $valor]) {
+            $valor = $especificacoes[$rotulo] ?? $valor;
+            unset($especificacoes[$rotulo]);
+
             if (filled($valor)) {
                 $linhas[] = [$rotulo, trim((string) $valor)];
             }
         }
 
-        if ($voltagem = self::voltagem($produto)) {
+        // Linhas novas da página (ex. "Material") entram depois de Marca, Modelo e Cor.
+        foreach ($especificacoes as $rotulo => $valor) {
+            if (! in_array($rotulo, ['Voltagem', self::ROTULO_DIMENSOES, self::ROTULO_PESO], true) && filled($valor)) {
+                $linhas[] = [(string) $rotulo, trim((string) $valor)];
+                unset($especificacoes[$rotulo]);
+            }
+        }
+
+        if ($voltagem = $especificacoes['Voltagem'] ?? self::voltagem($produto)) {
             $linhas[] = ['Voltagem', $voltagem];
         }
 
@@ -39,20 +61,60 @@ class FichaTecnica
         $largura = (float) $fiscal?->largura_cm;
         $altura = (float) $fiscal?->altura_cm;
 
-        if ($comprimento > 0 && $largura > 0 && $altura > 0) {
+        if (filled($especificacoes[self::ROTULO_DIMENSOES] ?? null)) {
+            $linhas[] = [self::ROTULO_DIMENSOES, trim((string) $especificacoes[self::ROTULO_DIMENSOES])];
+        } elseif ($comprimento > 0 && $largura > 0 && $altura > 0) {
             $linhas[] = [
-                'Dimensões da embalagem (C x L x A)',
+                self::ROTULO_DIMENSOES,
                 self::numero($comprimento).' x '.self::numero($largura).' x '.self::numero($altura).' cm',
             ];
         }
 
         $peso = (float) $fiscal?->peso_bruto;
 
-        if ($peso > 0) {
-            $linhas[] = ['Peso com embalagem', $peso < 1 ? self::numero($peso * 1000).' g' : self::numero($peso).' kg'];
+        if (filled($especificacoes[self::ROTULO_PESO] ?? null)) {
+            $linhas[] = [self::ROTULO_PESO, trim((string) $especificacoes[self::ROTULO_PESO])];
+        } elseif ($peso > 0) {
+            $linhas[] = [self::ROTULO_PESO, $peso < 1 ? self::numero($peso * 1000).' g' : self::numero($peso).' kg'];
         }
 
         return $linhas;
+    }
+
+    /**
+     * Mostra a sanfona "Especificações" na página? Só quando o produto (ou o
+     * pai, na variação) tem products.especificacoes preenchida: liga produto
+     * a produto, sem mudar as outras páginas.
+     */
+    public static function naPagina(Product $produto): bool
+    {
+        return self::especificacoes($produto) !== [];
+    }
+
+    /**
+     * Marca para o JSON-LD do produto: a da página, depois a do cadastro
+     * (menos "Sem Marca"); null quando não há nenhuma.
+     */
+    public static function marca(Product $produto): ?string
+    {
+        $marca = self::especificacoes($produto)['Marca'] ?? (self::semMarca($produto->brand) ? null : $produto->brand);
+
+        return filled($marca) ? trim((string) $marca) : null;
+    }
+
+    /** @return array<string, string> a do pai por baixo, a da variação por cima */
+    private static function especificacoes(Product $produto): array
+    {
+        $proprias = is_array($produto->especificacoes) ? $produto->especificacoes : [];
+        $doPai = $produto->parent_product_id && is_array($produto->parent?->especificacoes) ? $produto->parent->especificacoes : [];
+
+        return array_filter([...$doPai, ...$proprias], fn ($valor) => filled($valor));
+    }
+
+    private static function semMarca(mixed $marca): bool
+    {
+        return ! filled($marca)
+            || in_array(mb_strtolower(trim((string) $marca)), ['sem marca', 'genérico', 'generico', 'genérica', 'generica'], true);
     }
 
     /**

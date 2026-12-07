@@ -22,6 +22,7 @@ use App\Modules\Catalog\Models\Product;
  *   familia           {titulo, texto, imagem, citacao}
  *   kits              {titulo, texto, itens[{id, nome, itens, unidades, partes[{texto, icone}], pecas, pecas_rotulo, selo}]} do mais barato ao mais caro
  *                     pecas = nº de peças (mostra "R$ X por <pecas_rotulo>"); selo = texto do selo no lugar do padrão
+ *   natal             {tag, titulo, texto} card de Natal da caixa de compra (sem ele, "Garanta o seu antes do Natal")
  *   avisos            [{titulo, texto, icone, ate: AAAA-MM-DD}] aviso de entrega na caixa de compra; vale o primeiro
  *                     ainda no prazo (ex.: "Chega antes do Natal"), e some sozinho depois de "ate"
  *   ctas              {historia, porque, ensina, detalhes, comparativo, familia, passos, garantia, final} texto dos botões

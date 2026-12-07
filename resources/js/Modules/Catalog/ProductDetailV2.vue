@@ -1135,6 +1135,8 @@ onUnmounted(() => { pararEntradas?.(); pararBarra?.(); });
 // a foto preenche a altura (object-fit). Acompanha quando a caixa muda de altura. No celular, empilhado.
 let observadorAltura = null;
 const alinharGaleria = () => {
+    // Galeria igual à da página normal da KazaKora (pedido do Lira 07/12/2026): sem esticar a foto.
+    return;
     const foto = document.querySelector('.pg-brinquedo .galeria .foto');
     const selos = compraEl.value?.querySelector('.pb-selos');
     if (!foto || !selos) return;
@@ -1167,7 +1169,7 @@ const escolherKit = (kit, rolar = false) => {
         <meta v-if="previa" head-key="robots" name="robots" content="noindex, nofollow">
     </Head>
 
-    <AppLayout :sem-faixa-topo="brinquedo" :logo-topo="brinquedo ? LOGO_KORAKIDS : null" :listra-topo="brinquedo">
+    <AppLayout :sem-faixa-topo="brinquedo" :logo-topo="null" :listra-topo="brinquedo">
         <div class="pd2" :class="{ 'pg-brinquedo': brinquedo }">
             <div v-if="previa" class="bg-gray-900 px-4 py-2 text-center text-sm font-semibold text-white" role="status">
                 Prévia: produto desligado. Só a equipe logada vê esta página.
@@ -1211,7 +1213,7 @@ const escolherKit = (kit, rolar = false) => {
                                     </template>
                                     <img v-else-if="activeMedia" :src="activeMedia.src" :srcset="activeMedia.srcset" :sizes="activeMedia.srcset ? FOTO_SIZES : null" :alt="`${product.name} — foto ${activeIndex + 1}`" fetchpriority="high">
                                     <div v-else class="vazio"><i class="fas fa-box-open"></i></div>
-                                    <span v-if="brinquedo && mediaItems.length > 1" class="pb-contador" aria-hidden="true">{{ activeIndex + 1 }} / {{ mediaItems.length }}</span>
+                                    <span v-if="false" class="pb-contador" aria-hidden="true">{{ activeIndex + 1 }} / {{ mediaItems.length }}</span>
 
                                     <template v-if="mediaItems.length > 1">
                                         <button type="button" class="seta esq" data-kzm="galeria-seta" aria-label="Mídia anterior" @click.stop="goPrev"><i class="fas fa-chevron-left"></i></button>

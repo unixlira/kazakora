@@ -28,25 +28,16 @@
 .pd2.pg-brinquedo .faixa, .pd2.pg-brinquedo .migalhas, .pd2.pg-brinquedo .barra,
 .pd2.pg-brinquedo .compra > .condicao, .pd2.pg-brinquedo .compra > .divisor, .pd2.pg-brinquedo .compra .estoque-baixo,
 .pd2.pg-brinquedo .compra > .fretefundo { display: none !important; }
-.pd2.pg-brinquedo .wrap { max-width: none; padding: 0 24px; }
+/* Mesclagem com a página normal (pedido do Lira 07/12/2026): conteúdo dentro do container da loja (1320 px)
+   e a galeria de fotos igual à da página normal da KazaKora; o resto segue o modelo infantil. */
+.pd2.pg-brinquedo .wrap { max-width: 1320px; margin: 0 auto; padding: 0 24px; }
 .pd2.pg-brinquedo .grade { padding-top: 32px; }
-.pd2.pg-brinquedo .card { background: none; box-shadow: none; padding: 0; border-radius: 0; }
+.pd2.pg-brinquedo .card:not(.galeria-card) { background: none; box-shadow: none; padding: 0; border-radius: 0; }
 @media (min-width: 901px) {
     /* galeria (miniaturas 56 + 20 + foto) | caixa de 527 px, 24 px entre elas */
     .pd2.pg-brinquedo .col-principal { grid-template-columns: minmax(0, 1fr) 527px; gap: 24px; }
     .pd2.pg-brinquedo .col-principal > .compra { position: sticky; top: 24px !important; }
 }
-.pd2.pg-brinquedo .galeria { gap: 20px; }
-.pd2.pg-brinquedo .foto { flex: 1 1 auto; aspect-ratio: 1; border-radius: 22px; border: 2px solid var(--ink); background: #fff; }
-.pd2.pg-brinquedo .foto img { width: 100%; height: 100%; object-fit: contain; background: #fff; transition: transform .6s ease; }
-@media (min-width: 901px) { .pd2.pg-brinquedo .galeria { align-items: flex-start; } .pd2.pg-brinquedo .miniaturas { max-height: none; align-self: stretch; overflow-y: auto; } }
-.pd2.pg-brinquedo .miniaturas { flex: 0 0 66px; gap: 10px; padding: 6px 5px 12px; scrollbar-width: none; box-sizing: border-box; }
-.pd2.pg-brinquedo .miniaturas button { width: 56px; height: 56px; border-radius: 14px; overflow: hidden; border: 2px solid var(--linha); background: #fff; padding: 0; transition: transform .2s, border-color .2s, box-shadow .2s; }
-.pd2.pg-brinquedo .miniaturas button img { width: 100%; height: 100%; object-fit: cover; }
-.pd2.pg-brinquedo .miniaturas button:hover { transform: translateY(-3px) rotate(-2deg); }
-.pd2.pg-brinquedo .miniaturas button[aria-current=true] { border-color: var(--ink); box-shadow: 0 4px 0 var(--ink); transform: translateY(-3px); }
-.pd2.pg-brinquedo .seta { width: 42px; height: 42px; border-radius: 14px; background: #fff; border: 2px solid var(--ink); box-shadow: 0 3px 0 var(--ink); color: var(--ink); transition: transform .15s; }
-.pd2.pg-brinquedo .seta:hover { transform: translateY(calc(-50% - 2px)); }
 .pd2.pg-brinquedo .pb-contador { position: absolute; right: 14px; bottom: 14px; z-index: 5; background: #fff; color: var(--ink); font: 600 14px/1 var(--display); padding: 8px 13px; border-radius: 999px; border: 2px solid var(--ink); }
 
 /* Caixa de compra na ordem da referência */
@@ -446,11 +437,6 @@
 @media (max-width: 900px) {
     .pd2.pg-brinquedo .wrap { padding: 0 24px; }
     .pd2.pg-brinquedo .pb-secoes { margin: 32px -24px 0; }
-    .pd2.pg-brinquedo .galeria { flex-direction: column; gap: 12px; }
-    .pd2.pg-brinquedo .foto { width: 100%; }
-    .pd2.pg-brinquedo .miniaturas { display: flex !important; flex: none; flex-direction: row; gap: 10px; overflow-x: auto; max-height: none; padding: 6px 5px 12px; }
-    .pd2.pg-brinquedo .miniaturas button { flex: 0 0 56px; }
-    .pd2.pg-brinquedo .pontos { display: none !important; }
     .pd2.pg-brinquedo .compra { margin-top: 18px; }
     .pd2.pg-brinquedo .pb-why-cards, .pd2.pg-brinquedo .pb-dt-list { grid-template-columns: 1fr 1fr; gap: 12px; }
     .pd2.pg-brinquedo .pb-sk-list { grid-template-columns: 1fr 1fr; gap: 10px; }

@@ -12,7 +12,18 @@ const props = defineProps({
         type: Array,
         default: () => [],
     },
+    origem: { type: String, default: 'site' },
+    contagemOrigem: { type: Object, default: () => ({}) },
 });
+
+// Abas por origem (pedido do Lira 07/12/2026): abre nas avaliações reais do site e dos pedidos.
+const abas = [
+    { id: 'site', label: 'Site e pedidos', dica: 'Clientes que avaliaram pela página do produto ou pelo link do pedido' },
+    { id: 'marketplaces', label: 'Marketplaces', dica: 'Avaliações dos nossos pedidos na Shopee, Mercado Livre, TikTok e Amazon' },
+    { id: 'importadas', label: 'Importadas', dica: 'Copiadas de outras lojas ou sem origem' },
+    { id: 'todas', label: 'Todas', dica: 'Tudo junto' },
+];
+const trocarAba = (id) => router.get('/admin/avaliacoes', { origem: id }, { preserveState: false, preserveScroll: true });
 
 const { can } = usePermissions();
 
@@ -37,8 +48,17 @@ const channelBadge = {
     amazon: { color: 'shipped', label: 'Amazon' },
 };
 
-const originLabel = (review) => (review.channel ? (channelBadge[review.channel]?.label ?? review.channel) : 'KazaKora');
-const originColor = (review) => (review.channel ? (channelBadge[review.channel]?.color ?? review.channel) : 'active');
+const doSite = (review) => Boolean(review.order_id || review.user_id);
+const originLabel = (review) => {
+    if (doSite(review)) return review.order_id ? 'Site (pedido)' : 'Site';
+    if (review.channel === 'outra_loja' || !review.channel) return 'Importada';
+    return channelBadge[review.channel]?.label ?? review.channel;
+};
+const originColor = (review) => {
+    if (doSite(review)) return 'green';
+    if (review.channel === 'outra_loja' || !review.channel) return 'gray';
+    return channelBadge[review.channel]?.color ?? review.channel;
+};
 
 const destroy = async (review) => {
     if (await confirmDelete({ title: 'Remover esta avaliação?', text: 'Essa ação não pode ser desfeita.' })) {
@@ -82,6 +102,14 @@ const columns = [
         cell: ({ row }) => (row.original.images_count ? `${row.original.images_count} foto(s)` : '—'),
     },
     {
+        id: 'order',
+        header: 'Pedido',
+        accessorFn: (row) => row.order_id ?? '',
+        cell: ({ row }) => (row.original.order_id
+            ? h('a', { href: `/admin/pedidos/${row.original.order_id}`, class: 'font-semibold text-blue-600 hover:underline' }, `#${row.original.order_id}`)
+            : '—'),
+    },
+    {
         id: 'origin',
         header: 'Origem',
         accessorFn: (row) => originLabel(row),
@@ -122,6 +150,16 @@ const columns = [
             Avaliações reais dos clientes no site e importadas automaticamente dos marketplaces conectados (nota, comentário, fotos e nome do comprador).
         </p>
 
+        <div class="mb-4 flex flex-wrap gap-2">
+            <button v-for="aba in abas" :key="aba.id" type="button" :title="aba.dica"
+                class="rounded-full border px-4 py-1.5 text-sm font-semibold transition"
+                :class="props.origem === aba.id ? 'border-slate-900 bg-slate-900 text-white dark:border-white dark:bg-white dark:text-slate-900' : 'border-[var(--surface-border)] bg-[var(--surface)] hover:border-slate-400'"
+                @click="trocarAba(aba.id)">
+                {{ aba.label }}
+                <span class="ml-1 opacity-70">{{ props.contagemOrigem[aba.id] ?? 0 }}</span>
+            </button>
+        </div>
+
         <div class="mb-5 grid grid-cols-3 gap-3 sm:grid-cols-6">
             <!-- Card Total branco nos dois temas (Lira, 2026-10-14). -->
             <button type="button" class="card-branco rounded-xl border p-3 text-left transition"
@@ -147,6 +185,6 @@ const columns = [
             :columns="columns"
             :data="reviewsFiltradas"
             search-placeholder="Buscar por produto ou cliente..."
-            empty-message="Nenhuma avaliação ainda." />
+            empty-message="Nenhuma avaliação nesta aba ainda." />
     </AdminLayout>
 </template>

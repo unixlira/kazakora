@@ -4,6 +4,7 @@ namespace App\Modules\Admin\Http\Controllers;
 
 use App\Http\Controllers\Controller;
 use App\Modules\Catalog\Models\Review;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -19,17 +20,46 @@ use Inertia\Response;
  */
 class ReviewController extends Controller
 {
-    public function index(): Response
+    /**
+     * Abas da tela (pedido do Lira 07/12/2026: "uma tela de avaliações do site e dos pedidos").
+     * Abre em "site": quem avaliou pela página do produto (conta do site) ou pelo link
+     * do pedido. "marketplaces" são as avaliações dos nossos pedidos na Shopee/ML/TikTok/
+     * Amazon; "importadas" são as copiadas de outras lojas ou sem origem.
+     */
+    public const ORIGENS = ['site', 'marketplaces', 'importadas', 'todas'];
+
+    private const CANAIS_MARKETPLACE = ['shopee', 'mercado_livre', 'tiktok_shop', 'amazon'];
+
+    private function filtrarOrigem(Builder $query, string $origem): Builder
     {
-        $reviews = Review::query()
+        $doSite = fn (Builder $q) => $q->whereNotNull('order_id')->orWhereNotNull('user_id');
+
+        return match ($origem) {
+            'site' => $query->where($doSite),
+            'marketplaces' => $query->whereIn('channel', self::CANAIS_MARKETPLACE)->whereNull('order_id')->whereNull('user_id'),
+            'importadas' => $query->whereNull('order_id')->whereNull('user_id')
+                ->where(fn (Builder $q) => $q->whereNull('channel')->orWhereNotIn('channel', self::CANAIS_MARKETPLACE)),
+            default => $query,
+        };
+    }
+
+    public function index(Request $request): Response
+    {
+        $origem = in_array($request->query('origem'), self::ORIGENS, true) ? $request->query('origem') : 'site';
+
+        $reviews = $this->filtrarOrigem(Review::query(), $origem)
             ->with(['product:id,name,slug', 'user:id,name'])
             ->withCount('images')
             ->latest()
             ->get()
-            ->makeVisible(['channel', 'external_id']);
+            ->makeVisible(['channel', 'external_id', 'order_id']);
+
+        $contagem = collect(self::ORIGENS)->mapWithKeys(fn (string $o) => [$o => $this->filtrarOrigem(Review::query(), $o)->count()]);
 
         return Inertia::render('Admin/Reviews/Index', [
             'reviews' => $reviews,
+            'origem' => $origem,
+            'contagemOrigem' => $contagem,
         ]);
     }
 

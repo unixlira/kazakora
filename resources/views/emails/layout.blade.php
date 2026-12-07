@@ -56,6 +56,14 @@
                     <tr>
                         <td class="email-padding" style="padding: 32px; font-family: Arial, Helvetica, sans-serif; font-size: 15px; line-height: 1.6; color: #14202e;">
                             @yield('content')
+                            {{-- Assinatura do José (pedido do Lira em 07/12/2026): fecha todo
+                                 e-mail da KazaKora para o cliente. FerraKora e Beauty Kora
+                                 ficam sem; um e-mail pode tirar com @section('sem-assinatura'). --}}
+                            @if (($marcaEmail['nome'] ?? '') === 'KazaKora' && ! $__env->hasSection('sem-assinatura'))
+                                <div style="margin-top: 28px; padding-top: 18px; border-top: 1px solid #eceff3;">
+                                    <img src="{{ url('/images/marca/assinatura-jose-lira.png') }}" alt="José Roberto Lira · Fundador · KazaKora" width="300" height="121" style="display: block; width: 300px; max-width: 100%; height: auto; border: 0;">
+                                </div>
+                            @endif
                         </td>
                     </tr>
                     <tr>

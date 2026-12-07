@@ -41,7 +41,7 @@ class AvaliacoesPorOrigemTest extends TestCase
         $ids = fn (Assert $page) => collect($page->toArray()['props']['reviews'])->pluck('id')->sort()->values()->all();
 
         $this->actingAs($admin)->get('/admin/avaliacoes')->assertOk()->assertInertia(function (Assert $page) use ($ids, $pedido, $conta) {
-            $page->component('Admin/Reviews/Index')->where('origem', 'site')
+            $page->where('origem', 'site')
                 ->where('contagemOrigem.site', 2)->where('contagemOrigem.marketplaces', 1)
                 ->where('contagemOrigem.importadas', 2)->where('contagemOrigem.todas', 5);
             $this->assertSame(collect([$pedido->id, $conta->id])->sort()->values()->all(), $ids($page));

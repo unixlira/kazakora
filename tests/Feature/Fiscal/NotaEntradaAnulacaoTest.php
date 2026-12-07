@@ -24,7 +24,7 @@ class NotaEntradaAnulacaoTest extends TestCase
 
     private function pedido(string $cfopItem, string $uf): Order
     {
-        Http::fake(['servicodados.ibge.gov.br/*' => Http::response([['id' => 3550308, 'nome' => 'São Paulo']], 200)]);
+        Http::fake(['servicodados.ibge.gov.br/*' => Http::response([['id' => 3550308, 'nome' => 'São Paulo'], ['id' => 3106200, 'nome' => 'Belo Horizonte']], 200)]);
         Company::create([
             'razao_social' => 'KazaKora Comércio Ltda', 'cnpj' => '12.345.678/0001-99', 'inscricao_estadual' => '158.571.233.113',
             'regime_tributario' => Company::REGIME_SIMPLES_NACIONAL, 'city' => 'São Paulo', 'state' => 'SP',

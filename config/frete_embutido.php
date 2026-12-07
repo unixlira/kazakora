@@ -94,7 +94,9 @@ return [
     // do Lira 28/11/2026: preço fixo para qualquer CEP (o fornecedor entrega de graça).
     // 515 = Travesseiro Cervical Borboleta e o kit 2 (516), pedido do Lira 06/12/2026: preço do
     // anúncio (198,98 / Pix 179,08; kit 360,98) igual em qualquer CEP.
-    'produtos_sem_frete' => [620, 653, 515],
+    // 18 = Mini Power Bank 10000mAh e as cores (17, 19, 136), pedido do Lira 06/12/2026: sem frete
+    // por região; o Normal é grátis em qualquer CEP e só a Entrega Expressa é cobrada.
+    'produtos_sem_frete' => [620, 653, 515, 18],
 
     // Preço fixo pelo SKU em todos os sites (KazaKora e FerraKora), pedido do Lira
     // 26/11/2026: kits B e C da escada do Compressor 4 em 1 com o "de/por" aprovado

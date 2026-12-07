@@ -159,11 +159,14 @@ export const argumentoDoKit = (variante) => (variante?.kit_acrescenta ? variante
 export const aplicarKits = (opcoes, conteudo) => {
     const itens = Array.isArray(conteudo?.itens) ? conteudo.itens : [];
     const ordem = ordenarKits(opcoes);
-    if (!itens.length || itens.length !== ordem.length) return opcoes;
-    // Cada kit pode dizer o id do produto/variação ("id"); se todos batem, vale o id; senão, a ordem de preço.
-    const ids = new Set(ordem.map((opcao) => opcao.id));
-    const peloId = itens.every((kit) => ids.has(Number(kit?.id)));
-    const porId = new Map(peloId ? itens.map((kit) => [Number(kit.id), kit]) : ordem.map((opcao, i) => [opcao.id, itens[i]]));
+    if (!itens.length) return opcoes;
+    // Cada kit pode dizer o id do produto/variação ("id"). Com id, só o kit do mesmo id muda o cartão:
+    // em 07/12/2026 o conteúdo dizia 621 (Livro + Quebra-Cabeça) e a variação no ar era a 626 (Livro +
+    // Lousa); pela ordem de preço o cartão da Lousa saía escrito "Quebra-Cabeça". Opção sem kit do mesmo
+    // id fica com o nome cadastrado. Sem id em nenhum kit, vale a ordem de preço (com o mesmo número).
+    const comId = itens.some((kit) => Number(kit?.id) > 0);
+    if (!comId && itens.length !== ordem.length) return opcoes;
+    const porId = new Map(comId ? itens.filter((kit) => Number(kit?.id) > 0).map((kit) => [Number(kit.id), kit]) : ordem.map((opcao, i) => [opcao.id, itens[i]]));
     return opcoes.map((opcao) => {
         const kit = porId.get(opcao.id) ?? {};
         return {

@@ -13,6 +13,7 @@ import '../../../css/fontes-manrope.css';
 import AppLayout from '@/Shared/Layouts/AppLayout.vue';
 import Modal from '@/Shared/Modal.vue';
 import CarrosselProdutos from '@/Shared/Components/CarrosselProdutos.vue';
+import SeloConfianca from '@/Shared/Components/SeloConfianca.vue';
 import { COMPANY } from '@/Shared/company';
 import { fotoAvaliacaoAmpliada, miniaturaAvaliacao } from '@/Shared/fotoAvaliacao';
 import { formatPrice, toggleFavorite } from '@/Shared/productCard';
@@ -82,6 +83,8 @@ const props = defineProps({
     cartoesOpcoes: { type: Object, default: null },
     // "Compre 1, o 2º sai por R$ X" (LeveDois, 27/11/2026): { code, precos: { id da opção: X } } ou null.
     leveDois: { type: Object, default: null },
+    // Pagamento pelo Mercado Pago (PaymentGateway::active()): só então o selo diz "Compra protegida pelo Mercado Pago".
+    mercadoPago: { type: Boolean, default: false },
 });
 const brinquedo = computed(() => props.layout === 'brinquedo');
 // Cartões de opção (pedido do Lira 26/11/2026, Compressor 4 em 1): como o "Escolha seu kit" do livro, no
@@ -132,6 +135,8 @@ const FAQ = computed(() => [
 const FAQ_BRINQUEDO = computed(faqSemFrete);
 
 const ratingAvg = computed(() => Number(props.product.reviews_avg_rating ?? 0));
+// Uma nota só, com 1 casa, no topo e no quadro de avaliações (auditoria 04/12/2026: topo 5.0 e quadro 4.95).
+const notaTexto = computed(() => ratingAvg.value.toLocaleString('pt-BR', { minimumFractionDigits: 1, maximumFractionDigits: 1 }));
 const reviewsCount = computed(() => Number(props.product.reviews_count ?? props.reviews.length));
 const stars = (value) => Math.round(value);
 
@@ -215,6 +220,16 @@ const exigirVariacao = () => {
 // "Cor: Verde" quando cada opção é só a cor (variação igual à cor cadastrada); senão "Variação: ...".
 const rotuloVariacao = computed(() => (opcoesVariacao.value.length && opcoesVariacao.value.every((variant) => variant.color
     && String(variant.variation || variant.color).trim().toLowerCase() === String(variant.color).trim().toLowerCase()) ? 'Cor' : 'Variação'));
+// "2 unidades" com a economia na hora (auditoria 04/12/2026): N vezes o preço de 1 unidade menos o preço do kit.
+const unidadesDa = (v) => Number((/^(\d+)\s*unidades?\b/i.exec(String(v?.variation ?? '')) || [])[1] || 0);
+const economiaVariacao = (variant) => {
+    const n = unidadesDa(variant);
+    if (n < 2) return 0;
+    const uma = opcoesVariacao.value.find((v) => unidadesDa(v) === 1);
+    if (!uma) return 0;
+    const economia = Math.round((n * Number(uma.final_price) - Number(variant.final_price)) * 100) / 100;
+    return economia >= 1 ? economia : 0;
+};
 const opcoesVariacao = computed(() => (props.variations.length
     ? [props.product, ...props.variations].sort((a, b) => String(a.variation || a.name).localeCompare(String(b.variation || b.name), 'pt-BR', { numeric: true }))
     : []));
@@ -429,6 +444,8 @@ const precoPixPara = (item, unitario, qtd = 1) => {
     const subtotal = Math.round(unitario * qtd * 100) / 100;
     return Math.round((subtotal - Math.round(subtotal * pct) / 100) * 100) / 100;
 };
+// Pix em destaque no bloco de preço (auditoria 04/12/2026); com cupom de Black Friday fica a linha própria do cupom.
+const pixDestaque = computed(() => !cupomBf.value && precoPix.value !== null && precoPix.value < precoPor.value);
 const precoPix = computed(() => {
     if (cupomBf.value) return cupomBf.value.pix === null ? null : Number(cupomBf.value.pix);
     const doBackend = precoBase.value.preco_pix;
@@ -450,7 +467,19 @@ const totalPix = computed(() => precoPixPara(precoBase.value, unitPriceForQuanti
 // real, segue vindo do servidor. "EXCLUSIVO" e "POR TEMPO LIMITADO!" em todo produto, como na Mavo (decisão
 // do Lira em 2026-10-23 22h; antes só com Oferta do Dia ou Relâmpago no ar).
 const ESTOQUE_BAIXO = 50;
-const vendidosLegenda = computed(() => '+1.538 vendidos');
+// Auditoria 04/12/2026: nada de número fixo igual em todo produto. Vendidos só o total real, a partir de 10.
+// T1.1 (plano 04/12/2026): vendidos reais arredondados para baixo na centena ("+1.500 vendidos"); abaixo de 100 não aparece.
+const vendidosLegenda = computed(() => {
+    const centenas = Math.floor(Number(props.salesCount || 0) / 100) * 100;
+    return centenas >= 100 ? `+${centenas.toLocaleString('pt-BR')} vendidos` : '';
+});
+// Selo "Novo" só nos primeiros 60 dias do cadastro.
+const produtoNovo = computed(() => {
+    const criado = Date.parse(props.product.created_at ?? '');
+    return Number.isFinite(criado) && Date.now() - criado < 60 * 86400000;
+});
+// "Só N unidades" só com o estoque real e baixo (até 10); acima disso a barra não aparece.
+const ESTOQUE_REAL_MAX = 20;
 // "Só N unidades!" no fluxo que o Lira corrigiu (2026-10-23, decisão dele,
 // no lugar do estoque real do #1020):
 //   0 s    barra 100% cheia e um número sorteado entre 7 e 36, em preto, que
@@ -531,11 +560,12 @@ const animarEstoque = () => {
     pararObservadorEstoque();
     estoqueVisto = false;
     estoqueFundo.value = false;
-    if (estoqueReal.value < 1) {
+    if (estoqueReal.value < 1 || estoqueReal.value > ESTOQUE_REAL_MAX) {
         estoqueBaixo.value = null;
         return;
     }
-    const estado = abrirEstoqueSessao(props.product.id, () => ESTOQUE_SORTEIO_MIN + Math.floor(Math.random() * (ESTOQUE_SORTEIO_MAX - ESTOQUE_SORTEIO_MIN + 1)));
+    // Estoque real, sem sorteio e sem a "queda" encenada de uma unidade (auditoria 04/12/2026).
+    const estado = { numero: estoqueReal.value, vermelho: false, novo: false };
     const numero = estado.numero;
     estoqueBaixo.value = numero;
     estoqueVermelho.value = estado.vermelho;
@@ -641,7 +671,13 @@ const ofertaPadraoComFrete = () => {
     if (!padrao || padrao.tipo !== 'livros' || !isFreeShipping.value) return padrao;
     return { ...padrao, faixas: [...(padrao.faixas || []), { rotulo: 'Frete', valor: 'Grátis' }] };
 };
-const oferta = computed(() => ofertaNoAr(anuncio.value?.comparativo?.oferta) ?? ofertaPadraoComFrete());
+// "Presente em dobro" com 1 brinde não fecha (auditoria 04/12/2026): o título vira "Brinde incluso: {nome}",
+// com o nome do cadastro (comparativo.brinde_nome); sem nome, "BRINDE ESPECIAL" (regra do Lira: nunca "livro digital").
+const nomeBrinde = computed(() => anuncio.value?.comparativo?.brinde_nome || 'BRINDE ESPECIAL');
+const comBrinde = (o) => (o && (o.tipo === 'livros' || /presente em dobro|brinde|livros? digita/i.test(o.titulo || ''))
+    ? { ...o, titulo: `Brinde incluso: ${nomeBrinde.value}` }
+    : o);
+const oferta = computed(() => comBrinde(ofertaNoAr(anuncio.value?.comparativo?.oferta) ?? ofertaPadraoComFrete()));
 // Fotos do "Por que escolher": comparativo.imagens[linha] = [foto da solução comum, foto com o produto].
 // Sem foto cadastrada, o quadro aparece só com o ícone e o texto.
 const fotosComparativo = computed(() => (Array.isArray(anuncio.value?.comparativo?.imagens) ? anuncio.value.comparativo.imagens : []));
@@ -661,10 +697,24 @@ const highlights = computed(() => {
 
 // Medidas da embalagem no fim da descrição (pedido 2026-10-25), no lugar da
 // tabela Informação adicional; seguem a variação escolhida.
+// Especificações (auditoria 04/12/2026): tabela própria, do cadastro (products.especificacoes, pares [rótulo, valor])
+// mais a ficha do servidor (dimensões e peso da embalagem), sem repetir rótulo.
+const especificacoes = computed(() => {
+    const doCadastro = Array.isArray(selecionada.value.especificacoes) && selecionada.value.especificacoes.length
+        ? selecionada.value.especificacoes
+        : (Array.isArray(props.product.especificacoes) ? props.product.especificacoes : []);
+    const ficha = Array.isArray(selecionada.value.ficha_tecnica) ? selecionada.value.ficha_tecnica : (props.product.ficha_tecnica ?? []);
+    const linhas = [...doCadastro, ...ficha].filter((l) => Array.isArray(l) && l[0] && l[1]);
+    const vistos = new Set();
+    return linhas.filter(([rotulo]) => !vistos.has(rotulo.toLowerCase()) && vistos.add(rotulo.toLowerCase()));
+});
 const medidasEmbalagem = computed(() => selecionada.value.medidas_embalagem ?? props.product.medidas_embalagem ?? null);
 const dimensoesEmbalagem = computed(() => selecionada.value.dimensoes_embalagem ?? props.product.dimensoes_embalagem ?? null);
 
 const isFreeShipping = computed(() => props.shippingMethods.length > 0);
+// Garantia (auditoria 04/12/2026): a legal de 90 dias em todo produto; garantia_meses no cadastro oferece mais.
+const garantiaMeses = computed(() => Number(props.product.garantia_meses ?? 0));
+const textoGarantia = computed(() => 'Garantia legal de 90 dias' + (garantiaMeses.value > 0 ? ` + Garantia KazaKora de ${garantiaMeses.value} meses` : ''));
 
 // Prazo pelo CEP (pedido 2026-10-09): na área da entrega expressa da Grande
 // SP mostra "Chega hoje até as 21h" (até 13h) ou "Chega amanhã"; fora dela,
@@ -817,10 +867,23 @@ const ratingRows = computed(() => {
 
 // 3 melhores avaliações para o quadro "Quem comprou aprova" (antes da oferta): nota 5, com comentário, com foto primeiro.
 // Nota 5 com reclamação no texto ("não carrega nada", 06/12/2026) não entra no quadro (review.reclamacao vem do servidor).
+// Avaliação importada da Shopee vem com "Conforto: ...", "Materiais: ..." no começo da linha: o rótulo sai do texto exibido.
+const textoAvaliacao = (review) => String(review.comment ?? '')
+    .replace(/(^|\n)[ \t]*[A-ZÀ-Ú][A-Za-zÀ-ÿ\- ]{2,30}:[ \t]*/g, '$1')
+    .trim();
+// Saúde: avaliação que fala de apneia ou ronco não vai para o destaque (auditoria 04/12/2026, risco Conar/Anvisa).
+const FORA_DO_DESTAQUE = /apneia|apn[eé]ia|ronc/i;
+// Nota 5 com reclamação no texto ("não carrega nada", 06/12/2026) não entra no quadro (review.reclamacao vem do servidor).
 const avaliacoesDestaque = computed(() => props.reviews
-    .filter((review) => Number(review.rating) >= 5 && !review.reclamacao && (review.comment ?? '').trim().length >= 25)
+    .filter((review) => Number(review.rating) >= 5 && !review.reclamacao && textoAvaliacao(review).length >= 25 && !FORA_DO_DESTAQUE.test(review.comment ?? ''))
     .sort((a, b) => (b.images?.length ? 1 : 0) - (a.images?.length ? 1 : 0))
     .slice(0, 3));
+// Fotos de clientes perto do preço (pedido do Lira 05/12/2026, prova contra a desconfiança): só fotos de
+// avaliações reais já carregadas (4 e 5 estrelas, sem vídeo, sem as de saúde acima); o toque abre a foto.
+const fotosClientes = computed(() => props.reviews
+    .filter((review) => Number(review.rating) >= 4 && !FORA_DO_DESTAQUE.test(review.comment ?? ''))
+    .flatMap((review) => (review.images ?? []).filter((image) => !ehVideo(image)))
+    .slice(0, 8));
 const showReviews = computed(() => props.reviews.length > 0 || (props.canReview && !props.hasReviewed));
 
 // Lista de avaliações (pedido 2026-10-11): já vem ordenada do servidor (mais
@@ -1100,7 +1163,7 @@ const escolherKit = (kit, rolar = false) => {
 </script>
 
 <template>
-    <Head :title="product.seo_title || product.name">
+    <Head :title="`${product.nome_produto || product.seo_title || product.name} | KazaKora`">
         <meta v-if="previa" head-key="robots" name="robots" content="noindex, nofollow">
     </Head>
 
@@ -1122,7 +1185,7 @@ const escolherKit = (kit, rolar = false) => {
                     <template v-if="product.category">
                         &nbsp;/&nbsp;<Link :href="`/?search=${encodeURIComponent(product.category.name)}`">{{ product.category.name }}</Link>
                     </template>
-                    &nbsp;/&nbsp;<span>{{ product.name }}</span>
+                    &nbsp;/&nbsp;<span>{{ product.nome_produto || product.name }}</span>
                 </nav>
 
                 <div class="grade">
@@ -1175,12 +1238,13 @@ const escolherKit = (kit, rolar = false) => {
                             <!-- Caixa de compra no formato da Mavo (tarefa 2656, print de 23/10 21h), com
                                  os números reais: vendidos, oferta no ar, nota, estoque e desconto do Pix. -->
                             <div class="condicao">
-                                <span class="cond-texto">Novo<template v-if="vendidosLegenda"> | {{ vendidosLegenda }}</template></span>
-                                <span class="tag-exclusivo">EXCLUSIVO</span>
-                                <span class="tag-tempo">POR TEMPO LIMITADO!</span>
+                                <!-- T1.1 (04/12/2026): sem EXCLUSIVO e sem POR TEMPO LIMITADO fixos; só dado real. -->
+                                <span v-if="produtoNovo || vendidosLegenda" class="cond-texto"><template v-if="produtoNovo">Novo</template><template v-if="produtoNovo && vendidosLegenda"> | </template>{{ vendidosLegenda }}</span>
                             </div>
 
-                            <h1>{{ brinquedo ? (paginaBrinquedo?.titulo || semBrindeNoNome(selecionada.name)) : selecionada.name }}</h1>
+                            <!-- H1 com o nome do produto (auditoria 04/12/2026, SEO); a headline emocional vira o subtítulo. -->
+                            <h1>{{ brinquedo ? (paginaBrinquedo?.titulo || semBrindeNoNome(selecionada.name)) : (product.nome_produto || selecionada.name) }}</h1>
+                            <p v-if="!brinquedo && product.nome_produto" class="lead">{{ selecionada.name }}</p>
 
                             <!-- Três checks logo abaixo do título, antes das estrelas e do preço (pedido 2026-10-23). -->
                             <ul v-if="!brinquedo && highlights.length" class="checks">
@@ -1192,9 +1256,21 @@ const escolherKit = (kit, rolar = false) => {
                                  estrelas vazias nem "(0 Avaliações)"), e nunca nota inventada. -->
                             <component v-if="reviewsCount > 0" :is="showReviews ? 'a' : 'span'" :href="showReviews ? '#avaliacoes' : undefined" class="nota" :class="{ 'sem-aval': reviewsCount === 0 }">
                                 <span class="estrelas" aria-hidden="true"><i v-for="n in 5" :key="n" :class="n <= stars(ratingAvg) ? 'fas fa-star' : 'far fa-star'"></i></span>
-                                <span v-if="reviewsCount > 0" class="media">{{ ratingAvg.toFixed(1) }}</span>
+                                <span v-if="reviewsCount > 0" class="media">{{ notaTexto }}</span>
                                 <span class="qtd-aval-topo">({{ reviewsCount }} {{ reviewsCount === 1 ? 'Avaliação' : 'Avaliações' }})</span>
                             </component>
+
+                            <!-- Fotos de clientes (05/12/2026): faixa curta com as fotos das avaliações reais, perto do preço. -->
+                            <div v-if="!brinquedo && fotosClientes.length" class="fotos-clientes" data-fotos-clientes>
+                                <a v-if="showReviews" href="#avaliacoes" class="fotos-clientes-titulo">Fotos de clientes <span>ver avaliações</span></a>
+                                <span v-else class="fotos-clientes-titulo">Fotos de clientes</span>
+                                <div class="fotos-clientes-lista">
+                                    <button v-for="(image, indice) in fotosClientes" :key="image.id" type="button" class="foto-btn"
+                                        :aria-label="`Ver foto ${indice + 1} de cliente`" @click="abrirFoto(fotosClientes, indice)">
+                                        <img :src="image.thumb_url || miniaturaAvaliacao(image.image_url)" alt="" width="56" height="56" loading="lazy" decoding="async">
+                                    </button>
+                                </div>
+                            </div>
 
                             <ul v-if="brinquedo && chipsBrinquedo.length" class="pb-chips">
                                 <li v-for="(chip, index) in chipsBrinquedo" :key="index" :class="`cor-${['verde', 'azul', 'laranja', 'amarelo'][index % 4]}`">
@@ -1211,9 +1287,18 @@ const escolherKit = (kit, rolar = false) => {
                                  compra presente; o % é o maior desconto REAL entre os kits (de/por). -->
                             <div v-if="brinquedo" class="pb-bf pb-natal" data-oferta-produto>
                                 <div class="pb-bf-txt">
-                                    <span class="pb-natal-tag">Estoque acabando</span>
-                                    <b>Garanta o seu antes do Natal</b>
-                                    <small>Ofertas de Natal<template v-if="maiorDescontoKits > 0">: até {{ maiorDescontoKits }}% OFF {{ variations.length ? 'nos kits' : 'neste brinquedo' }}</template></small>
+                                    <!-- Texto próprio do conteúdo da página (pagina_brinquedo.natal = {tag, titulo, texto}, 07/12/2026):
+                                         palavras de oferta, sem "% OFF" (regra das páginas de brinquedo). Sem ele, o card de sempre. -->
+                                    <template v-if="paginaBrinquedo?.natal?.titulo">
+                                        <span class="pb-natal-tag">{{ paginaBrinquedo.natal.tag || 'Presente de Natal' }}</span>
+                                        <b>{{ paginaBrinquedo.natal.titulo }}</b>
+                                        <small v-if="paginaBrinquedo.natal.texto">{{ paginaBrinquedo.natal.texto }}</small>
+                                    </template>
+                                    <template v-else>
+                                        <span class="pb-natal-tag">Oferta de Natal</span>
+                                        <b>Garanta o seu antes do Natal</b>
+                                        <small>Ofertas de Natal<template v-if="maiorDescontoKits > 0">: até {{ maiorDescontoKits }}% OFF {{ variations.length ? 'nos kits' : 'neste brinquedo' }}</template></small>
+                                    </template>
                                 </div>
                                 <svg class="pb-natal-presente" viewBox="0 0 48 48" aria-hidden="true">
                                     <rect x="6" y="20" width="36" height="24" rx="3" fill="#ef4136" />
@@ -1222,39 +1307,42 @@ const escolherKit = (kit, rolar = false) => {
                                     <path d="M24 13c-3-7-12-9-12-3 0 3 6 3 12 3zm0 0c3-7 12-9 12-3 0 3-6 3-12 3z" fill="#21a346" />
                                 </svg>
                             </div>
+                            <!-- Mesmo formato do card de Natal dos brinquedos (pedido do Lira 04/12/2026: "coloca assim"):
+                                 faixa listrada, selo piscando, título e uma linha só (as faixas da oferta), presente à direita. -->
                             <div v-if="oferta && !brinquedo" class="oferta-bf" data-oferta-produto>
-                                <span v-if="oferta.selo" class="oferta-bf-selo"><i class="fa-solid fa-gift" aria-hidden="true"></i>{{ oferta.selo }}</span>
-                                <strong>{{ oferta.titulo }}</strong>
-                                <ul v-if="oferta.faixas?.length" class="oferta-bf-faixas">
-                                    <li v-for="faixa in oferta.faixas" :key="faixa.rotulo"><span>{{ faixa.rotulo }}</span><b>{{ faixa.valor }}</b></li>
-                                </ul>
-                                <p v-if="oferta.texto">{{ oferta.texto }}</p>
-                                <div v-if="brinquedo && contagem" class="pb-relogio" aria-label="Tempo até o fim da oferta">
-                                    <span v-if="contagem.dias"><b>{{ contagem.dias }}</b>dias</span><span><b>{{ contagem.horas }}</b>hrs</span><span><b>{{ contagem.min }}</b>min</span><span><b>{{ contagem.seg }}</b>seg</span>
+                                <div class="oferta-bf-txt">
+                                    <span class="oferta-bf-tag">{{ oferta.tag && !/estoque|acaband|limitad|exclusiv/i.test(oferta.tag) ? oferta.tag : 'Oferta de Natal' }}</span>
+                                    <b>{{ oferta.titulo }}</b>
+                                    <small v-if="oferta.faixas?.length">{{ oferta.faixas.map((faixa) => `${faixa.rotulo}: ${faixa.valor}`).join(' · ') }}</small>
+                                    <small v-else-if="oferta.texto">{{ oferta.texto }}</small>
                                 </div>
+                                <svg class="oferta-bf-presente" viewBox="0 0 48 48" aria-hidden="true">
+                                    <rect x="6" y="20" width="36" height="24" rx="3" fill="#ef4136" />
+                                    <rect x="3" y="13" width="42" height="10" rx="3" fill="#ff5a4e" />
+                                    <rect x="21" y="13" width="6" height="31" fill="#ffc21a" />
+                                    <path d="M24 13c-3-7-12-9-12-3 0 3 6 3 12 3zm0 0c3-7 12-9 12-3 0 3-6 3-12 3z" fill="#21a346" />
+                                </svg>
                             </div>
 
+                            <!-- Hierarquia do preço (auditoria pedida pelo Lira 04/12/2026): o preço no Pix em destaque,
+                                 depois "ou R$ X em até 12x de R$ Y" e por último o "de" pequeno e riscado. -->
                             <div v-if="!(brinquedo && variations.length) && !cartoes" class="preco">
-                                <!-- Riscado em cima do preço atual (pedido 2026-10-23). -->
-                                <span v-if="precoDe" class="de"><template v-if="cupomBf">De </template>{{ formatPrice(precoDe) }}</span>
                                 <span v-if="cupomSecundario" class="a-partir">Por</span>
                                 <span v-if="aPartirDe" class="a-partir">A partir de</span>
                                 <div class="linha-por">
-                                    <span class="por">{{ formatPrice(precoPor) }}</span>
-                                    <!-- Selo de desconto ao lado do preço, com seta para baixo (pedido 2026-10-26; antes ficava na foto com "-"). -->
+                                    <span v-if="pixDestaque" class="por por-pix" data-preco-pix-destaque>{{ formatPrice(precoPix) }} <small>no Pix</small></span>
+                                    <span v-else class="por">{{ formatPrice(precoPor) }}</span>
                                     <span v-if="percentualTotal > 0" class="selo-desconto" :aria-label="`${percentualTotal}% de desconto`"><i class="fas fa-arrow-down" aria-hidden="true"></i>{{ percentualTotal }}%</span>
                                 </div>
                                 <div v-if="cupomSecundario" class="linha-cupom-bf" data-preco-cupom>com cupom <b>{{ cupomBf.code }}</b>: <b>{{ formatPrice(cupomBf.por) }}</b></div>
                                 <div v-else-if="cupomBf" class="linha-cupom-bf" data-preco-cupom>com cupom <b>{{ cupomBf.code }}</b></div>
-                                <div v-if="parcela" class="parc"><i class="far fa-credit-card" aria-hidden="true"></i> em até {{ parcela.parcelas }}x de <strong>{{ formatPrice(parcela.valor) }}</strong></div>
+                                <div v-if="pixDestaque" class="a-vista" data-preco-a-vista>ou <b>{{ formatPrice(precoPor) }}</b><template v-if="parcela"> em até {{ parcela.parcelas }}x de <b>{{ formatPrice(parcela.valor) }}</b></template></div>
+                                <div v-else-if="parcela" class="parc"><i class="far fa-credit-card" aria-hidden="true"></i> em até {{ parcela.parcelas }}x de <strong>{{ formatPrice(parcela.valor) }}</strong></div>
                                 <div v-else-if="!page.props.parcelamento?.length" class="parc"><i class="far fa-credit-card" aria-hidden="true"></i> em até {{ PARCELAS }}x</div>
-                                <!-- Quando o card de cima já fala do Pix, a linha não repete (sem informação repetida na mesma tela). -->
                                 <div v-if="cupomBf && precoPix !== null" class="linha-pix" data-preco-pix-cupom>
                                     <i class="fa-brands fa-pix" aria-hidden="true"></i> No Pix: <b>{{ formatPrice(precoPix) }}</b>
                                 </div>
-                                <div v-else-if="precoPix !== null && seloPix && oferta?.tipo !== 'pix'" class="linha-pix">
-                                    <i class="fa-brands fa-pix" aria-hidden="true"></i> pague no pix <b>{{ seloPix }}</b>
-                                </div>
+                                <span v-if="precoDe" class="de de-pequeno"><template v-if="cupomBf">De </template><template v-else>de </template>{{ formatPrice(precoDe) }}</span>
                             </div>
 
                             <div v-if="leveDoisPreco !== null" class="leve-dois" data-leve-dois>
@@ -1310,6 +1398,7 @@ const escolherKit = (kit, rolar = false) => {
                                         class="opcao" :class="{ atual: variant.id === escolhida?.id, esgotada: variant.stock < 1 }"
                                         :aria-pressed="variant.id === escolhida?.id" :data-kzm="nomeKzm('variacao', variant.variation || variant.name)" @click="escolherVariacao(variant)">
                                         {{ variant.variation || variant.name }}
+                                        <small v-if="economiaVariacao(variant)" class="economia-variacao">{{ formatPrice(Math.round(Number(variant.final_price) / unidadesDa(variant) * 100) / 100) }} cada · economize {{ formatPrice(economiaVariacao(variant)) }}</small>
                                     </button>
                                 </div>
                             </div>
@@ -1349,7 +1438,7 @@ const escolherKit = (kit, rolar = false) => {
                                  "Frete Grátis para todo o Brasil." e, em verde, "Entrega Expressa para todas as regiões do Brasil";
                                  caminhão verde inclinado (fa-truck-fast) no círculo, igual ao do homolog. -->
                                                         <ul v-if="brinquedo" class="pb-selos">
-                                <li><span class="cor-verde"><Icone nome="shield-check" :tamanho="22" /></span>Garantia 30 dias</li>
+                                <li><span class="cor-verde"><Icone nome="shield-check" :tamanho="22" /></span>{{ textoGarantia }}</li>
                                 <li><span class="cor-azul"><Icone nome="truck" :tamanho="22" /></span>{{ isFreeShipping ? 'Frete grátis' : 'Envio com rastreio' }}</li>
                                 <li><span class="cor-laranja"><Icone nome="arrow-left-right" :tamanho="22" /></span>Troca fácil</li>
                                 <li><span class="cor-amarelo"><Icone nome="lock" :tamanho="22" /></span>Compra segura</li>
@@ -1363,7 +1452,7 @@ const escolherKit = (kit, rolar = false) => {
                                 </li>
                                 <li>
                                     <span class="selo-icone escudo"><i class="fas fa-shield-halved" aria-hidden="true"></i><i class="fas fa-check" aria-hidden="true"></i></span>
-                                    <span><b>Devolução Grátis</b><br>Em até 7 dias após o recebimento<br>Estorno de 100% do seu dinheiro</span>
+                                    <span><b>Devolução Grátis</b><br>Em até 7 dias após o recebimento<br>Estorno de 100% do seu dinheiro<br><b data-garantia>{{ textoGarantia }}</b></span>
                                 </li>
                             </ul>
 
@@ -1404,6 +1493,8 @@ const escolherKit = (kit, rolar = false) => {
                                 </div>
                                 <button type="button" class="btn comprar-agora" data-kzm="comprar" :aria-disabled="faltaVariacao" :disabled="buyingNow" @click="buyNow">{{ brinquedo ? 'Comprar' : textoBotaoCompra }}</button>
                             </div>
+                            <!-- Selo de confiança e WhatsApp logo abaixo do botão de compra (pedido do Lira 05/12/2026). -->
+                            <SeloConfianca :produto="product.nome_produto || selecionada.name" :mercado-pago="mercadoPago" origem="produto" />
                             <!-- Aviso de entrega do conteúdo da página (ex.: "Chega antes do Natal"), com data para sumir. -->
                             <div v-if="brinquedo && avisoEntrega" class="pb-aviso" data-aviso-entrega>
                                 <span class="pb-aviso-ico" aria-hidden="true"><Icone :nome="avisoEntrega.icone || 'truck'" :tamanho="20" /></span>
@@ -1513,7 +1604,7 @@ const escolherKit = (kit, rolar = false) => {
                             </div>
 
                             <!-- Quadro de medidas (pedido 2026-11-17: "3C x 25L x 25A CM" corrido ficava feio). -->
-                            <div v-if="medidasEmbalagem" class="medidas-embalagem">
+                            <div v-if="!especificacoes.length && medidasEmbalagem?.comprimento && medidasEmbalagem?.largura && medidasEmbalagem?.altura" class="medidas-embalagem">
                                 <p class="medidas-titulo">
                                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z" /><path d="M3 8v8l9 5 9-5V8" /><path d="M12 13v8" /></svg>
                                     Dimensões da embalagem
@@ -1524,7 +1615,16 @@ const escolherKit = (kit, rolar = false) => {
                                     <div><dt>Altura</dt><dd>{{ medidasEmbalagem.altura }}<span>cm</span></dd></div>
                                 </dl>
                             </div>
-                            <p v-else-if="dimensoesEmbalagem" class="dimensoes-embalagem"><strong>Dimensões da embalagem:</strong> {{ dimensoesEmbalagem }}</p>
+                            <p v-else-if="!especificacoes.length && dimensoesEmbalagem" class="dimensoes-embalagem"><strong>Dimensões da embalagem:</strong> {{ dimensoesEmbalagem }}</p>
+                        </section>
+
+                        <section v-if="!brinquedo && especificacoes.length" class="card especificacoes" data-especificacoes>
+                            <h2>Especificações</h2>
+                            <table>
+                                <tbody>
+                                    <tr v-for="[rotulo, valor] in especificacoes" :key="rotulo"><th scope="row">{{ rotulo }}</th><td>{{ valor }}</td></tr>
+                                </tbody>
+                            </table>
                         </section>
 
                         <!-- Prova antes da oferta (pedido do Lira 22/11/2026): depois de entender o produto e o
@@ -1534,14 +1634,14 @@ const escolherKit = (kit, rolar = false) => {
                         <section v-if="avaliacoesDestaque.length && !brinquedo" class="card prova-social" data-kzm="prova">
                             <h2>Quem comprou aprova</h2>
                             <div class="prova-nota">
-                                <span class="caixa-nota">{{ ratingAvg.toFixed(2) }}</span>
+                                <span class="caixa-nota">{{ notaTexto }}</span>
                                 <span class="estrelas"><i v-for="n in 5" :key="n" :class="n <= stars(ratingAvg) ? 'fas fa-star' : 'far fa-star'"></i></span>
                                 <span class="base">{{ reviewsCount }} avaliaç{{ reviewsCount === 1 ? 'ão' : 'ões' }} de clientes</span>
                             </div>
                             <div class="prova-lista">
                                 <div v-for="review in avaliacoesDestaque" :key="`d-${review.id}`" class="prova-item">
                                     <span class="estrelas"><i v-for="n in 5" :key="n" :class="n <= review.rating ? 'fas fa-star' : 'far fa-star'"></i></span>
-                                    <p>“{{ review.comment }}”</p>
+                                    <p>“{{ textoAvaliacao(review) }}”</p>
                                     <div v-if="review.images?.length" class="fotos-avaliacao">
                                         <button v-for="(image, indice) in review.images.slice(0, 3)" :key="image.id" type="button" class="foto-btn"
                                             :aria-label="`Ver foto ${indice + 1} da avaliação`" @click="abrirFoto(review.images, indice)">
@@ -1552,7 +1652,7 @@ const escolherKit = (kit, rolar = false) => {
                                             </template>
                                         </button>
                                     </div>
-                                    <span class="autor">{{ review.reviewer_display_name }}<template v-if="review.outra_loja"> · comprou o mesmo modelo em outro marketplace</template></span>
+                                    <span class="autor">{{ review.reviewer_display_name }}<template v-if="review.compra_verificada && !review.de_outra_loja"> · Compra verificada · {{ review.origem_publica }}</template></span>
                                 </div>
                             </div>
                             <a href="#avaliacoes" class="prova-todas">Ver todas as {{ reviewsCount }} avaliações</a>
@@ -1586,7 +1686,10 @@ const escolherKit = (kit, rolar = false) => {
                              direita. Sem "preço vendido separadamente": os guias não são vendidos, seria preço inventado. -->
                         <section v-if="!brinquedo && livrosDigitais.length" class="card promo-livros">
                             <div class="livros-vitrine">
-                                <h2 v-if="quadrosPromocao.pdfs?.titulo">{{ quadrosPromocao.pdfs.titulo }}</h2>
+                                <!-- Título próprio do produto (comparativo.quadro_brinde.titulo, Lira 03/12/2026: no compressor
+                                     o quadro chama "GANHE 1 BRINDE ESPECIAL", nunca "livro digital") vence o geral da promoção. -->
+                                <h2 v-if="anuncio?.comparativo?.quadro_brinde?.titulo">{{ anuncio.comparativo.quadro_brinde.titulo }}</h2>
+                                <h2 v-else-if="quadrosPromocao.pdfs?.titulo">{{ quadrosPromocao.pdfs.titulo }}</h2>
                                 <h2 v-else>Compre Hoje E Receba {{ livrosDigitais.length === 1 ? '1 Livro Digital' : `${livrosDigitais.length} Livros Digitais` }} GRÁTIS!</h2>
                                 <!-- Clique amplia a imagem no mesmo lightbox das fotos de avaliação (pedido 2026-10-21). -->
                                 <button type="button" class="livros-zoom" aria-label="Ampliar imagem dos livros"
@@ -1597,7 +1700,8 @@ const escolherKit = (kit, rolar = false) => {
                             <div class="livros-oferta">
                                 <!-- Texto das costas só com a imagem padrão; grupo com imagem própria (ferramentas, Natal) usa texto neutro. -->
                                 <!-- Texto do quadro (admin › Promoções, 2026-10-21) no lugar do texto de sempre. -->
-                                <template v-if="quadrosPromocao.pdfs?.texto?.length">
+                                <p v-if="anuncio?.comparativo?.quadro_brinde?.texto" class="promo-texto-livre">{{ anuncio.comparativo.quadro_brinde.texto }}</p>
+                                <template v-else-if="quadrosPromocao.pdfs?.texto?.length">
                                     <p v-for="(paragrafo, i) in quadrosPromocao.pdfs.texto" :key="`lt-${i}`" class="promo-texto-livre">{{ paragrafo }}</p>
                                 </template>
                                 <p v-else-if="livrosQuadro">Guias em PDF com orientações práticas para você aproveitar melhor a sua compra.</p>
@@ -1621,6 +1725,7 @@ const escolherKit = (kit, rolar = false) => {
                                 <p>
                                     Você tem 7 dias após o recebimento para desistir da compra, com o frete da devolução por nossa conta e o estorno de 100% do valor pago.
                                 </p>
+                                <p data-garantia-secao><b>Garantia legal de 90 dias</b> contra defeito<template v-if="garantiaMeses > 0"> e <b>Garantia KazaKora de {{ garantiaMeses }} meses</b></template>.</p>
                             </div>
                         </section>
 
@@ -1703,12 +1808,13 @@ const escolherKit = (kit, rolar = false) => {
                                 <!-- Avaliação do mesmo modelo trazida de outro marketplace (outra_loja = 1 no banco):
                                      linha de origem para não parecer compra na KazaKora (OK do Lira 19/11, tarefa 4215). -->
                                 <!-- Página de brinquedo sem o selo "outro marketplace" (pedido do Lira 25/11/2026, para ver o cartão sem ele). -->
-                                <span v-if="review.outra_loja && !brinquedo" class="selo-outra-loja">Comprador do mesmo modelo em outro marketplace</span>
+                                <!-- T1.7 (04/12/2026): origem da avaliação; "Compra verificada" só para compra na KazaKora. -->
+                                <span v-if="review.compra_verificada && !review.de_outra_loja && !brinquedo" class="selo-verificada"><i class="fas fa-circle-check" aria-hidden="true"></i> Compra verificada · {{ review.origem_publica }}</span>
                             </div>
                             <!-- Sem data no cartão (pedido do Lira 01/12/2026: "tira data"). -->
                             <span class="av-estrelas pequenas" :aria-label="`Nota ${review.rating} de 5`"><i v-for="n in 5" :key="n" :class="n <= review.rating ? 'fas fa-star' : 'far fa-star'"></i></span>
                             <template v-if="review.comment">
-                                <p :class="{ 'texto-cortado': textoComprido(review) && !avaliacoesAbertas[review.id] }">{{ review.comment }}</p>
+                                <p :class="{ 'texto-cortado': textoComprido(review) && !avaliacoesAbertas[review.id] }">{{ textoAvaliacao(review) }}</p>
                                 <button v-if="textoComprido(review)" type="button" class="ver-mais" :aria-expanded="!!avaliacoesAbertas[review.id]"
                                     @click="avaliacoesAbertas[review.id] = !avaliacoesAbertas[review.id]">{{ avaliacoesAbertas[review.id] ? 'ver menos' : 'ver mais' }}</button>
                             </template>
@@ -2149,6 +2255,13 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
     .pd2 .aval-item small { font-size: 11px; }
     .pd2 .fotos-avaliacao img, .pd2 .fotos-avaliacao video, .pd2 .video-sem-capa { width: 44px; height: 44px; }
 }
+.pd2 .fotos-clientes { margin: 10px 0 2px; }
+.pd2 .fotos-clientes-titulo { display: flex; align-items: baseline; gap: 8px; margin-bottom: 6px; color: #111827; font-size: 13px; font-weight: 700; text-decoration: none; }
+.pd2 .fotos-clientes-titulo span { color: #2563eb; font-size: 12px; font-weight: 600; }
+.pd2 .fotos-clientes-lista { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; }
+.pd2 .fotos-clientes-lista::-webkit-scrollbar { display: none; }
+.pd2 .fotos-clientes-lista .foto-btn { flex: 0 0 56px; }
+.pd2 .fotos-clientes-lista img { width: 56px; height: 56px; border-radius: 10px; object-fit: cover; border: 1px solid #e5e7eb; }
 .pd2 .foto-btn { position: relative; padding: 0; border: 0; background: none; cursor: zoom-in; line-height: 0; }
 .pd2 .play-video { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; pointer-events: none; }
 .pd2 .play-video i { display: flex; align-items: center; justify-content: center; width: 24px; height: 24px; border-radius: 999px; background: rgba(0,0,0,.6); color: #fff; font-size: 10px; padding-left: 2px; box-shadow: 0 0 0 1.5px rgba(255,255,255,.9); }
@@ -2388,6 +2501,10 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 .pd2 .compra .opcao { min-height: 44px; padding: 0 18px; border: 1px solid #d4d4d4; border-radius: 999px; background: #fff; color: #333; font-size: 15px; font-weight: 400; }
 .pd2 .compra .opcao:hover { border-color: #888; }
 .pd2 .compra .opcao.atual { border: 2px solid #2b2b2b; background: #f2f2f2; font-weight: 400; padding: 0 17px; }
+/* Cores numa linha só (Power Bank, pedido do Lira 06/12/2026): 5 cores sem quebrar linha; a fonte diminui no lugar de pular para baixo. */
+.pd2 .compra .variacoes:not(.modelos) .opcoes { flex-wrap: nowrap; gap: 6px; }
+.pd2 .compra .variacoes:not(.modelos) .opcao { flex: 1 1 0; min-width: 0; justify-content: center; min-height: 40px; padding: 0 6px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pd2 .compra .variacoes:not(.modelos) .opcao.atual { padding: 0 5px; }
 .pd2 .compra .variacoes.com-alerta .opcao { border-color: #dc2626; }
 .pd2 .compra .estoque-baixo { margin: 34px 0 10px; }
 .pd2 .compra .estoque-baixo p { margin: 0 0 6px; text-align: center; font-size: 13.5px; color: #111; line-height: 1.4; }
@@ -2454,8 +2571,21 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 /* Endereço do CEP no azul do botão "calcular" desta caixa (#00c3ee, pedido do Lira 2026-10-24). */
 .pd2 .compra .prazo-cep .rua { color: #111827; }
 /* Selo de desconto ao lado do preço (pedido 2026-10-26): seta para baixo + "9%" quando o preço caiu. */
-.pd2 .selo-desconto { align-self: center; display: inline-flex; align-items: center; gap: 4px; padding: 5px 10px; border-radius: 50px; background: #e11d2a; color: #fff; font: 700 15px/1 Manrope, 'DM Sans', sans-serif; letter-spacing: .2px; box-shadow: 0 2px 6px rgba(225, 29, 42, .3); }
-.pd2 .selo-desconto i { font-size: 12px; }
+.pd2 .selo-desconto { align-self: center; display: inline-flex; align-items: center; gap: 5px; padding: 7px 14px; border-radius: 50px; background: #e11d2a; color: #fff; font: 800 21px/1 Manrope, 'DM Sans', sans-serif; letter-spacing: .2px; box-shadow: 0 2px 6px rgba(225, 29, 42, .3); }
+.pd2 .selo-desconto i { font-size: 16px; }
+.pd2 .compra .por-pix { color: #0aac48; font-size: 32px; font-weight: 800; }
+.pd2 .compra .por-pix small { font-size: 15px; font-weight: 700; color: #0aac48; }
+.pd2 .compra .de-pequeno { font-size: 13px; margin-top: 2px; }
+.pd2 .especificacoes table { width: 100%; border-collapse: collapse; font-size: 15px; }
+.pd2 .especificacoes th, .pd2 .especificacoes td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid #ececec; }
+.pd2 .especificacoes th { width: 42%; font-weight: 600; color: #4a4a4a; background: #fafafa; }
+.pd2 .compra .lead { margin: -4px 0 10px; font-size: 16px; line-height: 1.4; color: #4a4a4a; }
+.pd2 .economia-variacao { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; color: #0aac48; }
+.pd2 .selo-verificada { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 12px; font-weight: 600; color: #0a8a3c; }
+.pd2 .compra .a-vista { color: #4a4a4a; font-size: 15px; line-height: 1.35; }
+.pd2 .compra .a-vista b { color: #1c1c1c; font-weight: 700; }
+.dark .pd2 .compra .a-vista, .dark .pd2 .compra .a-vista b { color: var(--ink); }
+.dark .pd2 .compra .por.por-pix, .dark .pd2 .compra .por-pix small { color: #22c55e; }
 .pd2 .fav-foto { position: absolute; top: 10px; right: 10px; z-index: 2; width: 40px; height: 40px; box-shadow: 0 1px 4px rgba(0, 0, 0, .12); }
 .dark .pd2 .compra, .dark .pd2 .compra h1, .dark .pd2 .compra .por, .dark .pd2 .compra .parc, .dark .pd2 .compra .parc i, .dark .pd2 .compra .linha-pix,
 .dark .pd2 .compra .estoque-baixo p, .dark .pd2 .compra .estoque-baixo b { color: var(--ink); }
@@ -2587,17 +2717,17 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 /* Oferta do produto acima do preço: caixa escura com o laranja da KazaKora (o da faixa do topo, #F37021).
    Na FerraKora a mesma caixa usa as cores de lá; aqui ficam as da KazaKora.
    As linhas Brinde e Cupom ficam soltas dentro da caixa, sem quadrinho (pedido do Lira 20/11/2026). */
-.pd2 .compra .oferta-bf { position: relative; overflow: hidden; margin: 0 0 16px; padding: 18px 18px 16px; border-radius: 16px; border: 1px solid rgba(245, 197, 66, .45); background: radial-gradient(rgba(255, 255, 255, .1) 1.2px, transparent 1.6px) 0 0 / 16px 16px, radial-gradient(circle at 100% 0%, rgba(214, 40, 40, .35), transparent 55%), linear-gradient(135deg, #0b3d2a 0%, #14532d 100%); color: #fff; box-shadow: 0 8px 20px -10px rgba(11, 61, 42, .6); }
-/* Natal (01/12/2026): verde de pinheiro com neve, listra de bengala doce no topo e selo vermelho. */
-.pd2 .compra .oferta-bf::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 5px; background: repeating-linear-gradient(-45deg, #d62828 0 8px, #fff 8px 16px); }
-.pd2 .compra .oferta-bf-selo { position: relative; display: inline-flex; align-items: center; gap: 5px; margin-bottom: 10px; padding: 5px 10px; border-radius: 999px; background: #d62828; color: #fff; font-size: 10.5px; font-weight: 800; line-height: 1; letter-spacing: .7px; text-transform: uppercase; }
-.pd2 .compra .oferta-bf-selo i { font-size: 10px; color: #fff; }
-.pd2 .compra .oferta-bf strong { position: relative; display: block; font-size: 21px; line-height: 1.15; font-weight: 800; letter-spacing: -.2px; color: #f5c542; text-transform: uppercase; text-wrap: balance; }
-.pd2 .compra .oferta-bf p { position: relative; margin: 8px 0 0; font-size: 14px; line-height: 1.45; color: rgba(255, 255, 255, .88); text-wrap: pretty; }
-.pd2 .compra .oferta-bf-faixas { position: relative; list-style: none; margin: 10px 0 0; padding: 0; }
-.pd2 .compra .oferta-bf-faixas li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin: 4px 0 0; }
-.pd2 .compra .oferta-bf-faixas span { font-size: 11px; font-weight: 700; letter-spacing: .5px; text-transform: uppercase; color: rgba(255, 255, 255, .75); }
-.pd2 .compra .oferta-bf-faixas b { font-size: 15px; line-height: 1.2; color: #fff; }
+.pd2 .compra .oferta-bf { position: relative; overflow: hidden; display: flex; align-items: center; gap: 12px; margin: 0 0 16px; padding: 18px 14px 13px; border-radius: 16px; background-color: #161a2c; background-image: radial-gradient(rgba(255, 255, 255, .13) 1.2px, transparent 1.6px); background-size: 16px 16px; color: #fff; box-shadow: 0 5px 0 #000; }
+.pd2 .compra .oferta-bf::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 6px; background: repeating-linear-gradient(-45deg, #ef4136 0 8px, #fff 8px 16px, #21a346 16px 24px, #fff 24px 32px); }
+.pd2 .compra .oferta-bf-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; align-items: flex-start; }
+.pd2 .compra .oferta-bf-tag { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 6px; padding: 5px 8px; border-radius: 6px; background: #ef4136; color: #fff; font-size: 11px; font-weight: 800; line-height: 1; }
+.pd2 .compra .oferta-bf-tag::before { content: ''; width: 6px; height: 6px; border-radius: 50%; background: #fff; animation: ofbf-pisca 1.2s ease-in-out infinite; }
+.pd2 .compra .oferta-bf-txt b { font-size: 19px; line-height: 1.15; font-weight: 800; color: #fff; text-wrap: balance; }
+.pd2 .compra .oferta-bf-txt small { margin-top: 3px; font-size: 12px; line-height: 1.3; font-weight: 700; color: rgba(255, 255, 255, .7); }
+.pd2 .compra .oferta-bf-presente { flex: 0 0 auto; width: 44px; height: 44px; animation: ofbf-balanca 2.5s ease-in-out infinite; }
+@keyframes ofbf-pisca { 50% { opacity: .25; } }
+@keyframes ofbf-balanca { 0%, 100% { transform: rotate(-6deg); } 50% { transform: rotate(6deg); } }
+@media (prefers-reduced-motion: reduce) { .pd2 .compra .oferta-bf-tag::before, .pd2 .compra .oferta-bf-presente { animation: none; } }
 @media (max-width: 767px) {
     /* No celular a oferta fica colada ao preço (a caixa de compra é reordenada por `order`). */
     .pd2 .compra > .oferta-bf { order: 3; margin: 12px 0 14px; }

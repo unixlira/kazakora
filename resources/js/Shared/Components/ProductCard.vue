@@ -434,21 +434,36 @@ const parcela = computed(() => parcelaMaxima(cupomBf.value ? Number(cupomBf.valu
                      Card estreito (celular, 2 por linha): a linha mede a própria largura
                      (@container) e o riscado só aparece quando cabe; o "X% OFF" fica inteiro. -->
                 <div class="@container">
-                    <div class="flex h-[18px] items-center gap-1.5 overflow-hidden">
+                    <div class="flex h-[22px] items-center gap-1.5 overflow-hidden">
                         <template v-if="precoAntes">
                             <!-- Selo numa linha só (pedido 2026-10-20): no carrossel com 5 cards o "12% OFF" quebrava. -->
-                            <span class="shrink-0 whitespace-nowrap rounded bg-store-verde px-1 py-px text-[10px] font-bold leading-tight text-white">{{ descontoPct }}% OFF</span>
+                            <span class="shrink-0 whitespace-nowrap rounded bg-store-verde px-1.5 py-0.5 text-[12px] font-extrabold leading-tight text-white md:text-[13px]">{{ descontoPct }}% OFF</span>
                             <s class="hidden min-w-0 truncate whitespace-nowrap text-xs text-store-fg-faint @[7rem]:block">{{ formatPrice(precoAntes) }}</s>
                         </template>
                     </div>
                 </div>
-                <div class="flex h-[30px] items-end gap-x-1.5 overflow-hidden">
+                <!-- Parcela em destaque (pedido do Lira 04/12/2026, igual à página do produto): "12X DE R$ ..."
+                     grande, verde e em caixa alta; o valor à vista pequeno embaixo. Sem tabela de parcelas,
+                     fica o preço grande de sempre. -->
+                <template v-if="parcela">
+                    <div class="flex h-[30px] items-end overflow-hidden" data-card-parcela>
+                        <p class="flex min-w-0 items-baseline gap-1 whitespace-nowrap font-extrabold uppercase leading-none text-store-verde-texto">
+                            <span class="text-[11px] md:text-xs">{{ parcela.parcelas }}x de</span>
+                            <span class="text-[20px] tracking-tight md:text-[22px]">{{ formatPrice(parcela.valor) }}</span>
+                        </p>
+                    </div>
+                    <p class="flex h-4 items-center truncate whitespace-nowrap text-[11px] text-store-fg-muted md:text-xs" data-card-a-vista>
+                        ou <b class="mx-1 font-semibold text-store-fg">{{ formatPrice(precoVenda) }}</b> à vista
+                    </p>
+                </template>
+                <div v-else class="flex h-[30px] items-end gap-x-1.5 overflow-hidden">
                     <div class="flex shrink-0 items-start leading-none text-store-fg">
                         <span class="mr-0.5 mt-[3px] text-sm font-medium md:text-base">R$</span>
                         <span class="text-[22px] font-semibold tracking-tight md:text-2xl">{{ precoPartes.inteiro }}</span>
                         <span class="ml-px mt-[3px] text-[11px] font-semibold md:text-xs">{{ precoPartes.centavos }}</span>
                     </div>
                 </div>
+                <p v-if="!parcela" class="h-4" aria-hidden="true"></p>
                 <!-- Black Friday: duas linhas de altura fixa em todo card enquanto a BF está no ar
                      (produto sem cupom, como Oferta do Dia, fica com elas vazias: cards do mesmo tamanho). -->
                 <template v-if="bfNoAr">

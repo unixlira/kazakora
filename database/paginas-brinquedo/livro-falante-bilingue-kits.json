@@ -1,5 +1,5 @@
 {
-  "titulo": "Seu Filho Aprende Português e Inglês Brincando Só Tocando nas Figuras",
+  "titulo": "Seu Filho Aprende Inglês Brincando, Longe da Tela",
   "sem_telas": true,
   "chips": [
     [
@@ -11,12 +11,12 @@
       "resposta na hora"
     ],
     [
-      "300+ palavras",
-      "em 11 temas"
+      "Sem internet",
+      "nem aplicativo"
     ],
     [
-      "Zero telas",
-      "aprende brincando"
+      "Menos tela",
+      "mais aprendizado"
     ]
   ],
   "letreiro": [
@@ -34,7 +34,7 @@
     "capa": "products/620/video/kit-3-produtos-real-com-som-v3-poster.webp"
   },
   "porque": {
-    "titulo": "Por que a criançada adora",
+    "titulo": "Por que as mães amam",
     "imagem": "products/620/galeria/03-livro-aprende-brincando-sem-texto.jpg",
     "chamadas": [
       "Fala 2 idiomas",
@@ -42,24 +42,24 @@
     ],
     "cards": [
       {
-        "titulo": "Aprende brincando",
-        "texto": "Cada toque no livro é uma palavra nova, em português e em inglês.",
+        "titulo": "Inglês desde cedo",
+        "texto": "Ouve a palavra certa nas duas línguas, quantas vezes quiser.",
         "icone": "book-open"
       },
       {
-        "titulo": "Pronúncia certa",
-        "texto": "Ouve a palavra do jeito certo e repete em voz alta.",
-        "icone": "ear"
+        "titulo": "Menos tempo de tela",
+        "texto": "Brinca sozinha e aprende, sem celular nem tablet.",
+        "icone": "smile"
       },
       {
-        "titulo": "Atenção",
-        "texto": "Figuras coloridas e som prendem a atenção por mais tempo.",
+        "titulo": "Memória e raciocínio",
+        "texto": "Associa imagem, som e palavra a cada toque.",
         "icone": "target"
       },
       {
         "titulo": "Autonomia",
-        "texto": "Brinca sozinha por mais tempo, sem precisar de tela.",
-        "icone": "smile"
+        "texto": "Entende sozinha, mesmo antes de saber ler.",
+        "icone": "ear"
       }
     ]
   },
@@ -172,13 +172,13 @@
     "citacao": "Menos tela, mais conversa: a família toda aprendendo inglês junto, no chão da sala."
   },
   "kits": {
-    "titulo": "Quer o dia inteiro sem tela? Monte o kit",
-    "texto": "Comece pelo livro e, se quiser, junte mais brincadeiras:",
+    "titulo": "Escolha o seu presente",
+    "texto": "Um livro, um para cada criança ou o kit com 3 brincadeiras:",
     "itens": [
       {
         "id": 620,
         "nome": "Livro Falante",
-        "itens": "Livro Falante Bilíngue",
+        "itens": "1 Livro Falante Bilíngue",
         "unidades": 1,
         "partes": [
           {
@@ -189,9 +189,9 @@
         "acrescenta": "Aprende português e inglês tocando"
       },
       {
-        "id": 621,
-        "nome": "Livro + Quebra-Cabeça",
-        "itens": "Livro + Quebra-Cabeça Magnético",
+        "id": 658,
+        "nome": "2 Livros Falantes",
+        "itens": "2 Livros Falantes Bilíngues",
         "unidades": 2,
         "partes": [
           {
@@ -199,11 +199,13 @@
             "icone": "book-open"
           },
           {
-            "texto": "Quebra-Cabeça",
-            "icone": "puzzle"
+            "texto": "Livro",
+            "icone": "book-open"
           }
         ],
-        "acrescenta": "+ monta cenas com peças de ímã"
+        "acrescenta": "+ um para cada criança, ninguém divide",
+        "selo": "Para 2 crianças",
+        "economia_vs": 2
       },
       {
         "id": 622,
@@ -224,7 +226,7 @@
             "icone": "puzzle"
           }
         ],
-        "acrescenta": "+ desenha com luz na lousa de LED"
+        "acrescenta": "+ desenha com luz e monta com ímãs"
       }
     ]
   },
@@ -258,24 +260,40 @@
   ],
   "duvidas": [
     [
-      "Para qual idade é indicado?",
-      "O livro é pensado para a fase das primeiras palavras. No kit completo, o quebra-cabeça magnético é a partir de 3 anos. Brinque sempre com um adulto por perto."
+      "Precisa de internet ou aplicativo?",
+      "Não. O livro funciona offline, só com 3 pilhas AAA."
     ],
     [
-      "Precisa de pilha?",
-      "O livro usa 3 pilhas AAA. No kit, a lousa LED liga pelo cabo USB que vem junto e o quebra-cabeça não usa energia."
+      "Serve para quem ainda não sabe ler?",
+      "Sim. A criança aprende pela imagem e pelo som: toca na figura e ouve a palavra."
+    ],
+    [
+      "A partir de que idade?",
+      "A partir de 3 anos. Brinque sempre com um adulto por perto."
     ],
     [
       "Fala mesmo em português e em inglês?",
-      "Sim. A criança toca na figura e ouve a palavra nos dois idiomas: são 11 temas e mais de 300 palavras."
+      "Sim. São 11 temas e mais de 300 palavras, nos dois idiomas."
     ],
     [
       "O que vem em cada opção?",
-      "Livro Falante: só o livro. Livro + Quebra-Cabeça: o livro e o Quebra-Cabeça Magnético (modelo sortido). Kit Sem Telas: livro, quebra-cabeça e a Lousa Mágica LED."
+      "Livro Falante: 1 livro. 2 Livros Falantes: dois livros iguais, um para cada criança. Kit Sem Telas: livro, Lousa Mágica LED com canetas e cabo USB, e Quebra-Cabeça Magnético (modelo sortido)."
+    ],
+    [
+      "Qual é o melhor para presente?",
+      "Para uma criança, o Kit Sem Telas: três brincadeiras longe do celular na mesma caixa. Para irmãos ou primos, os 2 Livros Falantes: cada um com o seu."
+    ],
+    [
+      "Quando chega?",
+      "Enviamos com código de rastreio e você acompanha cada passo em Meus Pedidos. O prazo para o seu CEP aparece antes de pagar."
+    ],
+    [
+      "E se a criança não gostar?",
+      "Você tem a Garantia KazaKora de 30 dias: mais diversão ou o seu dinheiro de volta."
     ]
   ],
   "final": {
-    "titulo": "O livro que tira a criança do celular",
+    "titulo": "Menos tela, mais aprendizado",
     "texto": "Palavras novas todo dia, em português e inglês, e a família mais perto."
   },
   "ctas": {
@@ -294,5 +312,10 @@
       "slug": "quebra-cabeca-magnetico-montessori-3d-de-rostos-educativo-para-criancas",
       "rotulo": "Quebra-Cabeça"
     }
-  ]
+  ],
+  "natal": {
+    "tag": "Presente de Natal",
+    "titulo": "O presente que tira a criança do celular",
+    "texto": "Leve 2 livros: um para cada criança"
+  }
 }

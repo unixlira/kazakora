@@ -54,7 +54,10 @@ class PokeShopeeLabelChecksJob implements ShouldQueue
         ChannelShipment::query()
             ->where('channel', MarketplaceAccount::CHANNEL_SHOPEE)
             ->whereNotIn('status', [ChannelShipment::STATUS_LABEL_READY, ChannelShipment::STATUS_LABEL_DOWNLOADED])
-            ->where('created_at', '>=', now()->subHours(4))
+            // BUG REAL 2026-12-07 (pedido #5112): o pedido era de 04/12 e só
+            // teve o envio confirmado em 07/12. Olhando só o created_at, ele
+            // nunca entrava no empurrão. Conta também a confirmação recente.
+            ->where(fn ($q) => $q->where('created_at', '>=', now()->subHours(4))->orWhere('confirmed_at', '>=', now()->subHours(4)))
             ->pluck('id')
             ->each(fn (int $id) => CheckShipmentLabelJob::dispatch($id));
     }

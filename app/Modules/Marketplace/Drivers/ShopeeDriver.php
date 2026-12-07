@@ -1705,13 +1705,12 @@ class ShopeeDriver extends AbstractMarketplaceDriver
             // logs/failed_jobs no meio do caminho. Trata igual: se a
             // criação também falhar, ainda é "não pronto", não um erro
             // definitivo.
-            try {
-                $this->client->post('/api/v2/logistics/create_shipping_document', [
-                    'order_list' => [['order_sn' => $order->external_order_id]],
-                ]);
-            } catch (ShopeeException) {
-                // Ignorado de propósito — ver comentário acima.
-            }
+            //
+            // BUG REAL 2026-12-07 (pedido #5112): pedir o documento só com o
+            // order_sn não bastava. A Shopee seguia respondendo "The package
+            // should print first" a cada tentativa e a etiqueta nunca saiu;
+            // pedindo com o rastreio e o tipo térmico, ficou READY na hora.
+            $this->pedirDocumentoDeEnvio($order);
 
             return ['ready' => false, 'contents' => null, 'content_type' => null];
         }
@@ -1726,17 +1725,7 @@ class ShopeeDriver extends AbstractMarketplaceDriver
         if ($status === 'FAILED') {
             Log::channel('shopee')->warning('shopee.shipping_document.failed_recriando', ['order_sn' => $order->external_order_id]);
 
-            try {
-                $tracking = $this->client->get('/api/v2/logistics/get_tracking_number', ['order_sn' => $order->external_order_id]);
-                $this->client->post('/api/v2/logistics/create_shipping_document', [
-                    'order_list' => [array_filter([
-                        'order_sn' => $order->external_order_id,
-                        'tracking_number' => $tracking['response']['tracking_number'] ?? null,
-                        'shipping_document_type' => 'THERMAL_AIR_WAYBILL',
-                    ])],
-                ]);
-            } catch (ShopeeException) {
-            }
+            $this->pedirDocumentoDeEnvio($order);
 
             return ['ready' => false, 'contents' => null, 'content_type' => null];
         }
@@ -1751,6 +1740,32 @@ class ShopeeDriver extends AbstractMarketplaceDriver
         ]);
 
         return ['ready' => true, 'contents' => $label['contents'], 'content_type' => $label['content_type']];
+    }
+
+    /**
+     * Pede à Shopee o documento de envio com o rastreio e o tipo térmico. Erro
+     * aqui é "ainda não deu" (rastreio ainda não atribuído, por exemplo): a
+     * próxima tentativa do CheckShipmentLabelJob pede de novo.
+     */
+    private function pedirDocumentoDeEnvio(Order $order): void
+    {
+        try {
+            $tracking = null;
+            try {
+                $tracking = $this->client->get('/api/v2/logistics/get_tracking_number', ['order_sn' => $order->external_order_id])['response']['tracking_number'] ?? null;
+            } catch (ShopeeException) {
+            }
+
+            $this->client->post('/api/v2/logistics/create_shipping_document', [
+                'order_list' => [array_filter([
+                    'order_sn' => $order->external_order_id,
+                    'tracking_number' => $tracking ?: null,
+                    'shipping_document_type' => 'THERMAL_AIR_WAYBILL',
+                ])],
+            ]);
+        } catch (ShopeeException $e) {
+            Log::channel('shopee')->info('shopee.shipping_document.create_falhou', ['order_sn' => $order->external_order_id, 'erro' => $e->getMessage()]);
+        }
     }
 
     // fetchContentDeclaration() removido 2026-08-21 (mesmo dia): era um

@@ -1477,10 +1477,9 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                                     <small v-if="erro('new_address.phone')" class="ml-4 text-xs text-red-600">{{ erro('new_address.phone') }}</small>
                                 </label>
                                 <!-- Dados para nota fiscal (pedido do Lira 2026-12-06): o CPF/CNPJ fica num bloco
-                                     próprio, com o motivo escrito, para a pessoa entender por que pedimos o documento. -->
+                                     próprio com esse título, para a pessoa preencher o documento sem desconfiar. -->
                                 <div v-if="pedirCpf || ehPj" class="pt-2">
-                                    <h3 class="text-sm font-bold text-slate-900">Dados para nota fiscal</h3>
-                                    <p class="mb-2 text-xs text-slate-500">Usamos só para emitir a nota fiscal da sua compra.</p>
+                                    <h3 class="mb-2 text-sm font-bold text-slate-900">Dados para nota fiscal</h3>
                                     <div class="space-y-3">
                                         <template v-if="ehPj">
                                         <label class="block" :data-erro="erro('empresa.razao_social') ? 1 : 0">

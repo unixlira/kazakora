@@ -99,5 +99,8 @@ return [
     // (629,00/297,90 e 1.299,00/730,00) em qualquer CEP. A loja paga o frete da caixa.
     // 344-BOMBAAR-4EM1 = o próprio Compressor 4 em 1 (413), pedido do Lira 26/11/2026 ao
     // desfazer as 3 opções: "de R$ 435,52 por R$ 297,00" fixo em qualquer CEP, nas duas lojas.
-    'skus_preco_fixo' => ['FK-KIT-COMPRESSOR-REPARO-CATRACA', 'FK-KIT-MACACO-ELET-5T', '344-BOMBAAR-4EM1'],
+    // KZ-TRAVESSEIRO-CERVICAL-BORBOLETA(-KIT2) = Travesseiro e kit 2, preço igual em qualquer CEP
+    // (na produção já vai pelo id 515 em produtos_sem_frete; pelo SKU vale também no homolog,
+    // onde o id é 610/611). Pedido de 07/12/2026 para ver a página nova no homolog.
+    'skus_preco_fixo' => ['FK-KIT-COMPRESSOR-REPARO-CATRACA', 'FK-KIT-MACACO-ELET-5T', '344-BOMBAAR-4EM1', 'KZ-TRAVESSEIRO-CERVICAL-BORBOLETA', 'KZ-TRAVESSEIRO-CERVICAL-BORBOLETA-KIT2'],
 ];

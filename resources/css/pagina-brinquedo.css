@@ -36,7 +36,10 @@
 @media (min-width: 901px) {
     /* galeria (miniaturas 56 + 20 + foto) | caixa de 527 px, 24 px entre elas */
     .pd2.pg-brinquedo .col-principal { grid-template-columns: minmax(0, 1fr) 527px; gap: 24px; }
-    .pd2.pg-brinquedo .col-principal > .compra { position: sticky; top: 24px !important; }
+    /* A caixa de compra é mais alta que a tela: ela rola e a galeria fica parada do lado até a caixa
+       terminar; só então a página segue para as seções (pedido do Lira 07/12/2026). */
+    .pd2.pg-brinquedo .col-principal > .compra { position: static; }
+    .pd2.pg-brinquedo .col-principal > .galeria-card { position: sticky; top: 96px; align-self: start; }
 }
 .pd2.pg-brinquedo .pb-contador { position: absolute; right: 14px; bottom: 14px; z-index: 5; background: #fff; color: var(--ink); font: 600 14px/1 var(--display); padding: 8px 13px; border-radius: 999px; border: 2px solid var(--ink); }
 

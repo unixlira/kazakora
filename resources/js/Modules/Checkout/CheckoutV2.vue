@@ -1460,18 +1460,6 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                                 </button>
                             </div>
                             <div class="mt-3 space-y-3">
-                                <template v-if="ehPj">
-                                    <label class="block" :data-erro="erro('empresa.razao_social') ? 1 : 0">
-                                        <span class="sr-only">Razão social</span>
-                                        <input v-model="empresa.razaoSocial" data-medir="razao_social" type="text" autocomplete="organization" :class="[inputClass, erro('empresa.razao_social') && inputErroClass]" placeholder="Razão social">
-                                        <small v-if="erro('empresa.razao_social')" class="ml-4 text-xs text-red-600">{{ erro('empresa.razao_social') }}</small>
-                                    </label>
-                                    <label class="block" :data-erro="erro('empresa.cnpj') ? 1 : 0">
-                                        <span class="sr-only">CNPJ</span>
-                                        <input :value="empresa.cnpj" data-medir="cnpj" type="text" inputmode="numeric" :class="[inputClass, erro('empresa.cnpj') && inputErroClass]" placeholder="CNPJ" @input="empresa.cnpj = maskCnpj($event.target.value)" @blur="conferirCnpj">
-                                        <small v-if="erro('empresa.cnpj')" class="ml-4 text-xs text-red-600">{{ erro('empresa.cnpj') }}</small>
-                                    </label>
-                                </template>
                                 <label class="block" :data-erro="erro('guest.name') ? 1 : 0">
                                     <span class="sr-only">{{ ehPj ? 'Nome completo do responsável' : 'Nome completo' }}</span>
                                     <input v-model="pessoa.name" data-medir="nome" type="text" autocomplete="name" minlength="11" :readonly="isLoggedIn" @blur="conferirNome" :class="[inputClass, erro('guest.name') && inputErroClass, isLoggedIn && 'text-slate-600']" placeholder="Nome completo">
@@ -1483,19 +1471,35 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                                     <input v-model="pessoa.email" data-medir="email" type="email" autocomplete="email" :class="[inputClass, erro('guest.email') && inputErroClass]" placeholder="E-mail">
                                     <small v-if="erro('guest.email')" class="ml-4 text-xs text-red-600">{{ erro('guest.email') }}</small>
                                 </label>
-                                <!-- No computador o card é meia coluna: CPF e celular um por linha até 1536px. -->
-                                <div class="grid gap-3 sm:grid-cols-2 lg:grid-cols-1 2xl:grid-cols-2">
-                                    <label v-if="pedirCpf" class="block" :data-erro="erro(campoCpf) ? 1 : 0">
-                                        <span class="sr-only">{{ ehPj ? 'CPF do responsável' : 'CPF' }}</span>
-                                        <input :value="pessoa.cpf" data-medir="cpf" type="text" inputmode="numeric" :class="[inputClass, erro(campoCpf) && inputErroClass]" :placeholder="ehPj ? 'CPF do responsável' : 'CPF'" @input="pessoa.cpf = maskCpf($event.target.value)" @blur="conferirCpf">
-                                        <small v-if="isLoggedIn && !erro(campoCpf)" class="ml-4 text-xs text-red-600">O CPF do seu cadastro está inválido.</small>
-                                        <small v-if="erro(campoCpf)" class="ml-4 text-xs text-red-600">{{ erro(campoCpf) }}</small>
-                                    </label>
-                                    <label class="block" :data-erro="erro('new_address.phone') ? 1 : 0">
-                                        <span class="sr-only">WhatsApp ou celular com DDD</span>
-                                        <input :value="pessoa.phone" data-medir="celular" type="tel" inputmode="numeric" autocomplete="tel" :class="[inputClass, erro('new_address.phone') && inputErroClass]" placeholder="WhatsApp/Celular" @input="aoDigitarCelular($event.target.value)">
-                                        <small v-if="erro('new_address.phone')" class="ml-4 text-xs text-red-600">{{ erro('new_address.phone') }}</small>
-                                    </label>
+                                <label class="block" :data-erro="erro('new_address.phone') ? 1 : 0">
+                                    <span class="sr-only">WhatsApp ou celular com DDD</span>
+                                    <input :value="pessoa.phone" data-medir="celular" type="tel" inputmode="numeric" autocomplete="tel" :class="[inputClass, erro('new_address.phone') && inputErroClass]" placeholder="WhatsApp/Celular" @input="aoDigitarCelular($event.target.value)">
+                                    <small v-if="erro('new_address.phone')" class="ml-4 text-xs text-red-600">{{ erro('new_address.phone') }}</small>
+                                </label>
+                                <!-- Dados para nota fiscal (pedido do Lira 2026-12-06): o CPF/CNPJ fica num bloco
+                                     próprio com esse título, para a pessoa preencher o documento sem desconfiar. -->
+                                <div v-if="pedirCpf || ehPj" class="pt-2">
+                                    <h3 class="mb-2 text-sm font-bold text-slate-900">Dados para nota fiscal</h3>
+                                    <div class="space-y-3">
+                                        <template v-if="ehPj">
+                                        <label class="block" :data-erro="erro('empresa.razao_social') ? 1 : 0">
+                                            <span class="sr-only">Razão social</span>
+                                            <input v-model="empresa.razaoSocial" data-medir="razao_social" type="text" autocomplete="organization" :class="[inputClass, erro('empresa.razao_social') && inputErroClass]" placeholder="Razão social">
+                                            <small v-if="erro('empresa.razao_social')" class="ml-4 text-xs text-red-600">{{ erro('empresa.razao_social') }}</small>
+                                        </label>
+                                        <label class="block" :data-erro="erro('empresa.cnpj') ? 1 : 0">
+                                            <span class="sr-only">CNPJ</span>
+                                            <input :value="empresa.cnpj" data-medir="cnpj" type="text" inputmode="numeric" :class="[inputClass, erro('empresa.cnpj') && inputErroClass]" placeholder="CNPJ" @input="empresa.cnpj = maskCnpj($event.target.value)" @blur="conferirCnpj">
+                                            <small v-if="erro('empresa.cnpj')" class="ml-4 text-xs text-red-600">{{ erro('empresa.cnpj') }}</small>
+                                        </label>
+                                        </template>
+                                        <label v-if="pedirCpf" class="block" :data-erro="erro(campoCpf) ? 1 : 0">
+                                            <span class="sr-only">{{ ehPj ? 'CPF do responsável' : 'CPF' }}</span>
+                                            <input :value="pessoa.cpf" data-medir="cpf" type="text" inputmode="numeric" :class="[inputClass, erro(campoCpf) && inputErroClass]" :placeholder="ehPj ? 'CPF do responsável' : 'CPF'" @input="pessoa.cpf = maskCpf($event.target.value)" @blur="conferirCpf">
+                                            <small v-if="isLoggedIn && !erro(campoCpf)" class="ml-4 text-xs text-red-600">O CPF do seu cadastro está inválido.</small>
+                                            <small v-if="erro(campoCpf)" class="ml-4 text-xs text-red-600">{{ erro(campoCpf) }}</small>
+                                        </label>
+                                    </div>
                                 </div>
                             </div>
                             <button type="button" :class="[botaoVerde, 'mt-5']" @click="irParaEntrega">Ir para Entrega</button>

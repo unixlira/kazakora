@@ -1,6 +1,7 @@
 <script setup>
 import AdminLayout from '@/Shared/Layouts/AdminLayout.vue';
 import ProductForm from '@/Modules/Admin/Products/ProductForm.vue';
+import SupplierValues from '@/Modules/Admin/Products/SupplierValues.vue';
 import FiscalForm from '@/Modules/Admin/Products/FiscalForm.vue';
 import BrindeFisicoForm from '@/Modules/Admin/Products/BrindeFisicoForm.vue';
 import LogisticsForm from '@/Modules/Admin/Products/LogisticsForm.vue';
@@ -15,6 +16,7 @@ import { Head, router, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
 
 const props = defineProps({
+    supplierValues: { type: Object, default: () => ({}) },
     product: {
         type: Object,
         required: true,
@@ -223,6 +225,7 @@ const formatarData = (valor) => (valor ? new Date(valor).toLocaleString('pt-BR')
 
             <div class="mt-6">
                 <div v-if="activeTab === 'geral'" class="space-y-6">
+                    <SupplierValues :values="supplierValues" />
                     <div class="rounded border border-violet-200 bg-violet-50/60 p-4">
                         <div class="flex flex-wrap items-center gap-3">
                             <button type="button" :disabled="gerandoDescricao || !images.length"

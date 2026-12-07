@@ -192,7 +192,11 @@ class ProductController extends Controller
         }
 
         return Inertia::render('Admin/Products/Edit', [
-            'product' => $product->makeVisible(['fornecedor', 'fornecedor_link']),
+            'product' => $product->makeVisible(['fornecedor', 'fornecedor_link', 'cost_price']),
+            // Mesmo custo cadastrado usado pelo campo existente; somente leitura.
+            'supplierValues' => [
+                'cost_price' => $product->cost_price,
+            ],
             'adContent' => $product->adContent()->first(['id', 'fonte', 'gerado_em', 'destaques', 'blocos']),
             'categories' => Category::query()->orderBy('name')->get(['id', 'name']),
             'fiscalData' => $product->fiscalData,

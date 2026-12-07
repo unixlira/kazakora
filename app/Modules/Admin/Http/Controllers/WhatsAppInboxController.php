@@ -8,6 +8,7 @@ use App\Modules\WhatsApp\Jobs\ReplyWithManuela;
 use App\Modules\WhatsApp\Models\WhatsAppConversation;
 use App\Modules\WhatsApp\Models\WhatsAppMessage;
 use App\Modules\WhatsApp\Models\WhatsAppPushInscricao;
+use App\Modules\WhatsApp\Services\ConversorDeVideo;
 use App\Modules\WhatsApp\Services\ConversorDeVoz;
 use App\Modules\WhatsApp\Services\ManuelaAgentClient;
 use App\Modules\WhatsApp\Services\WhatsAppMediaDownloader;
@@ -53,6 +54,9 @@ class WhatsAppInboxController extends Controller
     private const IMAGE_TYPES = ['image/jpeg', 'image/png'];
 
     private const VIDEO_TYPES = ['video/mp4', 'video/3gpp'];
+
+    /** Extensões de vídeo que chegam com mime genérico e precisam virar MP4. */
+    private const VIDEO_EXTENSOES = ['mov', 'qt', 'm4v', 'webm', 'mkv', 'avi', 'wmv', 'hevc'];
 
     private const AUDIO_TYPES = ['audio/aac', 'audio/mp4', 'audio/mpeg', 'audio/amr', 'audio/ogg'];
 
@@ -321,7 +325,7 @@ class WhatsAppInboxController extends Controller
      * Limites da Meta: imagem 5 MB, áudio e vídeo 16 MB, documento 100 MB
      * (aqui 60 MB, abaixo do client_max_body_size de 64M do nginx).
      */
-    public function sendMedia(Request $request, WhatsAppConversation $conversation, WhatsAppOutbox $outbox, ConversorDeVoz $conversor): JsonResponse
+    public function sendMedia(Request $request, WhatsAppConversation $conversation, WhatsAppOutbox $outbox, ConversorDeVoz $conversor, ConversorDeVideo $conversorDeVideo): JsonResponse
     {
         // Validator manual: no admin o Laravel só responde JSON em api/*; um
         // ValidationException aqui viraria redirect e a tela não veria o motivo.
@@ -362,14 +366,31 @@ class WhatsAppInboxController extends Controller
         } else {
             $mime = $file->getMimeType() ?: 'application/octet-stream';
             $size = $file->getSize();
+            $path = $file->getRealPath();
+            $name = mb_substr(basename(str_replace('\\', '/', $file->getClientOriginalName())), -200) ?: 'arquivo';
+            $extensao = strtolower(pathinfo($name, PATHINFO_EXTENSION));
+
+            // Vídeo em formato que a Meta recusa (.mov do iPhone etc.) vira MP4
+            // antes de subir (caso real 07/12/2026).
+            $ehVideo = str_starts_with($mime, 'video/') || in_array($extensao, self::VIDEO_EXTENSOES, true);
+            if ($ehVideo && ! in_array($mime, self::VIDEO_TYPES, true)) {
+                try {
+                    $temporary = $conversorDeVideo->paraMp4($path);
+                } catch (Throwable $exception) {
+                    Log::warning('whatsapp_video_convert_failed', ['conversation_id' => $conversation->id, 'error' => $exception->getMessage()]);
+
+                    return $this->mediaError('Não deu para converter o vídeo para MP4. Tente de novo ou mande em MP4.');
+                }
+                [$path, $mime, $size] = [$temporary, 'video/mp4', filesize($temporary)];
+                $name = (pathinfo($name, PATHINFO_FILENAME) ?: 'video').'.mp4';
+            }
+
             $type = match (true) {
                 in_array($mime, self::IMAGE_TYPES, true) && $size <= 5 * 1024 * 1024 => 'image',
                 in_array($mime, self::VIDEO_TYPES, true) && $size <= 16 * 1024 * 1024 => 'video',
                 in_array($mime, self::AUDIO_TYPES, true) && $size <= 16 * 1024 * 1024 && ! $caption => 'audio',
                 default => 'document',
             };
-            $path = $file->getRealPath();
-            $name = mb_substr(basename(str_replace('\\', '/', $file->getClientOriginalName())), -200) ?: 'arquivo';
         }
 
         if ($type === 'audio' && filesize($path) > 16 * 1024 * 1024) {

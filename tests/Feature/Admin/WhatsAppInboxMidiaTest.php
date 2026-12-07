@@ -5,6 +5,7 @@ namespace Tests\Feature\Admin;
 use App\Models\User;
 use App\Modules\WhatsApp\Models\WhatsAppConversation;
 use App\Modules\WhatsApp\Models\WhatsAppMessage;
+use App\Modules\WhatsApp\Services\ConversorDeVideo;
 use App\Modules\WhatsApp\Services\ConversorDeVoz;
 use App\Modules\WhatsApp\Support\WhatsAppSettings;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -208,5 +209,44 @@ class WhatsAppInboxMidiaTest extends TestCase
         $this->actingAs($admin)->deleteJson("/admin/whatsapp/conversas/{$conversa->id}")->assertOk();
 
         $this->assertEmpty(Storage::disk('local')->allFiles("whatsapp/enviadas/{$conversa->id}"));
+    }
+
+    public function test_video_mov_do_iphone_vira_mp4_e_vai_como_video(): void
+    {
+        $this->fakeMeta();
+        $conversa = $this->conversa(manuela: false);
+
+        $mp4 = tempnam(sys_get_temp_dir(), 'teste-mp4-');
+        file_put_contents($mp4, 'mp4-fake');
+        $conversor = Mockery::mock(ConversorDeVideo::class);
+        $conversor->shouldReceive('paraMp4')->once()->andReturn($mp4);
+        $this->app->instance(ConversorDeVideo::class, $conversor);
+
+        $mov = UploadedFile::fake()->createWithContent('IMG_0001.MOV', 'quicktime-fake');
+
+        $this->actingAs($this->admin())
+            ->post("/admin/whatsapp/conversas/{$conversa->id}/midia", ['arquivo' => $mov], ['Accept' => 'application/json'])
+            ->assertOk()
+            ->assertJsonPath('message.type', 'video')
+            ->assertJsonPath('message.status', 'sent');
+
+        Http::assertSent(fn (Request $r) => str_ends_with($r->url(), '/messages') && $r['type'] === 'video');
+        $this->assertFileDoesNotExist($mp4);
+    }
+
+    public function test_video_que_nao_converte_avisa_e_nao_envia(): void
+    {
+        $this->fakeMeta();
+        $conversa = $this->conversa(manuela: false);
+
+        $conversor = Mockery::mock(ConversorDeVideo::class);
+        $conversor->shouldReceive('paraMp4')->once()->andThrow(new \RuntimeException('falhou'));
+        $this->app->instance(ConversorDeVideo::class, $conversor);
+
+        $this->actingAs($this->admin())
+            ->post("/admin/whatsapp/conversas/{$conversa->id}/midia", ['arquivo' => UploadedFile::fake()->createWithContent('v.mov', 'x')], ['Accept' => 'application/json'])
+            ->assertStatus(422);
+
+        Http::assertNotSent(fn (Request $r) => str_ends_with($r->url(), '/messages'));
     }
 }

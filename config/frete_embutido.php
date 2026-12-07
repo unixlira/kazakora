@@ -26,6 +26,10 @@ return [
 
     // TURBO acima disto não aparece no checkout (pedido do Lira em 2026-10-12).
     'turbo_max' => 60.0,
+    // Diferença de frete no checkout (pedido do Lira 07/12/2026): desligada. A Entrega
+    // Normal é sempre grátis, mesmo quando o CEP de entrega pede um frete maior que o
+    // que está no preço; só a Entrega Expressa é cobrada. true volta a cobrar.
+    'cobrar_diferenca' => (bool) env('FRETE_COBRAR_DIFERENCA', false),
 
     // Teto do frete somado ao preço (pedido do Lira em 2026-11-10): acima
     // disto a loja paga a diferença, mas só até sobrar a margem mínima (% do

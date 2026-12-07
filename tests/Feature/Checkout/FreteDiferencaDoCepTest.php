@@ -184,6 +184,21 @@ class FreteDiferencaDoCepTest extends TestCase
         $this->assertEqualsWithDelta(round(109.94 + 10.06 - (float) $order->pix_discount_amount, 2), (float) $order->total, 0.001);
     }
 
+    /** Pedido do Lira 07/12/2026: diferença desligada, a Entrega Normal é sempre grátis. */
+    public function test_com_a_diferenca_desligada_o_cep_mais_caro_fica_gratis(): void
+    {
+        config(['frete_embutido.cobrar_diferenca' => false]);
+        $this->navegaDeSaoPauloECompra();
+
+        $this->getJson('/finalizacao/entrega-gratis?cep=60025000', self::SAO_PAULO)->assertOk()
+            ->assertJsonPath('subtotal', 109.94)
+            ->assertJsonPath('diferenca_frete', 0);
+
+        $order = $this->pagarComPix(self::CEP_CE);
+        $this->assertEquals(109.94, (float) $order->items->first()->product_price);
+        $this->assertEquals(0.0, (float) $order->shipping_cost);
+    }
+
     public function test_kit_soma_o_frete_por_unidade_e_usa_a_caixa_unica(): void
     {
         $this->navegaDeSaoPauloECompra(2);

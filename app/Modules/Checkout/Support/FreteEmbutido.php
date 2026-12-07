@@ -884,7 +884,11 @@ class FreteEmbutido
     {
         $pacReal = round($noDestino, 2);
 
-        return [...$entrega, 'pac_real' => $pacReal, 'diferenca' => round(max(0.0, $pacReal - (float) $entrega['embutido']), 2)];
+        $diferenca = config('frete_embutido.cobrar_diferenca', false)
+            ? round(max(0.0, $pacReal - (float) $entrega['embutido']), 2)
+            : 0.0;
+
+        return [...$entrega, 'pac_real' => $pacReal, 'diferenca' => $diferenca];
     }
 
     /**

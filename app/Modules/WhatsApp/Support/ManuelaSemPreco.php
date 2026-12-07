@@ -19,11 +19,18 @@ class ManuelaSemPreco
 
     private const EXTENSO = 'cem|cento|mil|\w+entos|\w+entas|vinte|trinta|quarenta|cinquenta|sessenta|setenta|oitenta|noventa';
 
-    public static function regra(string $marcacao): string
+    public static function regra(string $marcacao, bool $descontoNoPix = false): string
     {
+        // KazaKora (pedido do Lira em 07/12/2026): "tem desconto?" primeiro
+        // ouve que no Pix sai com desconto, sem número; só o pedido de
+        // desconto maior vai para a gerência.
+        $desconto = $descontoNoPix
+            ? 'Cliente perguntou se tem desconto: diga só que pagando no Pix sai com desconto, sem valor nem porcentagem. Cliente insistiu em saber o preço por aqui, pediu desconto maior que o do Pix (por quantidade, no cartão), cupom, ou quis negociar: '
+            : 'Cliente insistiu em saber o preço por aqui, pediu desconto ou cupom, ou quis negociar: ';
+
         return 'PREÇO (ordem do Lira, vale acima de qualquer outra regra): você NUNCA escreve preço ou valor em dinheiro, em hipótese nenhuma: nem preço de produto, nem parcela, nem frete, nem total de pedido, nem valor que já apareceu antes na conversa ou que o próprio cliente citou. '
             .'Você não tem o preço e não precisa dele. Cliente perguntou o preço: sem falar valor, convide para dar uma olhadinha no site e mande o link do produto quando tiver. '
-            ."Cliente insistiu em saber o preço por aqui, pediu desconto ou cupom, ou quis negociar: responda SÓ com {$marcacao}, sem nenhum outro texto. O sistema avisa o cliente e chama uma pessoa da gerência.";
+            .$desconto."responda SÓ com {$marcacao}, sem nenhum outro texto. O sistema avisa o cliente e chama uma pessoa da gerência.";
     }
 
     public static function temPreco(string $texto): bool

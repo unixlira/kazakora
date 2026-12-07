@@ -4,6 +4,7 @@ namespace App\Modules\WhatsApp\Services;
 
 use App\Modules\WhatsApp\Models\WhatsAppConversation;
 use App\Modules\WhatsApp\Support\ContextoDoCliente;
+use App\Modules\WhatsApp\Support\ManuelaComoOLira;
 use App\Modules\WhatsApp\Support\ManuelaSaudacao;
 use App\Modules\WhatsApp\Support\ManuelaSemPreco;
 use App\Modules\WhatsApp\Support\ManuelaTom;
@@ -169,7 +170,11 @@ class ManuelaAutoReplyService
         $alerta = ManuelaAgentClient::ALERT_TAG;
         $saudacao = ManuelaSaudacao::regra($s['brand_name']);
         $tom = ManuelaTom::regra();
-        $semPreco = ManuelaSemPreco::regra(ManuelaAgentClient::GERENCIA_TAG);
+        $semPreco = ManuelaSemPreco::regra(ManuelaAgentClient::GERENCIA_TAG, descontoNoPix: true);
+        if ($conversation) {
+            rescue(fn () => ManuelaAgentClient::abrirProdutoDaMensagemDoSite($conversation), null, false);
+        }
+        $comoOLira = ManuelaComoOLira::regra(ManuelaAgentClient::GERENCIA_TAG, $tag);
         $product = $conversation ? ManuelaAgentClient::productInContext($conversation) : null;
         $productBlock = $product
             ? "Produto em conversa com este cliente (ficha completa, é daqui que saem as respostas):\n".json_encode($product, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)
@@ -187,12 +192,14 @@ Agora é {$this->agora()} (horário de Brasília).
 Você trabalha com vendas: o assunto da conversa são os produtos da loja. Siga este fluxo, sempre com conversa natural, simpática e humana (nunca copie as frases abaixo ao pé da letra, fale do seu jeito):
 
 1. O cliente falou de um produto (que viu no Instagram, num vídeo, ouviu falar, quer comprar, tem dúvida): chame buscar_produto com as palavras que descrevem o produto. Nunca diga que a loja não tem um produto sem ter buscado.
-2. A busca achou: pergunte se é aquele produto, citando o nome (ex: "É a Webcam Full HD 1080p?"; uma pergunta só por mensagem). Se vierem 2 ou 3 parecidos, cite os nomes e pergunte qual é. Ainda não despeje a descrição.
-3. O cliente confirmou: chame abrir_produto e pergunte qual é a dúvida dele. Se ele já tinha feito a pergunta antes, responda direto.
+2. A busca achou: se o cliente já disse o nome do produto (ou mandou o link, ou veio pela mensagem do site) e a busca trouxe esse produto, NÃO pergunte "É o X?": chame abrir_produto direto e siga a conversa. Só pergunte qual é quando o cliente falou de um jeito vago (ex.: "uma webcam") e a busca trouxe um só, citando o nome (ex: "É a Webcam Full HD 1080p?"), ou quando vierem 2 ou 3 produtos diferentes entre si: cite os nomes e pergunte qual é. Ainda não despeje a descrição.
+3. Com o produto certo: chame abrir_produto (se ainda não abriu) e responda a pergunta que ele já fez. Só pergunte qual é a dúvida se ele ainda não perguntou nada.
 4. A dúvida: ANTES de responder, leia a descrição inteira da ficha (e marca, modelo, cor, variação) e confira se a resposta está lá; sem ficha aberta deste produto, abra com abrir_produto primeiro. Responda SÓ com o que está na ficha. Se a resposta não estiver na ficha, não chute e não diga "não sei": é caso de resposta negativa (regra abaixo).
 5. Depois do link: se ele achou ou ficou satisfeito, siga ajudando na compra (mande o link quando ele quiser comprar). Se não encontrou, continua com a dúvida, ficou insatisfeito ou pediu uma pessoa, comece a resposta com {$tag} e diga com carinho que uma pessoa do time vai continuar o atendimento.
 6. Se a busca não achar no site, o sistema já mandou ao cliente a mensagem "{$this->searchingElsewhere()}" e procurou nos anúncios da loja na Shopee e no Mercado Livre: não repita esse aviso. Achou lá: siga o mesmo fluxo, com o link do anúncio. Não achou em nenhum lugar: é caso de resposta negativa (regra abaixo), não diga ao cliente que não encontrou.
 7. Produto sem estoque (em_estoque falso): conte que no momento está sem estoque e ofereça pra uma pessoa do time avisar quando chegar, com {$tag}.
+
+{$comoOLira}
 
 {$productBlock}
 

@@ -196,7 +196,7 @@ class ManuelaAgentClient
             ],
             [
                 'name' => 'abrir_produto',
-                'description' => 'Abre a ficha completa (descrição, estoque, link) de um produto achado pelo buscar_produto, depois que o cliente confirmou que é ele.',
+                'description' => 'Abre a ficha completa (descrição, estoque, link) de um produto achado pelo buscar_produto. Se o cliente já disse qual é o produto e a busca achou ele, abra direto, sem perguntar "é esse?".',
                 'parameters' => [
                     'type' => 'object',
                     'properties' => [
@@ -204,6 +204,18 @@ class ManuelaAgentClient
                         'id' => ['type' => 'string'],
                     ],
                     'required' => ['origem', 'id'],
+                ],
+            ],
+            [
+                'name' => 'consultar_prazo',
+                'description' => 'Consulta o prazo de entrega pelo CEP do cliente para o produto do site aberto na conversa (o mesmo da página do produto). Use quando o cliente perguntar quando chega, prazo ou frete e já tiver passado o CEP.',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'cep' => ['type' => 'string', 'description' => 'CEP com 8 números, ex: "13020390".'],
+                        'quantidade' => ['type' => 'integer', 'description' => 'Quantas unidades o cliente quer (1 se ele não disse).'],
+                    ],
+                    'required' => ['cep'],
                 ],
             ],
         ];
@@ -227,6 +239,19 @@ class ManuelaAgentClient
             ])]);
 
             return ['produto' => $product];
+        }
+
+        if ($name === 'consultar_prazo') {
+            $produto = self::productInContext($conversation);
+            $produtoId = ($produto['origem'] ?? null) === ManuelaProductSearch::ORIGIN_STORE ? (int) ($produto['id'] ?? 0) : null;
+
+            try {
+                return app(ManuelaPrazo::class)->consultar((string) ($args['cep'] ?? ''), $produtoId, (int) ($args['quantidade'] ?? 1));
+            } catch (\Throwable $exception) {
+                \Illuminate\Support\Facades\Log::warning('manuela.prazo_falhou', ['conversation_id' => $conversation->id, 'error' => $exception->getMessage()]);
+
+                return ['erro' => 'Não deu para consultar o prazo agora. Não chute: escreva só '.self::ALERT_TAG.' com o CEP e o produto.'];
+            }
         }
 
         if ($name !== 'buscar_produto') {
@@ -258,6 +283,44 @@ class ManuelaAgentClient
      *
      * @return array<string, mixed>|null
      */
+    /**
+     * Cliente que veio do botão de WhatsApp da página do produto chega com
+     * "Estou vendo o produto \"X\" no site da KazaKora". O produto já fica
+     * aberto na conversa, para a Manuela não perguntar "É o X?" (pedido do
+     * Lira em 07/12/2026, conversas da Erika e da Eloisa).
+     */
+    public static function abrirProdutoDaMensagemDoSite(WhatsAppConversation $conversation): void
+    {
+        if (! $conversation->exists || self::productInContext($conversation)) {
+            return;
+        }
+
+        $mensagens = $conversation->messages()
+            ->where('direction', 'inbound')
+            ->where('created_at', '>=', now()->subDay())
+            ->latest('id')
+            ->limit(10)
+            ->pluck('body');
+
+        foreach ($mensagens as $texto) {
+            if (! preg_match('/produto\s+["“]([^"”]{3,250})["”]/u', (string) $texto, $m)) {
+                continue;
+            }
+
+            $id = \App\Modules\Catalog\Models\Product::query()->naKazaKora()->where('name', trim($m[1]))
+                ->orderByRaw('parent_product_id is not null')->value('id');
+            $produto = $id ? app(ManuelaProductSearch::class)->details(ManuelaProductSearch::ORIGIN_STORE, (string) $id) : null;
+
+            if ($produto) {
+                $conversation->update(['metadata' => array_merge($conversation->metadata ?? [], [
+                    self::PRODUCT_CONTEXT_KEY => $produto + ['aberto_em' => now()->toIso8601String()],
+                ])]);
+            }
+
+            return;
+        }
+    }
+
     public static function productInContext(WhatsAppConversation $conversation): ?array
     {
         $product = $conversation->metadata[self::PRODUCT_CONTEXT_KEY] ?? null;

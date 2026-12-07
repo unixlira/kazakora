@@ -321,8 +321,14 @@ class NFeXmlBuilderService
 
             // Entrada por devolução de venda tem CFOP próprio (1202/2202) —
             // o CFOP do cadastro do produto é de saída e não serve aqui.
+            // Exceção: nota de entrada para ANULAR uma NF-e emitida
+            // indevidamente (orientação do contador em 07/12/2026, amostras
+            // do TikTok faturadas como venda) usa 1949/2949. O item digitado
+            // já traz um CFOP de entrada (começa com 1 ou 2) e ele vale.
             if ($isSalesReturn) {
-                $cfop = $order->shipping_state === $company->state ? '1202' : '2202';
+                $cfop = preg_match('/^[12]/', (string) $cfop)
+                    ? $cfop
+                    : ($order->shipping_state === $company->state ? '1202' : '2202');
             }
 
             if ($n === $itemsCount) {

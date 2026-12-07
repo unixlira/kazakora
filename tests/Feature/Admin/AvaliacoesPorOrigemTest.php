@@ -5,6 +5,7 @@ namespace Tests\Feature\Admin;
 use App\Models\User;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Models\Review;
+use App\Modules\Checkout\Models\Order;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -50,5 +51,30 @@ class AvaliacoesPorOrigemTest extends TestCase
         $this->actingAs($admin)->get('/admin/avaliacoes?origem=marketplaces')->assertInertia(fn (Assert $page) => $this->assertSame([$shopee->id], $ids($page)));
         $this->actingAs($admin)->get('/admin/avaliacoes?origem=importadas')->assertInertia(fn (Assert $page) => $this->assertSame(collect([$outra->id, $semOrigem->id])->sort()->values()->all(), $ids($page)));
         $this->actingAs($admin)->get('/admin/avaliacoes?origem=xyz')->assertInertia(fn (Assert $page) => $page->where('origem', 'site'));
+    }
+
+    public function test_pedido_mostra_a_avaliacao_e_o_link(): void
+    {
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $produto = Product::factory()->create();
+        $order = Order::create([
+            'status' => Order::STATUS_COMPLETED, 'origin' => Order::ORIGIN_STORE,
+            'shipping_name' => 'Maria', 'shipping_phone' => '11999999999', 'shipping_zip' => '13010-000', 'shipping_street' => 'Rua A', 'shipping_number' => '1',
+            'shipping_neighborhood' => 'Centro', 'shipping_city' => 'Campinas', 'shipping_state' => 'SP',
+            'subtotal' => 100, 'shipping_cost' => 0, 'total' => 100,
+        ]);
+
+        $this->actingAs($admin)->get("/admin/pedidos/{$order->id}")->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->has('avaliacaoDoPedido.produtos', 0)
+                ->where('avaliacaoDoPedido.loja', null)
+                ->where('avaliacaoDoPedido.link', fn ($link) => str_contains($link, "/avaliar-pedido/{$order->id}") && str_contains($link, 'signature=')));
+
+        $review = $this->avaliacao($produto, ['order_id' => $order->id, 'rating' => 4, 'comment' => 'Chegou rápido']);
+
+        $this->actingAs($admin)->get("/admin/pedidos/{$order->id}")
+            ->assertInertia(fn (Assert $page) => $page->has('avaliacaoDoPedido.produtos', 1)
+                ->where('avaliacaoDoPedido.produtos.0.id', $review->id)
+                ->where('avaliacaoDoPedido.produtos.0.nota', 4)
+                ->where('avaliacaoDoPedido.produtos.0.comentario', 'Chegou rápido'));
     }
 }

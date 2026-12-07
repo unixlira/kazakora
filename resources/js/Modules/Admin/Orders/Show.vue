@@ -37,6 +37,7 @@ const props = defineProps({
     // Prévia do botão "Cancelar pedido" (CancelamentoDoPedido::previa, 2026-10-17).
     cancelamento: { type: Object, default: null },
     origemDaVenda: { type: Object, default: null },
+    avaliacaoDoPedido: { type: Object, default: null },
     fulfillmentEvents: {
         type: Array,
         default: () => [],
@@ -1129,6 +1130,43 @@ const cancelInvoice = () => {
                         <div v-if="d.canal?.em_disputa_desde"><dt class="text-xs text-slate-400">Em disputa desde</dt><dd class="text-error">{{ formatDateTime(d.canal.em_disputa_desde) }}</dd></div>
                         <div><dt class="text-xs text-slate-400">Última atualização</dt><dd>{{ formatDateTime(d.canal?.atualizado_em ?? order.updated_at) }}</dd></div>
                     </dl>
+                </section>
+
+                <!-- Avaliação do pedido e link para avaliar (pedido do Lira 07/12/2026). -->
+                <section v-if="avaliacaoDoPedido" data-avaliacao-pedido class="rounded-xl border border-[var(--surface-border)] bg-[var(--surface)] p-4 shadow-sm">
+                    <h2 class="font-semibold">Avaliação do cliente</h2>
+                    <div v-if="avaliacaoDoPedido.produtos.length || avaliacaoDoPedido.loja" class="mt-2 space-y-3 text-sm">
+                        <div v-for="av in avaliacaoDoPedido.produtos" :key="av.id">
+                            <div class="flex items-center justify-between gap-2">
+                                <span class="text-amber-400">
+                                    <i v-for="n in 5" :key="n" class="text-xs" :class="n <= av.nota ? 'fas fa-star' : 'far fa-star text-slate-300'"></i>
+                                </span>
+                                <Link :href="`/admin/avaliacoes/${av.id}`" class="text-xs text-primary hover:underline">Ver avaliação</Link>
+                            </div>
+                            <p class="text-xs text-slate-500">{{ av.produto }}</p>
+                            <p v-if="av.comentario" class="mt-1">“{{ av.comentario }}”</p>
+                            <p v-if="av.fotos" class="text-xs text-slate-400">{{ av.fotos }} foto(s) · {{ formatDateTime(av.quando) }}</p>
+                            <p v-else class="text-xs text-slate-400">{{ formatDateTime(av.quando) }}</p>
+                        </div>
+                        <div v-if="avaliacaoDoPedido.loja" class="border-t border-[var(--surface-border)] pt-2">
+                            <p class="text-xs text-slate-400">Loja e atendimento</p>
+                            <p>Loja: {{ avaliacaoDoPedido.loja.nota_loja ?? '—' }}/5 · Atendimento: {{ avaliacaoDoPedido.loja.nota_atendimento ?? '—' }}/5</p>
+                            <p v-if="avaliacaoDoPedido.loja.comentario" class="mt-1">“{{ avaliacaoDoPedido.loja.comentario }}”</p>
+                        </div>
+                    </div>
+                    <p v-else class="mt-2 text-sm text-slate-500">O cliente ainda não avaliou.</p>
+                    <p class="mt-3 text-xs text-slate-400">
+                        <template v-if="avaliacaoDoPedido.pedido_enviado_em">Pedido de avaliação enviado em {{ formatDateTime(avaliacaoDoPedido.pedido_enviado_em) }}.</template>
+                        <template v-else>Pedido de avaliação ainda não enviado (sai 5 dias depois da entrega).</template>
+                    </p>
+                    <div class="mt-2 flex items-center gap-3 text-sm">
+                        <a :href="avaliacaoDoPedido.link" target="_blank" rel="noopener" class="text-primary hover:underline">
+                            <i class="fas fa-up-right-from-square mr-1"></i>Abrir link de avaliação
+                        </a>
+                        <button type="button" class="text-primary" aria-label="Copiar link de avaliação" @click="copy(avaliacaoDoPedido.link, 'avaliacao')">
+                            <i class="fas" :class="copiedKey === 'avaliacao' ? 'fa-check' : 'fa-copy'" aria-hidden="true"></i> Copiar
+                        </button>
+                    </div>
                 </section>
 
                 <Can permission="pedidos.edit">

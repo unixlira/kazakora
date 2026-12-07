@@ -213,6 +213,8 @@ class OrderController extends Controller
             'detalhe' => $this->detalheCompleto($order),
             // Origem da venda (T0.3, 04/12/2026): campanha e anúncio das UTMs.
             'origemDaVenda' => $this->origemDaVenda($order),
+            // Avaliação feita pelo link do pedido e o próprio link (pedido do Lira 07/12/2026).
+            'avaliacaoDoPedido' => $this->avaliacaoDoPedido($order),
             'cancelamento' => $cancelamento->previa($order),
             // Rastreio internacional completo (dropshipping, 28/11/2026).
             'rastreioInternacional' => \App\Modules\Checkout\Rastreio\TraducaoDoRastreio::paraAdmin($order->rastreioInternacional),
@@ -224,6 +226,48 @@ class OrderController extends Controller
                 ->latest('created_at')
                 ->get(),
         ]);
+    }
+
+    /**
+     * Notas que o cliente deu aos produtos e à loja pelo link do pedido, e o link de
+     * avaliação (assinado, 30 dias) para mandar de novo. Só pedido do site tem link;
+     * avaliação de marketplace não fica ligada ao pedido.
+     *
+     * @return array<string, mixed>|null
+     */
+    private function avaliacaoDoPedido(Order $order): ?array
+    {
+        if ($order->origin !== Order::ORIGIN_STORE) {
+            return null;
+        }
+
+        $produtos = \App\Modules\Catalog\Models\Review::query()
+            ->where('order_id', $order->id)
+            ->with('product:id,name')
+            ->withCount('images')
+            ->orderBy('id')
+            ->get()
+            ->map(fn ($r) => [
+                'id' => $r->id,
+                'produto' => $r->product?->name,
+                'nota' => (int) $r->rating,
+                'comentario' => $r->comment,
+                'fotos' => (int) $r->images_count,
+                'quando' => $r->created_at,
+            ])->values();
+
+        $loja = \App\Modules\Catalog\Models\AvaliacaoLoja::query()->where('order_id', $order->id)->first();
+
+        return [
+            'produtos' => $produtos,
+            'loja' => $loja ? [
+                'nota_loja' => $loja->nota_loja,
+                'nota_atendimento' => $loja->nota_atendimento,
+                'comentario' => $loja->comentario,
+            ] : null,
+            'pedido_enviado_em' => $order->pedido_avaliacao_enviado_em,
+            'link' => \App\Modules\Catalog\Support\PedidoDeAvaliacao::link($order),
+        ];
     }
 
     /**

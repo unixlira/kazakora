@@ -1233,9 +1233,18 @@ const escolherKit = (kit, rolar = false) => {
                                  compra presente; o % é o maior desconto REAL entre os kits (de/por). -->
                             <div v-if="brinquedo" class="pb-bf pb-natal" data-oferta-produto>
                                 <div class="pb-bf-txt">
-                                    <span class="pb-natal-tag">Oferta de Natal</span>
-                                    <b>Garanta o seu antes do Natal</b>
-                                    <small>Ofertas de Natal<template v-if="maiorDescontoKits > 0">: até {{ maiorDescontoKits }}% OFF {{ variations.length ? 'nos kits' : 'neste brinquedo' }}</template></small>
+                                    <!-- Texto próprio do conteúdo da página (pagina_brinquedo.natal = {tag, titulo, texto}, 07/12/2026):
+                                         palavras de oferta, sem "% OFF" (regra das páginas de brinquedo). Sem ele, o card de sempre. -->
+                                    <template v-if="paginaBrinquedo?.natal?.titulo">
+                                        <span class="pb-natal-tag">{{ paginaBrinquedo.natal.tag || 'Presente de Natal' }}</span>
+                                        <b>{{ paginaBrinquedo.natal.titulo }}</b>
+                                        <small v-if="paginaBrinquedo.natal.texto">{{ paginaBrinquedo.natal.texto }}</small>
+                                    </template>
+                                    <template v-else>
+                                        <span class="pb-natal-tag">Oferta de Natal</span>
+                                        <b>Garanta o seu antes do Natal</b>
+                                        <small>Ofertas de Natal<template v-if="maiorDescontoKits > 0">: até {{ maiorDescontoKits }}% OFF {{ variations.length ? 'nos kits' : 'neste brinquedo' }}</template></small>
+                                    </template>
                                 </div>
                                 <svg class="pb-natal-presente" viewBox="0 0 48 48" aria-hidden="true">
                                     <rect x="6" y="20" width="36" height="24" rx="3" fill="#ef4136" />

@@ -97,7 +97,7 @@ return [
     // 653 = Blocos Magnéticos de Montar e seus kits (variações 654 e 655), pedido
     // do Lira 28/11/2026: preço fixo para qualquer CEP (o fornecedor entrega de graça).
     // 515 = Travesseiro Cervical Borboleta e o kit 2 (516), pedido do Lira 06/12/2026: preço do
-    // anúncio (198,98 / Pix 179,08; kit 360,98) igual em qualquer CEP.
+    // anúncio (198,98 / Pix 179,08; Kit Casal 339,90 / Pix 305,91 desde 07/12) igual em qualquer CEP.
     // 18 = Mini Power Bank 10000mAh e as cores (17, 19, 136), pedido do Lira 06/12/2026: sem frete
     // por região; o Normal é grátis em qualquer CEP e só a Entrega Expressa é cobrada.
     'produtos_sem_frete' => [620, 653, 515, 18],

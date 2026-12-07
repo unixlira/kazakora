@@ -26,7 +26,7 @@
             $seoProduto = is_array($seoProduto) && filled($seoProduto['name'] ?? null) ? $seoProduto : null;
         @endphp
         {{-- Início com título próprio (2026-11-20): no Google aparecia só "KazaKora" e a descrição repetia o nome. Post do blog: título do post. --}}
-        <title inertia>{{ $seoEditorial ? $seoEditorial['title'].' | KazaKora' : ($seoProduto ? config('app.name', 'KazaKora').' - '.(filled($seoProduto['seo_title'] ?? null) ? $seoProduto['seo_title'] : $seoProduto['name']) : (request()->path() === '/' ? 'KazaKora: Loja de Casa, Cozinha e Eletrônicos' : config('app.name', 'KazaKora'))) }}</title>
+        <title inertia>{{ $seoEditorial ? $seoEditorial['title'].' | KazaKora' : ($seoProduto ? (filled($seoProduto['nome_produto'] ?? null) ? $seoProduto['nome_produto'] : (filled($seoProduto['seo_title'] ?? null) ? $seoProduto['seo_title'] : $seoProduto['name'])).' | KazaKora' : (request()->path() === '/' ? 'KazaKora: Loja de Casa, Cozinha e Eletrônicos' : config('app.name', 'KazaKora'))) }}</title>
         @if(request()->is('admin/editorial*'))
             <meta name="robots" content="noindex, nofollow">
         @endif
@@ -83,8 +83,17 @@
                     <meta property="og:image:height" content="630">
                     <meta name="twitter:card" content="summary_large_image">
                 @endif
+                {{-- '@'.'context' separado de propósito (06/12/2026): escrito inteiro, o Blade lia como a diretiva
+                     @context e o JSON-LD saía quebrado em todas as páginas (Google sem preço nem estrelas). --}}
+                @php
+                    $notaSeo = rescue(function () use ($seoProduto) {
+                    $grupo = \App\Modules\Catalog\Models\Product::query()->find($seoProduto['parent_product_id'] ?? $seoProduto['id'] ?? null)?->variantGroupIds() ?? [];
+                    $r = \App\Modules\Catalog\Models\Review::query()->whereIn('product_id', $grupo)->selectRaw('count(*) as total, avg(rating) as media')->first();
+                    return $r && $r->total > 0 ? ['@type' => 'AggregateRating', 'ratingValue' => round((float) $r->media, 1), 'reviewCount' => (int) $r->total, 'bestRating' => 5, 'worstRating' => 1] : null;
+                    }, null, false);
+                @endphp
                 <script type="application/ld+json">{!! json_encode(array_filter([
-                    '@context' => 'https://schema.org',
+                    '@'.'context' => 'https://schema.org',
                     '@type' => 'Product',
                     'name' => $seoProduto['name'],
                     'description' => $descricao,
@@ -92,6 +101,8 @@
                     'brand' => filled($seoProduto['brand'] ?? null) ? ['@type' => 'Brand', 'name' => $seoProduto['brand']] : null,
                     'image' => $imagens ?: null,
                     'keywords' => $tagsSeo ? implode(', ', $tagsSeo) : null,
+                    // Estrelas no Google (06/12/2026): nota e total das avaliações do grupo de variações, as mesmas da página.
+                    'aggregateRating' => $notaSeo,
                     'offers' => [
                         '@type' => 'Offer',
                         'url' => $canonical,
@@ -114,7 +125,7 @@
                 <meta property="og:description" content="{{ $descricao }}">
                 @if (request()->path() === '/')
                     {{-- Nome do site no resultado do Google (em vez de "kazakora.com"). --}}
-                    <script type="application/ld+json">{!! json_encode(['@context' => 'https://schema.org', '@type' => 'WebSite', 'name' => 'KazaKora', 'alternateName' => ['Kaza Kora', 'Loja KazaKora'], 'url' => rtrim(config('app.url'), '/').'/', 'inLanguage' => 'pt-BR'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) !!}</script>
+                    <script type="application/ld+json">{!! json_encode(['@'.'context' => 'https://schema.org', '@type' => 'WebSite', 'name' => 'KazaKora', 'alternateName' => ['Kaza Kora', 'Loja KazaKora'], 'url' => rtrim(config('app.url'), '/').'/', 'inLanguage' => 'pt-BR'], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) !!}</script>
                 @endif
                 {{-- Lista do blog (/blog, 23/11/2026): imagem própria do blog na prévia do link. --}}
                 @php($ogBlog = request()->is('blog'))

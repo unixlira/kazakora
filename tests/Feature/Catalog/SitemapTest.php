@@ -56,7 +56,7 @@ class SitemapTest extends TestCase
         ]);
 
         $this->get('/produtos/ring-light-10')->assertOk()
-            ->assertSee('<title inertia>KazaKora - Ring Light 10 Polegadas</title>', false)
+            ->assertSee('<title inertia>Ring Light 10 Polegadas | KazaKora</title>', false)
             ->assertSee('<meta name="description" content="Iluminação para vídeos">', false)
             ->assertSee('"@type":"Product"', false)
             ->assertSee('"priceCurrency":"BRL"', false);

@@ -156,7 +156,7 @@ export function mensagemDoMotivoCartao(motivo, pix = 'pague no Pix') {
         case 'numero': return `Número do cartão incompleto ou inválido. Corrija ou ${pix}.`;
         case 'validade': return `Data de validade inválida. Confira o mês e o ano ou ${pix}.`;
         case 'cvv': return `Código de segurança (CVV) incompleto. Confira os números no verso do cartão ou ${pix}.`;
-        case 'nome': return `Nome do titular em branco. Escreva o nome como está no cartão ou ${pix}.`;
+        case 'nome': return `Confira o nome do titular: escreva só letras, igual está impresso no cartão, ou ${pix}.`;
         case 'documento': return `CPF do titular inválido. Confira o CPF do dono do cartão ou ${pix}.`;
         case 'bin': return `Este cartão não é aceito como crédito. Use outro cartão de crédito ou ${pix}.`;
         case 'parcelas': return `Escolha em quantas parcelas pagar ou ${pix}.`;

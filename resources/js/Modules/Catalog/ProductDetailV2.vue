@@ -695,17 +695,7 @@ const highlights = computed(() => {
 
 // Medidas da embalagem no fim da descrição (pedido 2026-10-25), no lugar da
 // tabela Informação adicional; seguem a variação escolhida.
-// Especificações (auditoria 04/12/2026): tabela própria, do cadastro (products.especificacoes, pares [rótulo, valor])
-// mais a ficha do servidor (dimensões e peso da embalagem), sem repetir rótulo.
-const especificacoes = computed(() => {
-    const doCadastro = Array.isArray(selecionada.value.especificacoes) && selecionada.value.especificacoes.length
-        ? selecionada.value.especificacoes
-        : (Array.isArray(props.product.especificacoes) ? props.product.especificacoes : []);
-    const ficha = Array.isArray(selecionada.value.ficha_tecnica) ? selecionada.value.ficha_tecnica : (props.product.ficha_tecnica ?? []);
-    const linhas = [...doCadastro, ...ficha].filter((l) => Array.isArray(l) && l[0] && l[1]);
-    const vistos = new Set();
-    return linhas.filter(([rotulo]) => !vistos.has(rotulo.toLowerCase()) && vistos.add(rotulo.toLowerCase()));
-});
+// Quadro "Especificações" (marca, modelo, cor...) removido em 08/12/2026 a pedido do Lira.
 const medidasEmbalagem = computed(() => selecionada.value.medidas_embalagem ?? props.product.medidas_embalagem ?? null);
 const dimensoesEmbalagem = computed(() => selecionada.value.dimensoes_embalagem ?? props.product.dimensoes_embalagem ?? null);
 
@@ -1552,7 +1542,7 @@ const escolherKit = (kit, rolar = false) => {
                             </div>
 
                             <!-- Quadro de medidas (pedido 2026-11-17: "3C x 25L x 25A CM" corrido ficava feio). -->
-                            <div v-if="!especificacoes.length && medidasEmbalagem?.comprimento && medidasEmbalagem?.largura && medidasEmbalagem?.altura" class="medidas-embalagem">
+                            <div v-if="medidasEmbalagem?.comprimento && medidasEmbalagem?.largura && medidasEmbalagem?.altura" class="medidas-embalagem">
                                 <p class="medidas-titulo">
                                     <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 8l-9-5-9 5 9 5 9-5z" /><path d="M3 8v8l9 5 9-5V8" /><path d="M12 13v8" /></svg>
                                     Dimensões da embalagem
@@ -1563,16 +1553,7 @@ const escolherKit = (kit, rolar = false) => {
                                     <div><dt>Altura</dt><dd>{{ medidasEmbalagem.altura }}<span>cm</span></dd></div>
                                 </dl>
                             </div>
-                            <p v-else-if="!especificacoes.length && dimensoesEmbalagem" class="dimensoes-embalagem"><strong>Dimensões da embalagem:</strong> {{ dimensoesEmbalagem }}</p>
-                        </section>
-
-                        <section v-if="!brinquedo && especificacoes.length" class="card especificacoes" data-especificacoes>
-                            <h2>Especificações</h2>
-                            <table>
-                                <tbody>
-                                    <tr v-for="[rotulo, valor] in especificacoes" :key="rotulo"><th scope="row">{{ rotulo }}</th><td>{{ valor }}</td></tr>
-                                </tbody>
-                            </table>
+                            <p v-else-if="dimensoesEmbalagem" class="dimensoes-embalagem"><strong>Dimensões da embalagem:</strong> {{ dimensoesEmbalagem }}</p>
                         </section>
 
                         <!-- Prova antes da oferta (pedido do Lira 22/11/2026): depois de entender o produto e o
@@ -2388,9 +2369,6 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 .pd2 .compra .por-pix { color: #0aac48; font-size: 32px; font-weight: 800; }
 .pd2 .compra .por-pix small { font-size: 15px; font-weight: 700; color: #0aac48; }
 .pd2 .compra .de-pequeno { font-size: 13px; margin-top: 2px; }
-.pd2 .especificacoes table { width: 100%; border-collapse: collapse; font-size: 15px; }
-.pd2 .especificacoes th, .pd2 .especificacoes td { padding: 10px 12px; text-align: left; vertical-align: top; border-bottom: 1px solid #ececec; }
-.pd2 .especificacoes th { width: 42%; font-weight: 600; color: #4a4a4a; background: #fafafa; }
 .pd2 .compra .lead { margin: -4px 0 10px; font-size: 16px; line-height: 1.4; color: #4a4a4a; }
 .pd2 .economia-variacao { display: block; margin-top: 2px; font-size: 12px; font-weight: 700; color: #0aac48; }
 .pd2 .selo-verificada { display: inline-flex; align-items: center; gap: 4px; margin-left: 6px; font-size: 12px; font-weight: 600; color: #0a8a3c; }

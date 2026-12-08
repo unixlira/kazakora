@@ -174,7 +174,9 @@ class LojaShippingDriver implements MarketplaceChannelDriver
                 app(AlertasAdmin::class)->resolver(AlertasAdmin::ETIQUETA_MARCA, 'pedido-'.$order->id);
 
                 try {
-                    $pdf = app(LabelProcessingService::class)->encaixarNaFolha($pdf);
+                    // Pixel a pixel (08/12/2026, #5293): esticar até 4" deixava
+                    // as barras tortas e a Jadlog não leu o código.
+                    $pdf = app(LabelProcessingService::class)->encaixarPixelAPixel($pdf);
                 } catch (\Throwable $e) {
                     Log::warning('melhorenvio.etiqueta_encaixe_falhou', ['order_id' => $order->id, 'message' => $e->getMessage()]);
                 }

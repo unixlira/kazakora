@@ -878,6 +878,61 @@ class LabelProcessingService
     }
 
     /**
+     * Encaixa no 4x6 a etiqueta do Melhor Envio com 1 pixel da imagem = 1
+     * ponto da térmica de 203 dpi, sem esticar.
+     *
+     * Motivo real (08/12/2026, pedido #5293, Jadlog): a Jadlog não conseguiu
+     * ler o código de barras. O PDF do Melhor Envio é uma imagem de
+     * 770 x 1084 px numa página de 577,5 x 813 pt (96 dpi), desenhada para
+     * a térmica de 203 dpi (770 px = 3,79"). encaixarNaFolha() esticava a
+     * página até as 4" do rolo (812 pontos): cada pixel virava 1,05 ponto e
+     * a impressora arredondava umas barras para 1 ponto e outras para 2, e
+     * o código saía torto. Aqui a página é posta na escala 96/203, com a
+     * margem em ponto inteiro: as barras saem iguais às do original e a
+     * etiqueta fica 5% menor, centralizada. Se não couber (folha maior que
+     * a do Melhor Envio), cai no encaixarNaFolha() normal.
+     */
+    public function encaixarPixelAPixel(string $pdfBytes, float $dpiOrigem = 96.0, int $dpiImpressora = 203, float $largura = 101.6, float $altura = 152.4): string
+    {
+        $arquivo = tempnam(sys_get_temp_dir(), 'label_pixel_').'.pdf';
+        file_put_contents($arquivo, $pdfBytes);
+
+        try {
+            $final = new Fpdi('P', 'pt');
+            $final->SetAutoPageBreak(false);
+            $paginas = $final->setSourceFile($arquivo);
+            $folhaW = $largura / 25.4 * 72;
+            $folhaH = $altura / 25.4 * 72;
+            $escala = $dpiOrigem / $dpiImpressora;
+            $ponto = 72 / $dpiImpressora;
+
+            for ($pagina = 1; $pagina <= $paginas; $pagina++) {
+                $modelo = $final->importPage($pagina);
+                $tamanho = $final->getTemplateSize($modelo);
+                $w = $tamanho['width'] * $escala;
+                $h = $tamanho['height'] * $escala;
+
+                if ($w > $folhaW + 0.01 || $h > $folhaH + 0.01) {
+                    return $this->encaixarNaFolha($pdfBytes, $largura, $altura);
+                }
+
+                // Margem arredondada para ponto inteiro da impressora: o pixel
+                // da imagem cai certinho em cima de um ponto.
+                $x = floor(($folhaW - $w) / 2 / $ponto) * $ponto;
+                $y = floor(($folhaH - $h) / 2 / $ponto) * $ponto;
+                $final->AddPage('P', [$folhaW, $folhaH]);
+                $final->useTemplate($modelo, $x, $y, $w, $h);
+            }
+
+            return $final->Output('S');
+        } catch (\setasign\Fpdi\PdfParser\PdfParserException) {
+            return $this->encaixarNaFolha($pdfBytes, $largura, $altura);
+        } finally {
+            @unlink($arquivo);
+        }
+    }
+
+    /**
      * Etiqueta da Amazon DBA (Easy Ship) em folha A4 -> só o quadro 4x6.
      *
      * Motivo real (30/11/2026, pedidos #4645, #4767 e #4781): o PDF que a

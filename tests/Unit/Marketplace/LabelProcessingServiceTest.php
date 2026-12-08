@@ -637,6 +637,36 @@ class LabelProcessingServiceTest extends TestCase
         $this->assertSame([[101.6, 152.4]], self::paginasEmMm($pdf));
     }
 
+    /**
+     * Etiqueta do Melhor Envio (577,5 x 813 pt, imagem de 96 dpi feita para
+     * 203 dpi): vai para o 4x6 na escala 96/203, sem esticar (#5293).
+     */
+    public function test_encaixar_pixel_a_pixel_poe_a_etiqueta_do_melhor_envio_sem_esticar(): void
+    {
+        $origem = new \FPDF('P', 'pt', [577.5, 813]);
+        $origem->AddPage();
+        $origem->Rect(0, 0, 577.5, 813, 'F');
+
+        $pdf = (new LabelProcessingService)->encaixarPixelAPixel($origem->Output('S'));
+
+        $this->assertSame([[101.6, 152.4]], self::paginasEmMm($pdf));
+        // Escala 96/203 (770 px viram 770 pontos da térmica), e não 288/577,5.
+        $uso = array_values(array_filter(self::matrizesCm($pdf), fn ($m) => $m[0] > 0.3 && $m[0] < 0.6));
+        $this->assertCount(1, $uso);
+        $this->assertEqualsWithDelta(96 / 203, $uso[0][0], 0.0005);
+        $this->assertEqualsWithDelta(96 / 203, $uso[0][3], 0.0005);
+    }
+
+    public function test_encaixar_pixel_a_pixel_encolhe_o_que_nao_cabe(): void
+    {
+        $origem = new \FPDF('P', 'mm', [297, 420]);
+        $origem->AddPage();
+
+        $pdf = (new LabelProcessingService)->encaixarPixelAPixel($origem->Output('S'));
+
+        $this->assertSame([[101.6, 152.4]], self::paginasEmMm($pdf));
+    }
+
     public function test_encaixar_na_folha_leaves_a_label_that_already_fits_untouched(): void
     {
         $origem = new \FPDF('P', 'mm', [100, 150]);

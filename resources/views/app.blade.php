@@ -98,7 +98,12 @@
                     'name' => $seoProduto['name'],
                     'description' => $descricao,
                     'sku' => $seoProduto['sku'] ?? null,
-                    'brand' => filled($seoProduto['brand'] ?? null) ? ['@type' => 'Brand', 'name' => $seoProduto['brand']] : null,
+                    // Marca e GTIN iguais aos do feed do Merchant Center (08/12/2026, Search Console: "Nenhum
+                    // identificador global fornecido"): sem marca cadastrada vai KazaKora; GTIN só se o dígito bate.
+                    'brand' => ['@type' => 'Brand', 'name' => filled($seoProduto['brand'] ?? null) ? trim((string) $seoProduto['brand']) : 'KazaKora'],
+                    'gtin' => rescue(fn () => \App\Modules\Catalog\Http\Controllers\GoogleMerchantFeedController::gtinValido(
+                        \App\Modules\Catalog\Models\Product::query()->find($seoProduto['id'] ?? null)?->fiscalData?->gtin
+                    ), null, false),
                     'image' => $imagens ?: null,
                     'keywords' => $tagsSeo ? implode(', ', $tagsSeo) : null,
                     // Estrelas no Google (06/12/2026): nota e total das avaliações do grupo de variações, as mesmas da página.
@@ -110,6 +115,29 @@
                         'price' => number_format((float) ($seoProduto['final_price'] ?? $seoProduto['price'] ?? 0), 2, '.', ''),
                         'availability' => ((int) ($seoProduto['stock'] ?? 0)) > 0 ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock',
                         'itemCondition' => 'https://schema.org/NewCondition',
+                        // Frete e devolução (08/12/2026, Search Console "Listagens do comerciante": faltavam
+                        // shippingDetails e hasMerchantReturnPolicy). Frete grátis para o Brasil, como no feed;
+                        // prazo do PAC grátis (até 7 dias úteis). Devolução em 7 dias pelo correio, sem custo
+                        // (política em /trocas-e-devolucoes).
+                        'shippingDetails' => [
+                            '@type' => 'OfferShippingDetails',
+                            'shippingRate' => ['@type' => 'MonetaryAmount', 'value' => '0.00', 'currency' => 'BRL'],
+                            'shippingDestination' => ['@type' => 'DefinedRegion', 'addressCountry' => 'BR'],
+                            'deliveryTime' => [
+                                '@type' => 'ShippingDeliveryTime',
+                                'handlingTime' => ['@type' => 'QuantitativeValue', 'minValue' => 0, 'maxValue' => 2, 'unitCode' => 'DAY'],
+                                'transitTime' => ['@type' => 'QuantitativeValue', 'minValue' => 2, 'maxValue' => 7, 'unitCode' => 'DAY'],
+                            ],
+                        ],
+                        'hasMerchantReturnPolicy' => [
+                            '@type' => 'MerchantReturnPolicy',
+                            'applicableCountry' => 'BR',
+                            'returnPolicyCategory' => 'https://schema.org/MerchantReturnFiniteReturnWindow',
+                            'merchantReturnDays' => 7,
+                            'returnMethod' => 'https://schema.org/ReturnByMail',
+                            'returnFees' => 'https://schema.org/FreeReturn',
+                            'merchantReturnLink' => rtrim(config('app.url'), '/').'/trocas-e-devolucoes',
+                        ],
                     ],
                 ]), JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_HEX_TAG) !!}</script>
                 {{-- Vídeo com miniatura (pedido 2026-10-15: Search Console, "Nenhum URL de miniatura enviado"). --}}

@@ -121,28 +121,43 @@ export function motivoDoErroCartao(error) {
  * a pessoa digitou não é lido (número, validade e CVV ficam em iframes do
  * Mercado Pago) e nada desse texto sai da página: só o código do motivo.
  */
+// Documento antes do nome: "Documento do titular" também tem "titular", e com
+// o nome na frente o CPF vazio virava "erro no nome" (07/12/2026, cliente do
+// Livro Falante leu que o nome estava errado e o que faltava era o CPF).
 const REGRAS_TEXTO = [
     ['numero', /n[uú]mero do cart[aã]o|cart[aã]o inv[aá]lido|card_?number/i],
     ['validade', /validade|vencimento|expira/i],
     ['cvv', /seguran[cç]a|cvv|security/i],
-    ['nome', /titular|nome|cardholder/i],
     ['documento', /cpf|cnpj|documento|identification/i],
+    ['nome', /nome|titular|cardholder/i],
     ['parcelas', /parcela|installment/i],
 ];
 
+// Texto de aviso de verdade (o Brick põe o rótulo do campo dentro do mesmo
+// bloco do aviso). Sem isto, um CVV incompleto virava "validade", porque o
+// rótulo "Data de vencimento" vinha antes na lista.
+const TEM_AVISO = /inv[aá]lid|incomplet|preencha|obrigat|vencid|formato|d[ií]gitos? a mais|n[aã]o (é|e) v[aá]lid/i;
+
 export function motivoNaTelaDoCartao(container) {
     if (!container?.querySelectorAll) return null;
+    const fortes = [];
     const textos = [];
     container.querySelectorAll('[class*="error" i], [role="alert"], [aria-invalid="true"]').forEach((el) => {
         if (el.getAttribute('aria-invalid') === 'true') {
-            textos.push(el.getAttribute('name') ?? '', el.id ?? '', el.getAttribute('aria-label') ?? '');
+            const pistas = [el.getAttribute('name') ?? '', el.id ?? '', el.getAttribute('aria-label') ?? ''];
+            fortes.push(...pistas);
+            textos.push(...pistas);
         } else {
-            textos.push(String(el.textContent ?? '').slice(0, 120));
+            const texto = String(el.textContent ?? '').slice(0, 120);
+            if (TEM_AVISO.test(texto)) fortes.push(texto);
+            textos.push(texto);
         }
     });
-    const pistas = textos.map((t) => t.trim()).filter(Boolean);
-    for (const [motivo, regra] of REGRAS_TEXTO) {
-        if (pistas.some((p) => regra.test(p))) return motivo;
+    for (const lista of [fortes, textos]) {
+        const pistas = lista.map((t) => t.trim()).filter(Boolean);
+        for (const [motivo, regra] of REGRAS_TEXTO) {
+            if (pistas.some((p) => regra.test(p))) return motivo;
+        }
     }
     return null;
 }
@@ -156,8 +171,8 @@ export function mensagemDoMotivoCartao(motivo, pix = 'pague no Pix') {
         case 'numero': return `Número do cartão incompleto ou inválido. Corrija ou ${pix}.`;
         case 'validade': return `Data de validade inválida. Confira o mês e o ano ou ${pix}.`;
         case 'cvv': return `Código de segurança (CVV) incompleto. Confira os números no verso do cartão ou ${pix}.`;
-        case 'nome': return `Nome do titular em branco. Escreva o nome como está no cartão ou ${pix}.`;
-        case 'documento': return `CPF do titular inválido. Confira o CPF do dono do cartão ou ${pix}.`;
+        case 'nome': return `Confira o nome do titular: escreva só letras, igual está impresso no cartão, ou ${pix}.`;
+        case 'documento': return `Preencha o CPF do dono do cartão no campo Documento do titular (logo abaixo do nome) ou ${pix}.`;
         case 'bin': return `Este cartão não é aceito como crédito. Use outro cartão de crédito ou ${pix}.`;
         case 'parcelas': return `Escolha em quantas parcelas pagar ou ${pix}.`;
         case 'nao_carregou': return `O formulário do cartão não carregou. Atualize a página ou ${pix}.`;

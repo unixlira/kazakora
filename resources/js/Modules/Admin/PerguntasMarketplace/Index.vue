@@ -41,9 +41,9 @@ const LIMITE = 2000;
 
 const ABAS = [
     ['perguntas', 'Perguntas dos anúncios', 'fas fa-comment-dots', 'pra você'],
-    ['chat-shopee', 'Chat da Shopee', 'fas fa-bag-shopping', 'não lidas'],
-    ['chat-amazon', 'Amazon', 'fab fa-amazon', 'não lidas'],
-    ['chat-tiktok', 'TikTok Shop', 'fab fa-tiktok', 'não lidas'],
+    ['chat-shopee', 'Chat da Shopee', 'fas fa-bag-shopping', 'não vistas'],
+    ['chat-amazon', 'Amazon', 'fab fa-amazon', 'não vistas'],
+    ['chat-tiktok', 'TikTok Shop', 'fab fa-tiktok', 'não vistas'],
 ];
 const trocarAba = (aba) => router.get('/admin/perguntas-marketplace', aba === 'perguntas' ? {} : { aba });
 

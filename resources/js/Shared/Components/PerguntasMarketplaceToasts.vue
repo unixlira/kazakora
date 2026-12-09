@@ -67,8 +67,8 @@ function receber(data) {
 
     if (page.props.sidebarBadges) {
         page.props.sidebarBadges.perguntasMkplace = data.total;
-        // Menu: perguntas pra você + chat da Shopee não lido (aba da mesma tela).
-        page.props.sidebarBadges.atendimentoMkplace = data.total + (page.props.sidebarBadges.shopeeChatNaoLidas ?? 0);
+        // Menu: perguntas pra você + conversas não vistas (Shopee, Amazon e TikTok Shop).
+        page.props.sidebarBadges.atendimentoMkplace = data.total + (page.props.sidebarBadges.chatsMkplaceNaoVistas ?? 0);
     }
     if (firstRun) return;
 

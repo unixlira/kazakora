@@ -18,7 +18,7 @@ const props = defineProps({
     limiteTexto: { type: Number, default: 1000 },
 });
 
-const FILTROS = [['todas', 'Todas'], ['nao_lidas', 'Não lidas']];
+const FILTROS = [['todas', 'Todas'], ['nao_lidas', 'Não vistas']];
 const termo = ref(props.busca);
 const texto = ref('');
 const enviando = ref(false);
@@ -29,7 +29,9 @@ const iniciais = (c) => (c.comprador || '?').replace(/[^\p{L}\p{N} ._-]/gu, '').
 
 const consulta = (extra = {}) => ({ aba: 'chat-shopee', filtro: props.filtro, busca: termo.value || undefined, conversa: props.selecionada?.id, ...extra });
 const ir = (extra) => router.get('/admin/perguntas-marketplace', consulta(extra), { preserveState: true, preserveScroll: true, replace: true, only: ['chat', 'abas', 'sidebarBadges'] });
-const abrir = (c) => { texto.value = ''; ir({ conversa: c.id }); };
+// Abrir a conversa é visita completa (sem only): o servidor marca como vista.
+// O recarregar de 30 s é parcial e não marca nada (09/12/2026).
+const abrir = (c) => { texto.value = ''; router.get('/admin/perguntas-marketplace', consulta({ conversa: c.id }), { preserveState: true, preserveScroll: true, replace: true }); };
 const recarregar = () => router.reload({ only: ['chat', 'abas', 'sidebarBadges'], preserveScroll: true });
 
 const descer = async () => { await nextTick(); if (fio.value) fio.value.scrollTop = fio.value.scrollHeight; };
@@ -69,13 +71,28 @@ const enviar = async () => {
     }
 };
 
-const marcarLida = async () => {
+// "Marcar como vista" (09/12/2026): só no admin, nada vai para o marketplace.
+const marcarVista = async () => {
     try {
-        await chamar(`/admin/chat-shopee/${props.selecionada.id}/lida`);
-        notifySuccess('Marcada como lida na Shopee.');
+        await chamar(`/admin/chat-shopee/${props.selecionada.id}/vista`);
+        notifySuccess('Marcada como vista.');
         recarregar();
     } catch (e) {
         notifyError(e.message);
+    }
+};
+
+const marcandoTodas = ref(false);
+const marcarTodasVistas = async () => {
+    marcandoTodas.value = true;
+    try {
+        const r = await chamar('/admin/chat-marketplace/vistas', { canal: 'shopee' });
+        notifySuccess(r.marcadas ? `${r.marcadas} conversa(s) marcada(s) como vista(s).` : 'Nada novo para marcar.');
+        recarregar();
+    } catch (e) {
+        notifyError(e.message);
+    } finally {
+        marcandoTodas.value = false;
     }
 };
 
@@ -92,6 +109,11 @@ const sincronizadaHa = computed(() => (props.ultimaSincronizacao ? dataHora(prop
                 :class="filtro === k ? (k === 'nao_lidas' ? 'bg-red-500 text-white' : 'bg-primary text-white') : 'bg-[var(--surface-muted)] text-slate-600 dark:text-slate-300'"
                 @click="ir({ filtro: k, conversa: undefined })">
                 {{ rotulo }} <span class="opacity-75">{{ contagem[k] ?? 0 }}</span>
+            </button>
+            <button v-if="contagem.nao_lidas" type="button" :disabled="marcandoTodas"
+                class="whitespace-nowrap rounded-full border border-[var(--surface-border)] px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-[var(--surface-muted)] disabled:opacity-50 dark:text-slate-300"
+                @click="marcarTodasVistas">
+                <i class="fas mr-1" :class="marcandoTodas ? 'fa-circle-notch animate-spin' : 'fa-check-double'"></i>Marcar todas como vistas
             </button>
             <form class="relative ml-auto w-full sm:w-72" @submit.prevent="ir({ conversa: undefined })">
                 <i class="fas fa-magnifying-glass absolute left-3 top-1/2 -translate-y-1/2 text-xs text-slate-400"></i>
@@ -137,8 +159,8 @@ const sincronizadaHa = computed(() => (props.ultimaSincronizacao ? dataHora(prop
                             <p class="truncate font-semibold">{{ selecionada.comprador || 'Cliente Shopee' }}</p>
                             <p class="text-xs text-slate-400">Última mensagem em {{ dataHora(selecionada.ultima_em) }}</p>
                         </div>
-                        <button v-if="selecionada.nao_lidas" type="button" class="rounded-lg border border-[var(--surface-border)] px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-[var(--surface-muted)] dark:text-slate-300" @click="marcarLida">
-                            <i class="fas fa-check-double mr-1"></i>Marcar como lida
+                        <button v-if="selecionada.nao_lidas" type="button" class="rounded-lg border border-[var(--surface-border)] px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-[var(--surface-muted)] dark:text-slate-300" @click="marcarVista">
+                            <i class="fas fa-eye mr-1"></i>Marcar como vista
                         </button>
                     </header>
 

@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Modules\Marketplace\Models\MarketplaceChatConversa;
 use App\Modules\Marketplace\Models\MarketplaceChatMensagem;
+use App\Modules\Marketplace\Models\ShopeeChatConversa;
 use App\Modules\Marketplace\Support\AmazonMensagensService;
 use App\Modules\Marketplace\Support\TikTokShopChatService;
 use App\Services\TikTokShop\TikTokShopClient;
@@ -52,10 +53,16 @@ class MarketplaceChatController extends Controller
         $busca = trim((string) $request->query('busca', ''));
 
         $base = fn () => MarketplaceChatConversa::query()->doCanal($canal);
+
+        // Abrir a conversa (clique na lista ou link direto) marca como vista.
+        if (self::abriuConversa($request)) {
+            $base()->find((int) $request->query('conversa'))?->marcarVista($request->user()?->id);
+        }
+
         $conversas = $base()
             ->when($filtro === 'nao_lidas', fn ($q) => $q->comNaoLidas())
             ->when($busca !== '', fn ($q) => $q->where(fn ($w) => $w->where('comprador_nome', 'like', "%{$busca}%")->orWhere('pedido_numero', 'like', "%{$busca}%")->orWhere('ultima_mensagem_texto', 'like', "%{$busca}%")))
-            ->orderByRaw('nao_lidas > 0 desc')
+            ->orderByRaw(MarketplaceChatConversa::ordemNaoVistasPrimeiro())
             ->orderByDesc('ultima_mensagem_em')->orderByDesc('id')
             ->limit(200)
             ->get();
@@ -116,6 +123,9 @@ class MarketplaceChatController extends Controller
             return response()->json(['message' => ($amazon ? 'O e-mail não saiu: ' : 'O TikTok recusou a mensagem: ').Str::limit($e->getMessage(), 200)], 422);
         }
 
+        // Quem respondeu viu a conversa.
+        $conversa->refresh()->marcarVista($request->user()->id);
+
         return response()->json(['ok' => true]);
     }
 
@@ -132,6 +142,46 @@ class MarketplaceChatController extends Controller
         }
 
         return response()->json(['ok' => true]);
+    }
+
+    /**
+     * Abriu uma conversa de verdade: veio ?conversa= numa visita normal. O
+     * recarregar de 30 s da aba é parcial (X-Inertia-Partial-Data) e não marca,
+     * para uma tela esquecida aberta não engolir mensagem nova.
+     */
+    public static function abriuConversa(Request $request): bool
+    {
+        return (int) $request->query('conversa') > 0 && ! $request->hasHeader('X-Inertia-Partial-Data');
+    }
+
+    /** "Marcar como vista": só no admin, não manda nada para a Amazon nem para o TikTok. */
+    public function vista(Request $request, string $canal, MarketplaceChatConversa $conversa): JsonResponse
+    {
+        abort_unless($conversa->canal === $canal, 404);
+        $conversa->marcarVista($request->user()->id);
+
+        return response()->json(['ok' => true]);
+    }
+
+    /**
+     * "Marcar todas como vistas". canal = shopee, amazon ou tiktok_shop (só a
+     * aba); sem canal, todas as conversas de marketplace. Só interno.
+     */
+    public function todasVistas(Request $request): JsonResponse
+    {
+        $canal = $request->input('canal') ?: null;
+        abort_unless($canal === null || in_array($canal, ['shopee', ...MarketplaceChatConversa::CANAIS], true), 422, 'Canal desconhecido.');
+        $userId = $request->user()->id;
+        $total = 0;
+
+        if ($canal === null || $canal === 'shopee') {
+            $total += ShopeeChatConversa::marcarTodasVistas(ShopeeChatConversa::query(), $userId);
+        }
+        if ($canal !== 'shopee') {
+            $total += MarketplaceChatConversa::marcarTodasVistas(MarketplaceChatConversa::query()->when($canal, fn ($q) => $q->doCanal($canal)), $userId);
+        }
+
+        return response()->json(['ok' => true, 'marcadas' => $total]);
     }
 
     /** Abre a autorização da loja no TikTok Shop (só administrador). */
@@ -173,7 +223,7 @@ class MarketplaceChatController extends Controller
             'avatar' => $c->comprador_avatar,
             'pedido' => $c->pedido_numero,
             'assunto' => $c->assunto,
-            'nao_lidas' => $c->nao_lidas,
+            'nao_lidas' => $c->naoVistas(),
             'ultima' => $c->ultima_mensagem_texto,
             'ultima_do_cliente' => $c->ultima_do_cliente,
             'ultima_em' => $c->ultima_mensagem_em?->toIso8601String(),

@@ -38,10 +38,15 @@ class ShopeeChatController extends Controller
         $filtro = in_array($request->query('filtro'), self::FILTROS, true) ? $request->query('filtro') : 'todas';
         $busca = trim((string) $request->query('busca', ''));
 
+        // Abrir a conversa (clique na lista ou link direto) marca como vista.
+        if (MarketplaceChatController::abriuConversa($request)) {
+            ShopeeChatConversa::query()->find((int) $request->query('conversa'))?->marcarVista($request->user()?->id);
+        }
+
         $conversas = ShopeeChatConversa::query()
             ->when($filtro === 'nao_lidas', fn ($q) => $q->comNaoLidas())
             ->when($busca !== '', fn ($q) => $q->where(fn ($w) => $w->where('comprador_nome', 'like', "%{$busca}%")->orWhere('ultima_mensagem_texto', 'like', "%{$busca}%")))
-            ->orderByRaw('nao_lidas > 0 desc')
+            ->orderByRaw(ShopeeChatConversa::ordemNaoVistasPrimeiro())
             ->orderByDesc('ultima_mensagem_em')->orderByDesc('id')
             ->limit(200)
             ->get();
@@ -95,6 +100,17 @@ class ShopeeChatController extends Controller
             return response()->json(['message' => 'A Shopee recusou a mensagem: '.$e->getMessage()], 422);
         }
 
+        // Quem respondeu viu a conversa.
+        $conversa->refresh()->marcarVista($request->user()->id);
+
+        return response()->json(['ok' => true]);
+    }
+
+    /** "Marcar como vista": só no admin, não manda nada para a Shopee. */
+    public function vista(Request $request, ShopeeChatConversa $conversa): JsonResponse
+    {
+        $conversa->marcarVista($request->user()->id);
+
         return response()->json(['ok' => true]);
     }
 
@@ -115,7 +131,7 @@ class ShopeeChatController extends Controller
             'id' => $c->id,
             'comprador' => $c->comprador_nome,
             'avatar' => $c->comprador_avatar,
-            'nao_lidas' => $c->nao_lidas,
+            'nao_lidas' => $c->naoVistas(),
             'ultima' => $c->ultima_mensagem_texto,
             'ultima_do_cliente' => $c->ultima_do_cliente,
             'ultima_em' => $c->ultima_mensagem_em?->toIso8601String(),

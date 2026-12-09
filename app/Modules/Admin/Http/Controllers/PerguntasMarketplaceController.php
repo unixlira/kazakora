@@ -42,26 +42,32 @@ class PerguntasMarketplaceController extends Controller
 
     public function index(Request $request): Response
     {
-        $abas = [
+        // Contadores das abas. Calculados depois dos dados da aba de chat,
+        // porque abrir uma conversa a marca como vista (09/12/2026).
+        $abas = fn () => [
             'perguntas' => MercadoLivrePergunta::query()->aguardandoHumano()->count(),
             'chat-shopee' => rescue(fn () => ShopeeChatConversa::query()->comNaoLidas()->count(), 0, false),
         ] + MarketplaceChatController::naoLidasPorAba();
 
         // Abas Amazon e TikTok Shop (2026-10-25): mesmo formato do chat da Shopee.
         if ($canalChat = MarketplaceChatController::ABAS[$request->query('aba')] ?? null) {
+            $chatMarketplace = MarketplaceChatController::dados($request, $canalChat);
+
             return Inertia::render('Admin/PerguntasMarketplace/Index', [
                 'aba' => $request->query('aba'),
-                'abas' => $abas,
-                'chatMarketplace' => MarketplaceChatController::dados($request, $canalChat),
+                'abas' => $abas(),
+                'chatMarketplace' => $chatMarketplace,
                 'perguntas' => [],
             ]);
         }
 
         if ($request->query('aba') === 'chat-shopee') {
+            $chat = ShopeeChatController::dados($request);
+
             return Inertia::render('Admin/PerguntasMarketplace/Index', [
                 'aba' => 'chat-shopee',
-                'abas' => $abas,
-                'chat' => ShopeeChatController::dados($request),
+                'abas' => $abas(),
+                'chat' => $chat,
                 'perguntas' => [],
             ]);
         }
@@ -90,7 +96,7 @@ class PerguntasMarketplaceController extends Controller
 
         return Inertia::render('Admin/PerguntasMarketplace/Index', [
             'aba' => 'perguntas',
-            'abas' => $abas,
+            'abas' => $abas(),
             'perguntas' => $perguntas->map(fn (MercadoLivrePergunta $p) => $this->linha($p, $produtos, $atendentes))->values(),
             'filtro' => $filtro,
             'busca' => $busca,

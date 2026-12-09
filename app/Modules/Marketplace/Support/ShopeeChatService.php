@@ -66,7 +66,7 @@ class ShopeeChatService
 
         // Já lida no app da Shopee: zera o contador local. Só com a lista completa.
         if ($naoLidasCompleta) {
-            ShopeeChatConversa::query()->comNaoLidas()->whereNotIn('conversation_id', $naoLidasIds)->update(['nao_lidas' => 0]);
+            ShopeeChatConversa::query()->naoLidasNoMarketplace()->whereNotIn('conversation_id', $naoLidasIds)->update(['nao_lidas' => 0]);
         }
 
         // 2) Mensagens das conversas com novidade, não lidas primeiro.

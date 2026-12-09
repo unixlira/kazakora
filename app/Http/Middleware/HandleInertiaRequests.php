@@ -150,7 +150,9 @@ class HandleInertiaRequests extends Middleware
                     'shopeeChatNaoLidas' => $shopeeChatNaoLidas = rescue(fn () => \App\Modules\Marketplace\Models\ShopeeChatConversa::query()->comNaoLidas()->count(), 0, false),
                     // Item Perguntas MK Place do menu: perguntas pra você + chats não lidos
                     // (Shopee, Amazon e TikTok Shop).
-                    'atendimentoMkplace' => $perguntasMkplace + $shopeeChatNaoLidas + array_sum(\App\Modules\Admin\Http\Controllers\MarketplaceChatController::naoLidasPorAba()),
+                    // Só conversas ainda não vistas pela equipe ("Marcar como vista", 09/12/2026).
+                    'chatsMkplaceNaoVistas' => $chatsMkplace = $shopeeChatNaoLidas + array_sum(\App\Modules\Admin\Http\Controllers\MarketplaceChatController::naoLidasPorAba()),
+                    'atendimentoMkplace' => $perguntasMkplace + $chatsMkplace,
                     'whatsappNaoLidas' => rescue(fn () => \App\Modules\WhatsApp\Models\WhatsAppConversation::query()->where('unread_count', '>', 0)->count(), 0, false),
                 ]
                 : [],

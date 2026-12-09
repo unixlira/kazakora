@@ -1192,6 +1192,10 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
         Route::post('chat-shopee/{conversa}/lida', [\App\Modules\Admin\Http\Controllers\ShopeeChatController::class, 'lida'])->whereNumber('conversa')->name('chat-shopee.lida');
         // Abas Amazon e TikTok Shop de Perguntas MK Place (2026-10-25). Enviar só por ação do atendente.
         Route::post('chat-marketplace/{canal}/{conversa}/mensagens', [\App\Modules\Admin\Http\Controllers\MarketplaceChatController::class, 'enviar'])->whereIn('canal', ['amazon', 'tiktok_shop'])->whereNumber('conversa')->middleware('throttle:30,1')->name('chat-marketplace.enviar');
+        // "Marcar como vista" (09/12/2026): só interno, não chama a API do marketplace.
+        Route::post('chat-shopee/{conversa}/vista', [\App\Modules\Admin\Http\Controllers\ShopeeChatController::class, 'vista'])->whereNumber('conversa')->name('chat-shopee.vista');
+        Route::post('chat-marketplace/{canal}/{conversa}/vista', [\App\Modules\Admin\Http\Controllers\MarketplaceChatController::class, 'vista'])->whereIn('canal', ['amazon', 'tiktok_shop'])->whereNumber('conversa')->name('chat-marketplace.vista');
+        Route::post('chat-marketplace/vistas', [\App\Modules\Admin\Http\Controllers\MarketplaceChatController::class, 'todasVistas'])->name('chat-marketplace.vistas');
         Route::post('chat-marketplace/{canal}/{conversa}/lida', [\App\Modules\Admin\Http\Controllers\MarketplaceChatController::class, 'lida'])->whereIn('canal', ['amazon', 'tiktok_shop'])->whereNumber('conversa')->name('chat-marketplace.lida');
         // Perguntas MK Place (pedido 2026-10-20): Manuela atende, humano assume quando precisa.
         Route::get('perguntas-marketplace', [\App\Modules\Admin\Http\Controllers\PerguntasMarketplaceController::class, 'index'])->name('perguntas-marketplace.index');

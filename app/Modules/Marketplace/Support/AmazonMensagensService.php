@@ -133,6 +133,8 @@ class AmazonMensagensService
             $conversa->fill(['ultima_mensagem_texto' => Str::limit($texto, 300), 'ultima_do_cliente' => true, 'ultima_mensagem_em' => $quando]);
         }
         $conversa->nao_lidas = (int) $conversa->nao_lidas + 1;
+        // Mensagem nova volta a acender o alerta mesmo se o e-mail vier com data antiga ("vista", 09/12/2026).
+        $conversa->visto_ate = null;
         $conversa->save();
 
         $conversa->mensagens()->create([

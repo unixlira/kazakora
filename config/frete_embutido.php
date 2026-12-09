@@ -102,5 +102,9 @@ return [
     // KZ-TRAVESSEIRO-CERVICAL-BORBOLETA(-KIT2) = Travesseiro e kit 2, preço igual em qualquer CEP
     // (na produção já vai pelo id 515 em produtos_sem_frete; pelo SKU vale também no homolog,
     // onde o id é 610/611). Pedido de 07/12/2026 para ver a página nova no homolog.
-    'skus_preco_fixo' => ['FK-KIT-COMPRESSOR-REPARO-CATRACA', 'FK-KIT-MACACO-ELET-5T', '344-BOMBAAR-4EM1', 'KZ-TRAVESSEIRO-CERVICAL-BORBOLETA', 'KZ-TRAVESSEIRO-CERVICAL-BORBOLETA-KIT2'],
+    'skus_preco_fixo' => ['FK-KIT-COMPRESSOR-REPARO-CATRACA', 'FK-KIT-MACACO-ELET-5T', '344-BOMBAAR-4EM1', 'KZ-TRAVESSEIRO-CERVICAL-BORBOLETA', 'KZ-TRAVESSEIRO-CERVICAL-BORBOLETA-KIT2',
+        // Kit Herói Aranha (pedido do Lira 09/12/2026): R$ 219,90 com frete grátis em todo tamanho e CEP
+        // (vem direto do fornecedor, a loja não paga Correios).
+        'KZ-KIT-HEROI-ARANHA', 'KZ-KIT-HEROI-ARANHA-100', 'KZ-KIT-HEROI-ARANHA-110', 'KZ-KIT-HEROI-ARANHA-120', 'KZ-KIT-HEROI-ARANHA-130', 'KZ-KIT-HEROI-ARANHA-140', 'KZ-KIT-HEROI-ARANHA-150', 'KZ-KIT-HEROI-ARANHA-160', 'KZ-KIT-HEROI-ARANHA-170', 'KZ-KIT-HEROI-ARANHA-180', 'KZ-KIT-HEROI-ARANHA-190',
+    ],
 ];

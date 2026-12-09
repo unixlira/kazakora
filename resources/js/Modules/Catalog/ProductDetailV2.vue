@@ -681,6 +681,12 @@ const comBrinde = (o) => (o && (o.tipo === 'livros' || /presente em dobro|brinde
 // cadastrado, o quadro não mostra a imagem dos tablets nem os títulos dos livros, só o título e o texto do cadastro.
 const soBrindeEspecial = computed(() => Boolean(anuncio.value?.comparativo?.quadro_brinde?.titulo));
 // Garantia perto do botão de compra (comparativo.garantia_compra, texto simples do cadastro; travesseiro 09/12/2026).
+// O que vem na caixa e tabela de medidas (Kit Herói Aranha, 09/12/2026), do cadastro do anúncio.
+const naCaixa = computed(() => (anuncio.value?.comparativo?.na_caixa?.itens?.length ? anuncio.value.comparativo.na_caixa : null));
+const tabelaMedidas = computed(() => {
+    const tabela = anuncio.value?.comparativo?.tabela_medidas;
+    return tabela?.colunas?.length && tabela?.linhas?.length ? tabela : null;
+});
 const garantiaCompra = computed(() => (typeof anuncio.value?.comparativo?.garantia_compra === 'string' ? anuncio.value.comparativo.garantia_compra.trim() : '') || null);
 const oferta = computed(() => comBrinde(ofertaNoAr(anuncio.value?.comparativo?.oferta) ?? ofertaPadraoComFrete()));
 // Fotos do "Por que escolher": comparativo.imagens[linha] = [foto da solução comum, foto com o produto].
@@ -1550,6 +1556,40 @@ const escolherKit = (kit, rolar = false) => {
                                     </div>
                                 </article>
 
+                                <!-- O que vem na caixa (Kit Herói Aranha, 09/12/2026): comparativo.na_caixa =
+                                     {titulo, itens: [{nome, detalhe, brinde}]}; brinde = true põe o selo "Brinde" ao lado. -->
+                                <div v-if="naCaixa" class="bloco-anuncio na-caixa" data-na-caixa>
+                                    <h3>{{ naCaixa.titulo || 'O que vem na caixa' }}</h3>
+                                    <ul>
+                                        <li v-for="(item, index) in naCaixa.itens" :key="index">
+                                            <i class="fas fa-circle-check" aria-hidden="true"></i>
+                                            <span><strong>{{ item.nome }}</strong><span v-if="item.brinde" class="na-caixa-brinde">Brinde</span><template v-if="item.detalhe">: {{ item.detalhe }}</template></span>
+                                        </li>
+                                    </ul>
+                                </div>
+
+                                <!-- Tabela de medidas (Kit Herói Aranha, 09/12/2026): comparativo.tabela_medidas =
+                                     {titulo, intro, colunas: [...], linhas: [[...]], nota}. No celular a tabela rola de lado
+                                     com a primeira coluna presa. -->
+                                <div v-if="tabelaMedidas" class="bloco-anuncio tabela-medidas" data-tabela-medidas>
+                                    <h3>{{ tabelaMedidas.titulo || 'Tabela de medidas' }}</h3>
+                                    <p v-if="tabelaMedidas.intro">{{ tabelaMedidas.intro }}</p>
+                                    <div class="tabela-medidas-rolagem" tabindex="0" role="region" :aria-label="tabelaMedidas.titulo || 'Tabela de medidas'">
+                                        <table>
+                                            <thead><tr><th v-for="(coluna, index) in tabelaMedidas.colunas" :key="index" scope="col">{{ coluna }}</th></tr></thead>
+                                            <tbody>
+                                                <tr v-for="(linha, index) in tabelaMedidas.linhas" :key="index">
+                                                    <template v-for="(celula, coluna) in linha" :key="coluna">
+                                                        <th v-if="coluna === 0" scope="row">{{ celula }}</th>
+                                                        <td v-else>{{ celula }}</td>
+                                                    </template>
+                                                </tr>
+                                            </tbody>
+                                        </table>
+                                    </div>
+                                    <p v-if="tabelaMedidas.nota" class="tabela-medidas-nota">{{ tabelaMedidas.nota }}</p>
+                                </div>
+
                                 <!-- "Por que escolher" e os benefícios num bloco só (pedido do Lira 14/11/2026, anotação da
                                      mentoria): cada linha põe lado a lado, também no celular, a solução comum (foto e X
                                      vermelho) e a solução com este produto (foto e sinal verde). Embaixo, os benefícios em
@@ -2185,6 +2225,17 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 .pd2 .beneficios i { color: #10b981; margin-top: 4px; }
 .pd2 .beneficios strong { color: var(--ink); }
 /* Dúvidas comuns em dropdown (14/11/2026): pergunta em negrito na cor do tema da página (--blue), resposta abre no toque. */
+.pd2 .na-caixa ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.pd2 .na-caixa li { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; line-height: 1.45; }
+.pd2 .na-caixa li > i { color: #16a34a; margin-top: 3px; }
+.pd2 .na-caixa-brinde { display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px; background: #dc2626; color: #fff; font-size: 11px; font-weight: 800; letter-spacing: .04em; text-transform: uppercase; vertical-align: 2px; }
+.pd2 .tabela-medidas-rolagem { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--line); border-radius: 12px; }
+.pd2 .tabela-medidas table { width: 100%; border-collapse: collapse; font-size: 14px; white-space: nowrap; }
+.pd2 .tabela-medidas th, .pd2 .tabela-medidas td { padding: 9px 12px; text-align: center; border-bottom: 1px solid var(--line); }
+.pd2 .tabela-medidas thead th { background: var(--blue); color: #fff; font-weight: 700; }
+.pd2 .tabela-medidas tbody th { position: sticky; left: 0; background: var(--card); font-weight: 800; }
+.pd2 .tabela-medidas tbody tr:nth-child(even) td { background: rgba(0, 0, 0, .03); }
+.pd2 .tabela-medidas-nota { margin-top: 8px; font-size: 13px; opacity: .8; }
 .pd2 .duvida { margin-top: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--card); overflow: hidden; }
 .pd2 .duvida summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 13px 14px; cursor: pointer; list-style: none; color: var(--blue); font-weight: 800; font-size: 15px; line-height: 1.35; }
 .pd2 .duvida summary i { flex: none; width: auto; font-size: 13px; color: var(--blue); transition: transform .2s; }

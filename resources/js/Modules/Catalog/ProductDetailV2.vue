@@ -1389,6 +1389,11 @@ const escolherKit = (kit, rolar = false) => {
                                 <li><span class="cor-laranja"><Icone nome="arrow-left-right" :tamanho="22" /></span>Troca fácil</li>
                                 <li><span class="cor-amarelo"><Icone nome="lock" :tamanho="22" /></span>Compra segura</li>
                             </ul>
+                            <!-- Garantia e aviso de entrega do conteúdo do anúncio, junto do preço e do botão de compra, antes do frete (travesseiro 09/12/2026). -->
+                            <div v-if="!brinquedo && (garantiaCompra || avisoEntrega)" class="perto-compra">
+                                <p v-if="avisoEntrega" class="perto-compra-item natal" data-aviso-entrega><i :class="['fa-solid', avisoEntrega.icone_fa || 'fa-truck-fast']" aria-hidden="true"></i><span><b v-if="avisoEntrega.titulo">{{ avisoEntrega.titulo }}</b> {{ avisoEntrega.texto }}</span></p>
+                                <p v-if="garantiaCompra" class="perto-compra-item" data-garantia-compra><i class="fa-solid fa-shield-heart" aria-hidden="true"></i><span>{{ garantiaCompra }}</span></p>
+                            </div>
                             <ul v-else class="fretefundo">
                                 <li>
                                     <span class="selo-icone carrinho"><i class="fas fa-truck-fast" aria-hidden="true"></i></span>
@@ -1442,11 +1447,6 @@ const escolherKit = (kit, rolar = false) => {
                             <!-- Selo de confiança e WhatsApp logo abaixo do botão de compra (pedido do Lira 05/12/2026). -->
                             <SeloConfianca :produto="product.nome_produto || selecionada.name" :mercado-pago="mercadoPago" origem="produto" />
                             <!-- Aviso de entrega do conteúdo da página (ex.: "Chega antes do Natal"), com data para sumir. -->
-                            <!-- Garantia e aviso de entrega do conteúdo do anúncio, logo abaixo do botão (travesseiro 09/12/2026). -->
-                            <div v-if="!brinquedo && (garantiaCompra || avisoEntrega)" class="perto-compra">
-                                <p v-if="avisoEntrega" class="perto-compra-item natal" data-aviso-entrega><i :class="['fa-solid', avisoEntrega.icone_fa || 'fa-truck-fast']" aria-hidden="true"></i><span><b v-if="avisoEntrega.titulo">{{ avisoEntrega.titulo }}</b> {{ avisoEntrega.texto }}</span></p>
-                                <p v-if="garantiaCompra" class="perto-compra-item" data-garantia-compra><i class="fa-solid fa-shield-heart" aria-hidden="true"></i><span>{{ garantiaCompra }}</span></p>
-                            </div>
                             <div v-if="brinquedo && avisoEntrega" class="pb-aviso" data-aviso-entrega>
                                 <span class="pb-aviso-ico" aria-hidden="true"><Icone :nome="avisoEntrega.icone || 'truck'" :tamanho="20" /></span>
                                 <p><b v-if="avisoEntrega.titulo">{{ avisoEntrega.titulo }}</b> {{ avisoEntrega.texto }}</p>
@@ -2118,7 +2118,7 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 .pd2 .promo-livros h2 { margin-bottom: 18px; }
 .pd2 .promo-livros.so-brinde { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
 .pd2 .brinde-especial-ico { display: grid; place-items: center; width: 96px; height: 96px; border-radius: 24px; background: #eefaf1; color: #21a346; font-size: 46px; }
-.pd2 .perto-compra { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 0; }
+.pd2 .perto-compra { display: flex; flex-direction: column; gap: 8px; margin: 0 0 12px; }
 .pd2 .perto-compra-item { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--soft); font-size: 14px; line-height: 1.35; color: var(--ink); }
 .pd2 .perto-compra-item i { flex: 0 0 auto; color: #21a346; font-size: 18px; }
 .pd2 .perto-compra-item.natal { border-color: #21a346; background: #eefaf1; }

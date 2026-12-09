@@ -3,6 +3,7 @@ import AppLayout from '@/Shared/Layouts/AppLayout.vue';
 import { Head, Link, router } from '@inertiajs/vue3';
 import { confirmDelete } from '@/Shared/notify';
 import { primaryImage } from '@/Shared/productCard';
+import { variacaoDoItem } from '@/Shared/variacaoDoItem';
 
 const props = defineProps({
     items: {
@@ -64,6 +65,7 @@ const removeItem = async (productId) => {
 
                         <div class="min-w-[180px] flex-1">
                             <Link :href="`/produtos/${item.product.slug}`" class="font-medium hover:text-store-accent hover:underline">{{ item.product.name }}</Link>
+                            <p v-if="variacaoDoItem(item.product)" class="text-sm text-store-fg-muted" data-variacao-item>{{ variacaoDoItem(item.product) }}</p>
                             <p class="text-sm text-store-fg-muted">{{ formatPrice(item.product.final_price) }}</p>
                         </div>
 

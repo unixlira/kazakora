@@ -167,8 +167,12 @@ export const aplicarKits = (opcoes, conteudo) => {
     const comId = itens.some((kit) => Number(kit?.id) > 0);
     if (!comId && itens.length !== ordem.length) return opcoes;
     const porId = new Map(comId ? itens.filter((kit) => Number(kit?.id) > 0).map((kit) => [Number(kit.id), kit]) : ordem.map((opcao, i) => [opcao.id, itens[i]]));
+    // Mesmo kit em outra cor (pedido do Lira 09/12/2026, livro rosa e azul): a variação da cor nova
+    // não tem kit próprio no conteúdo e usa o da irmã com o mesmo nome de variação.
+    const porNome = new Map();
+    opcoes.forEach((opcao) => { if (porId.has(opcao.id)) porNome.set(chaveDoKit(opcao), porId.get(opcao.id)); });
     return opcoes.map((opcao) => {
-        const kit = porId.get(opcao.id) ?? {};
+        const kit = porId.get(opcao.id) ?? porNome.get(chaveDoKit(opcao)) ?? {};
         return {
             ...opcao,
             kit_nome: semEmoji(kit.nome ?? '') || null,
@@ -192,4 +196,42 @@ export const aplicarKits = (opcoes, conteudo) => {
 export const acrescimoDoKit = (variante, opcoes) => {
     const base = ordenarKits(opcoes)[0];
     return base && base.id !== variante.id ? Math.round((precoDoKit(variante) - precoDoKit(base)) * 100) / 100 : 0;
+};
+
+/**
+ * Cor do livro dentro do cartão do kit (pedido do Lira 09/12/2026: "comprei rosa e azul, dentro do card
+ * pode escolher"). Cada cor é uma variação de verdade (SKU, estoque e composição próprios, para a
+ * separação e a nota saberem a cor); variações com o MESMO nome de variação e cores diferentes viram
+ * um cartão só, com as bolinhas de cor. O cartão mostra a cor escolhida (ou a primeira com estoque).
+ */
+export const chaveDoKit = (variante) => nomeDoKit(variante).toLowerCase().replace(/\s+/g, ' ');
+const COR_SEM_ESCOLHA = /^(|sortido|sortida|variad[oa]s?)$/i;
+const HEX_DAS_CORES = { amarelo: '#FACC15', rosa: '#F48FB1', azul: '#2997DE', verde: '#22A050', vermelho: '#E53935', roxo: '#8E44AD', lilas: '#B39DDB', preto: '#1F2937', branco: '#F8FAFC', laranja: '#F58220', cinza: '#9CA3AF' };
+const semAcento = (texto) => String(texto ?? '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
+export const hexDaCor = (cor) => HEX_DAS_CORES[semAcento(cor).split(/\s+/)[0]] ?? '#D1D5DB';
+
+export const agruparCores = (opcoes, escolhidaId = null) => {
+    const grupos = new Map();
+    opcoes.forEach((opcao) => {
+        const chave = chaveDoKit(opcao);
+        if (!grupos.has(chave)) grupos.set(chave, []);
+        grupos.get(chave).push(opcao);
+    });
+    const saida = [];
+    grupos.forEach((membros) => {
+        const cores = new Set(membros.map((m) => semAcento(m.color)));
+        // Só vira cartão com cores quando cada variação do grupo tem uma cor própria e escolhível.
+        if (membros.length < 2 || cores.size !== membros.length || membros.some((m) => COR_SEM_ESCOLHA.test(semAcento(m.color)))) {
+            saida.push(...membros);
+            return;
+        }
+        const ordem = [...membros].sort((a, b) => a.id - b.id);
+        const atual = ordem.find((m) => m.id === escolhidaId) ?? ordem.find((m) => Number(m.stock) > 0) ?? ordem[0];
+        saida.push({
+            ...atual,
+            kit_cor: String(atual.color).trim(),
+            kit_cores: ordem.map((m) => ({ id: m.id, cor: String(m.color).trim(), hex: hexDaCor(m.color), stock: Number(m.stock) || 0, variante: m })),
+        });
+    });
+    return saida;
 };

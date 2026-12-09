@@ -98,6 +98,22 @@ class MarketplaceChatTest extends TestCase
         $this->assertSame(2, $c->mensagens()->count());
     }
 
+    public function test_email_novo_da_amazon_volta_a_contar_depois_de_vista_mesmo_com_data_antiga(): void
+    {
+        $servico = app(AmazonMensagensService::class);
+        $servico->registrar(EmailLido::de($this->emailAmazon()));
+        $c = MarketplaceChatConversa::sole();
+
+        $c->marcarVista();
+        $this->assertSame(0, MarketplaceChatConversa::query()->comNaoLidas()->count());
+
+        // Mesmo Date: do primeiro e-mail (não é mais novo que a última mensagem).
+        $servico->registrar(EmailLido::de($this->emailAmazon('msg-2@amazon', 'Alguém aí?')));
+
+        $this->assertSame(1, MarketplaceChatConversa::query()->comNaoLidas()->count());
+        $this->assertSame(1, $c->fresh()->naoVistas());
+    }
+
     public function test_email_que_nao_e_de_comprador_e_ignorado(): void
     {
         $cru = str_replace(self::COMPRADOR, 'donotreply@amazon.com.br', $this->emailAmazon());

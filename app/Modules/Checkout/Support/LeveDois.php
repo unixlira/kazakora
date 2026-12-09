@@ -141,6 +141,9 @@ class LeveDois
 
     private static function calcular(Product $produto): ?float
     {
+        if (in_array((int) $produto->id, (array) config('leve_dois.fora', []), true)) {
+            return null;
+        }
         $custo = self::custo($produto);
         $normal = $produto->precoSemOferta();
         if ($custo <= 0 || $normal <= 0) {

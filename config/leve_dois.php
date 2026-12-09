@@ -26,5 +26,10 @@ return [
     // caso da Oferta do Dia (ofertas.frete_estimado, R$ 25), aplicado a cada
     // kg a mais na caixa — bem acima do que os Correios cobram por 1 kg a
     // mais, inclusive no Norte. Produto pesado fica caro e sai da promoção.
+    // Produtos fora do "Compre 1, o 2º sai por R$ X" (ids separados por vírgula). Travesseiro 515/516
+    // (Lira 09/12/2026): o Kit Casal da página já dá o 2º por R$ 100,00; o cupom do dia mostrava
+    // um 2º mais caro (R$ 176,90) no checkout e a conta do cliente não fechava.
+    'fora' => array_values(array_filter(array_map('intval', explode(',', (string) env('LEVE2_FORA', '515,516'))))),
+
     'frete_por_kg' => env('LEVE2_FRETE_POR_KG') !== null ? (float) env('LEVE2_FRETE_POR_KG') : null,
 ];

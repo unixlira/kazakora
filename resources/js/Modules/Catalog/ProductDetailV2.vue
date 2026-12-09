@@ -677,6 +677,11 @@ const nomeBrinde = computed(() => anuncio.value?.comparativo?.brinde_nome || 'BR
 const comBrinde = (o) => (o && (o.tipo === 'livros' || /presente em dobro|brinde|livros? digita/i.test(o.titulo || ''))
     ? { ...o, titulo: `Brinde incluso: ${nomeBrinde.value}` }
     : o);
+// Quadro do brinde só como "BRINDE ESPECIAL" (regra do Lira, travesseiro 09/12/2026): com comparativo.quadro_brinde
+// cadastrado, o quadro não mostra a imagem dos tablets nem os títulos dos livros, só o título e o texto do cadastro.
+const soBrindeEspecial = computed(() => Boolean(anuncio.value?.comparativo?.quadro_brinde?.titulo));
+// Garantia perto do botão de compra (comparativo.garantia_compra, texto simples do cadastro; travesseiro 09/12/2026).
+const garantiaCompra = computed(() => (typeof anuncio.value?.comparativo?.garantia_compra === 'string' ? anuncio.value.comparativo.garantia_compra.trim() : '') || null);
 const oferta = computed(() => comBrinde(ofertaNoAr(anuncio.value?.comparativo?.oferta) ?? ofertaPadraoComFrete()));
 // Fotos do "Por que escolher": comparativo.imagens[linha] = [foto da solução comum, foto com o produto].
 // Sem foto cadastrada, o quadro aparece só com o ícone e o texto.
@@ -1095,8 +1100,11 @@ const contagemBf = computed(() => {
 const cartaoBfCupom = computed(() => (brinquedo.value && cupomBf.value && !cupomSecundario.value && contagemBf.value ? cupomBf.value : null));
 // Aviso de entrega do conteúdo da página (pagina_brinquedo.avisos, 29/11/2026): o primeiro ainda no prazo
 // ("ate" = último dia, inclusive, horário de Brasília). Passou a data, some sozinho.
+// Fora da página de brinquedo, os avisos vêm do conteúdo do anúncio (comparativo.avisos, mesmo formato; travesseiro
+// 09/12/2026: "Chega antes do Natal: peça até 15/12").
 const avisoEntrega = computed(() => {
-    const lista = Array.isArray(props.paginaBrinquedo?.avisos) ? props.paginaBrinquedo.avisos : [];
+    const doConteudo = brinquedo.value ? props.paginaBrinquedo?.avisos : anuncio.value?.comparativo?.avisos;
+    const lista = Array.isArray(doConteudo) ? doConteudo : [];
     return lista.find((a) => a?.texto && (!a.ate || Date.parse(`${a.ate}T23:59:59-03:00`) > agora.value)) ?? null;
 });
 // Botões das seções (pedido do Lira 25/11/2026, como na Plopp): na página de brinquedo a tela para
@@ -1498,6 +1506,11 @@ const escolherKit = (kit, rolar = false) => {
                             <!-- Selo de confiança e WhatsApp logo abaixo do botão de compra (pedido do Lira 05/12/2026). -->
                             <SeloConfianca :produto="product.nome_produto || selecionada.name" :mercado-pago="mercadoPago" origem="produto" />
                             <!-- Aviso de entrega do conteúdo da página (ex.: "Chega antes do Natal"), com data para sumir. -->
+                            <!-- Garantia e aviso de entrega do conteúdo do anúncio, logo abaixo do botão (travesseiro 09/12/2026). -->
+                            <div v-if="!brinquedo && (garantiaCompra || avisoEntrega)" class="perto-compra">
+                                <p v-if="avisoEntrega" class="perto-compra-item natal" data-aviso-entrega><i :class="['fa-solid', avisoEntrega.icone_fa || 'fa-truck-fast']" aria-hidden="true"></i><span><b v-if="avisoEntrega.titulo">{{ avisoEntrega.titulo }}</b> {{ avisoEntrega.texto }}</span></p>
+                                <p v-if="garantiaCompra" class="perto-compra-item" data-garantia-compra><i class="fa-solid fa-shield-heart" aria-hidden="true"></i><span>{{ garantiaCompra }}</span></p>
+                            </div>
                             <div v-if="brinquedo && avisoEntrega" class="pb-aviso" data-aviso-entrega>
                                 <span class="pb-aviso-ico" aria-hidden="true"><Icone :nome="avisoEntrega.icone || 'truck'" :tamanho="20" /></span>
                                 <p><b v-if="avisoEntrega.titulo">{{ avisoEntrega.titulo }}</b> {{ avisoEntrega.texto }}</p>
@@ -1686,15 +1699,17 @@ const escolherKit = (kit, rolar = false) => {
                         <!-- Quadro dos livros no formato da referência do Lira (2026-10-21): título e imagem pronta
                              com os 3 tablets e capas estilo revista coloridas (entregas/capas-revista-livros-2026-10-21 do Homer) à esquerda, oferta à
                              direita. Sem "preço vendido separadamente": os guias não são vendidos, seria preço inventado. -->
-                        <section v-if="!brinquedo && livrosDigitais.length" class="card promo-livros">
+                        <section v-if="!brinquedo && livrosDigitais.length" class="card promo-livros" :class="{ 'so-brinde': soBrindeEspecial }">
                             <div class="livros-vitrine">
                                 <!-- Título próprio do produto (comparativo.quadro_brinde.titulo, Lira 03/12/2026: no compressor
                                      o quadro chama "GANHE 1 BRINDE ESPECIAL", nunca "livro digital") vence o geral da promoção. -->
                                 <h2 v-if="anuncio?.comparativo?.quadro_brinde?.titulo">{{ anuncio.comparativo.quadro_brinde.titulo }}</h2>
                                 <h2 v-else-if="quadrosPromocao.pdfs?.titulo">{{ quadrosPromocao.pdfs.titulo }}</h2>
                                 <h2 v-else>Compre Hoje E Receba {{ livrosDigitais.length === 1 ? '1 Livro Digital' : `${livrosDigitais.length} Livros Digitais` }} GRÁTIS!</h2>
-                                <!-- Clique amplia a imagem no mesmo lightbox das fotos de avaliação (pedido 2026-10-21). -->
-                                <button type="button" class="livros-zoom" aria-label="Ampliar imagem dos livros"
+                                <!-- Clique amplia a imagem no mesmo lightbox das fotos de avaliação (pedido 2026-10-21).
+                                     Com quadro_brinde (BRINDE ESPECIAL, 09/12/2026) a imagem dos tablets com "guia em PDF" não aparece. -->
+                                <span v-if="soBrindeEspecial" class="brinde-especial-ico" aria-hidden="true"><i class="fa-solid fa-gift"></i></span>
+                                <button v-else type="button" class="livros-zoom" aria-label="Ampliar imagem dos livros"
                                         @click="abrirFoto([{ image_url: livrosQuadroSrc, alt: livrosQuadroAlt }], 0, true)">
                                     <img class="livros-img" :src="livrosQuadroSrc" :alt="livrosQuadroAlt" width="1200" height="600" loading="lazy">
                                 </button>
@@ -1708,7 +1723,7 @@ const escolherKit = (kit, rolar = false) => {
                                 </template>
                                 <p v-else-if="livrosQuadro">Guias em PDF com orientações práticas para você aproveitar melhor a sua compra.</p>
                                 <p v-else>Guias em PDF com orientações práticas para cuidar das costas no trabalho, nas crises e na hora de dormir.</p>
-                                <p class="livros-lista">
+                                <p v-if="!soBrindeEspecial" class="livros-lista">
                                     <span v-for="livro in livrosDigitais" :key="`t-${livro.id}`"><i class="fa-solid fa-check" aria-hidden="true"></i> {{ livro.titulo }}</span>
                                 </p>
                                 <p v-if="quadrosPromocao.pdfs?.destaque" class="livros-gratis">{{ quadrosPromocao.pdfs.destaque }}</p>
@@ -2210,6 +2225,13 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 .pd2 .livros-botao { margin-top: 14px; }
 .pd2 .promo-livros { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 32px; align-items: center; }
 .pd2 .promo-livros h2 { margin-bottom: 18px; }
+.pd2 .promo-livros.so-brinde { grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); }
+.pd2 .brinde-especial-ico { display: grid; place-items: center; width: 96px; height: 96px; border-radius: 24px; background: #eefaf1; color: #21a346; font-size: 46px; }
+.pd2 .perto-compra { display: flex; flex-direction: column; gap: 8px; margin: 12px 0 0; }
+.pd2 .perto-compra-item { display: flex; align-items: center; gap: 10px; margin: 0; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--soft); font-size: 14px; line-height: 1.35; color: var(--ink); }
+.pd2 .perto-compra-item i { flex: 0 0 auto; color: #21a346; font-size: 18px; }
+.pd2 .perto-compra-item.natal { border-color: #21a346; background: #eefaf1; }
+.pd2 .perto-compra-item.natal b { color: #157a33; }
 .pd2 .livros-img { display: block; width: 100%; height: auto; }
 .pd2 .livros-zoom { display: block; width: 100%; padding: 0; border: 0; background: none; cursor: zoom-in; line-height: 0; }
 .pd2 .livros-zoom:focus-visible { outline: 2px solid var(--green); outline-offset: 4px; }

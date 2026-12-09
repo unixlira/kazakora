@@ -1365,7 +1365,7 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
             <span class="min-w-0">
                 <span class="block text-sm font-bold text-slate-900">Resumo ({{ totalProdutosResumo }}) <span class="font-semibold text-sky-700">{{ resumoAberto ? 'fechar' : 'ver' }}</span></span>
                 <!-- Brinde digital em segundo plano: uma linha pequena; o detalhe fica no resumo aberto. -->
-                <span v-if="livrosBrinde" class="block truncate text-[11px] text-slate-500"><i class="fa-solid fa-gift mr-1 text-[#00843f]" aria-hidden="true"></i>Inclui brinde digital grátis</span>
+                <span v-if="livrosBrinde" class="block truncate text-[11px] text-slate-500"><i class="fa-solid fa-gift mr-1 text-[#00843f]" aria-hidden="true"></i>Inclui BRINDE ESPECIAL grátis</span>
             </span>
             <span class="flex shrink-0 items-center gap-2 text-right text-slate-900">
                 <span>

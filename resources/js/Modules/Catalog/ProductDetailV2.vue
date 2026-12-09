@@ -1394,7 +1394,8 @@ const escolherKit = (kit, rolar = false) => {
                                 <p v-if="avisoEntrega" class="perto-compra-item natal" data-aviso-entrega><i :class="['fa-solid', avisoEntrega.icone_fa || 'fa-truck-fast']" aria-hidden="true"></i><span><b v-if="avisoEntrega.titulo">{{ avisoEntrega.titulo }}</b> {{ avisoEntrega.texto }}</span></p>
                                 <p v-if="garantiaCompra" class="perto-compra-item" data-garantia-compra><i class="fa-solid fa-shield-heart" aria-hidden="true"></i><span>{{ garantiaCompra }}</span></p>
                             </div>
-                            <ul v-else class="fretefundo">
+                            <!-- v-if próprio: o bloco perto-compra acima tem v-if, então v-else aqui se prenderia a ele. -->
+                            <ul v-if="!brinquedo" class="fretefundo">
                                 <li>
                                     <span class="selo-icone carrinho"><i class="fas fa-truck-fast" aria-hidden="true"></i></span>
                                     <span v-if="isFreeShipping && prazoFornecedor" data-prazo-fornecedor><b>Frete Grátis</b> para todo o Brasil.<br><span class="frete-regiao">{{ prazoFornecedor.chega }}</span></span>

@@ -1,5 +1,6 @@
 <script setup>
 import { rastrearPurchase } from '@/Shared/pixelMeta';
+import { variacaoDoItem } from '@/Shared/variacaoDoItem';
 import { rastrearCompraGoogle } from '@/Shared/tagGoogle';
 // Checkout v2 (pedido 2026-10-10): uma tela só, sem topo e rodapé da loja,
 // feita pra fechar a venda, resumo do pedido ao lado. Desde 2026-10-23 no
@@ -1810,7 +1811,7 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                                 <div class="min-w-0 flex-1">
                                     <p class="text-sm leading-snug text-slate-700">{{ item.product.name }}</p>
                                     <!-- Unidade, preço e selo da oferta no modelo Mavo (pedido 2026-10-24). -->
-                                    <p class="mt-1 text-xs text-slate-500">Unid.: {{ item.quantity }}x<template v-if="item.product.variation"> {{ item.product.variation }}</template></p>
+                                    <p class="mt-1 text-xs text-slate-500">Unid.: {{ item.quantity }}x<template v-if="item.product.variation"> {{ variacaoDoItem(item.product) }}</template></p>
                                     <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-bold text-slate-900">
                                         {{ formatPrice(precoUnitario(item)) }}
                                         <span v-if="ofertaDoItem(item)" class="rounded-md bg-[#141414] px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide text-white">{{ ofertaDoItem(item).nome }}</span>

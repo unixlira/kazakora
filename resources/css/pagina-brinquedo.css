@@ -121,6 +121,17 @@
 .pd2.pg-brinquedo .tom-escuro { background: var(--ink); color: #fff; }
 .pd2.pg-brinquedo .tom-amarelo { background: var(--amarelo); color: var(--ink); }
 .pd2.pg-brinquedo .tom-verde { background: var(--verde); color: #fff; }
+/* Cor do livro dentro do cartão do kit (pedido do Lira 09/12/2026): bolinhas Amarelo / Rosa / Azul. */
+.pd2.pg-brinquedo .kb-cores { grid-column: 2 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; cursor: default; }
+.pd2.pg-brinquedo .kb-cores-rotulo { width: 100%; font: 700 12.5px/1.2 var(--corpo); color: var(--muted); }
+.pd2.pg-brinquedo .kb-cores-rotulo b { color: var(--ink); font-weight: 800; }
+.pd2.pg-brinquedo .kb-cor { display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 5px 12px 5px 6px; border: 2px solid var(--linha); border-radius: 999px; background: #fff; font: 800 13px/1 var(--corpo); color: var(--ink); cursor: pointer; transition: border-color .2s, box-shadow .2s; }
+.pd2.pg-brinquedo .kb-cor i { width: 22px; height: 22px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .18); }
+.pd2.pg-brinquedo .kb-cor:hover { border-color: #cdb68e; }
+.pd2.pg-brinquedo .kb-cor.is-sel { border-color: var(--ink); box-shadow: 0 2px 0 var(--ink); }
+.pd2.pg-brinquedo .kb-cor.sem-estoque { opacity: .45; text-decoration: line-through; cursor: not-allowed; }
+.pd2.pg-brinquedo .kb-kc-cores { justify-content: center; margin: 0 0 12px; }
+.pd2.pg-brinquedo .kb-kc-cores .kb-cores-rotulo { text-align: center; }
 
 /* Pix e parcelas (259 x 52) */
 .pd2.pg-brinquedo .pb-pagamento { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0 0; }

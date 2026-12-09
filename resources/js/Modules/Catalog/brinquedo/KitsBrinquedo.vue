@@ -15,8 +15,14 @@ const props = defineProps({
     nota: { type: String, default: '' },
     escolhidaId: { type: Number, default: null },
     formato: { type: String, default: 'lista' },
+    // Rótulo das bolinhas de cor dentro do cartão (kits.rotulo_cor do conteúdo; ex.: "Cor do livro").
+    rotuloCor: { type: String, default: 'Cor' },
 });
-const emit = defineEmits(['escolher']);
+// "cor": escolheu a cor dentro do cartão (pedido do Lira 09/12/2026); a variação daquela cor vem junto.
+const emit = defineEmits(['escolher', 'cor']);
+const escolherCor = (opcao) => { if (opcao.stock > 0) emit('cor', opcao.variante); };
+// Teclado no cartão da lista (div com papel de rádio, para caber as bolinhas de cor dentro).
+const teclaNoCartao = (evento, kit) => { if (evento.target === evento.currentTarget) { evento.preventDefault(); emit('escolher', kit); } };
 
 const kits = computed(() => ordenarKits(props.opcoes));
 const selos = computed(() => selosDosKits(props.opcoes));
@@ -33,9 +39,10 @@ const economiaDoKit = (kit) => economia(kit) || economiaVsBase(kit, props.opcoes
 
 <template>
     <div v-if="formato === 'lista'" class="kb-lista" role="radiogroup" aria-label="Escolha o seu kit">
-        <button v-for="kit in kits" :key="kit.id" type="button" role="radio" class="kb-kit"
+        <div v-for="kit in kits" :key="kit.kit_cores ? `cores-${kit.kit_cores[0].id}` : kit.id" role="radio" tabindex="0" class="kb-kit"
             :class="{ 'is-sel': kit.id === escolhidaId, esgotado: kit.stock < 1 }"
-            :aria-checked="kit.id === escolhidaId" :data-kzm="`kit:${kit.id}`" @click="emit('escolher', kit)">
+            :aria-checked="kit.id === escolhidaId" :data-kzm="`kit:${kit.id}`" @click="emit('escolher', kit)"
+            @keydown.enter="teclaNoCartao($event, kit)" @keydown.space="teclaNoCartao($event, kit)">
             <span v-if="selos[kit.id]" class="kb-selo" :class="`tom-${selos[kit.id].tom}`">
                 <Icone v-if="selos[kit.id].estrela" nome="star" :tamanho="12" :traco="2.4" />{{ selos[kit.id].texto }}
             </span>
@@ -55,12 +62,20 @@ const economiaDoKit = (kit) => economia(kit) || economiaVsBase(kit, props.opcoes
                 <span v-if="porPeca(kit)" class="kb-pilula azul" data-por-peca>{{ formatPrice(porPeca(kit)) }} por {{ rotuloPeca(kit) }}</span>
                 <span v-if="economiaDoKit(kit)" class="kb-pilula verde" data-economia>Economize {{ formatPrice(economiaDoKit(kit)) }}</span>
             </span>
-        </button>
+            <span v-if="kit.kit_cores" class="kb-cores" role="radiogroup" :aria-label="rotuloCor" data-kb-cores @click.stop>
+                <span class="kb-cores-rotulo">{{ rotuloCor }}: <b>{{ kit.kit_cor }}</b></span>
+                <button v-for="opcao in kit.kit_cores" :key="opcao.id" type="button" role="radio" class="kb-cor"
+                    :class="{ 'is-sel': opcao.id === kit.id, 'sem-estoque': opcao.stock < 1 }" :disabled="opcao.stock < 1"
+                    :aria-checked="opcao.id === kit.id" :title="opcao.stock < 1 ? `${opcao.cor} (esgotado)` : opcao.cor" :data-kzm="`kit-cor:${opcao.id}`" :data-cor="opcao.cor" @click="escolherCor(opcao)">
+                    <i :style="{ background: opcao.hex }" aria-hidden="true"></i>{{ opcao.cor }}
+                </button>
+            </span>
+        </div>
         <p v-if="nota" class="kb-nota">{{ nota }}</p>
     </div>
 
     <div v-else class="kb-grid pb-reveal" :class="{ escada: kits.some((k) => k.kit_acrescenta) }">
-        <article v-for="kit in kits" :key="kit.id" class="kb-kc" :class="{ 'is-hot': selos[kit.id]?.tom === 'amarelo', 'is-best': selos[kit.id]?.tom === 'verde' }">
+        <article v-for="kit in kits" :key="kit.kit_cores ? `cores-${kit.kit_cores[0].id}` : kit.id" class="kb-kc" :class="{ 'is-hot': selos[kit.id]?.tom === 'amarelo', 'is-best': selos[kit.id]?.tom === 'verde' }">
             <span v-if="selos[kit.id]" class="kb-kc-selo" :class="`tom-${selos[kit.id].tom}`">
                 <Icone v-if="selos[kit.id].estrela" nome="star" :tamanho="12" :traco="2.4" />{{ selos[kit.id].texto }}
             </span>
@@ -80,6 +95,14 @@ const economiaDoKit = (kit) => economia(kit) || economiaVsBase(kit, props.opcoes
                 <span v-else-if="unidadesDoKit(kit) > 1 && !porPeca(kit)" class="kb-pilula azul">{{ formatPrice(porUnidade(kit)) }} por brinquedo</span>
                 <span v-if="porPeca(kit)" class="kb-pilula azul" data-por-peca>{{ formatPrice(porPeca(kit)) }} por {{ rotuloPeca(kit) }}</span>
                 <span v-if="economiaDoKit(kit)" class="kb-pilula verde" data-economia>Economize {{ formatPrice(economiaDoKit(kit)) }}</span>
+            </div>
+            <div v-if="kit.kit_cores" class="kb-cores kb-kc-cores" role="radiogroup" :aria-label="rotuloCor" data-kb-cores>
+                <span class="kb-cores-rotulo">{{ rotuloCor }}: <b>{{ kit.kit_cor }}</b></span>
+                <button v-for="opcao in kit.kit_cores" :key="opcao.id" type="button" role="radio" class="kb-cor"
+                    :class="{ 'is-sel': opcao.id === kit.id, 'sem-estoque': opcao.stock < 1 }" :disabled="opcao.stock < 1"
+                    :aria-checked="opcao.id === kit.id" :title="opcao.stock < 1 ? `${opcao.cor} (esgotado)` : opcao.cor" :data-kzm="`kit-cartao-cor:${opcao.id}`" :data-cor="opcao.cor" @click="escolherCor(opcao)">
+                    <i :style="{ background: opcao.hex }" aria-hidden="true"></i>{{ opcao.cor }}
+                </button>
             </div>
             <button type="button" class="pb-btn kb-kc-btn" :disabled="kit.stock < 1" :data-kzm="`kit-cartao:${kit.id}`" @click="emit('escolher', kit)">
                 {{ kit.stock < 1 ? 'Esgotado' : `Quero o ${nomeCurtoDoKit(kit)}` }}

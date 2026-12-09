@@ -33,7 +33,7 @@ import SecoesBrinquedo from './brinquedo/SecoesBrinquedo.vue';
 import SomComemoracao from './brinquedo/SomComemoracao.vue';
 import Cubo from './brinquedo/Cubo.vue';
 import Icone from './brinquedo/Icone.vue';
-import { aplicarKits, composicaoDoKit, kitRecomendado, nomeCurtoDoKit, precoDoKit, semEmoji } from './brinquedo/kits';
+import { agruparCores, aplicarKits, composicaoDoKit, kitRecomendado, nomeCurtoDoKit, precoDoKit, semEmoji } from './brinquedo/kits';
 import { ligarEntradas, tabelaDeParcelas, vigiarBotaoCompra } from './brinquedo/efeitos';
 
 const props = defineProps({
@@ -91,9 +91,13 @@ const cartoes = computed(() => (!brinquedo.value && props.variations.length && p
 // Logo do cabeçalho nas páginas de brinquedo (pedido do Lira 24/11/2026): KoraKids by KazaKora.
 const LOGO_KORAKIDS = { href: '/?categoria=brinquedos-e-games#produtos', alt: 'KoraKids by KazaKora', png: '/images/marca/logo-korakids-arco.png?v=1', webp: '/images/marca/logo-korakids-arco.webp?v=1', largura: 335, altura: 144, classe: 'h-[52px] w-auto object-contain lg:h-[72px]' };
 // Na página de brinquedo um kit já abre marcado, como na referência (o recomendado).
-const kitInicial = () => (props.layout === 'brinquedo' && props.variations.length
-    ? kitRecomendado([props.product, ...props.variations])
-    : null);
+// Com o mesmo kit em várias cores (livro amarelo/rosa/azul, 09/12/2026), conta um cartão por kit.
+const kitInicial = () => {
+    if (!(props.layout === 'brinquedo' && props.variations.length)) return null;
+    const todas = [props.product, ...props.variations];
+    const recomendado = kitRecomendado(agruparCores(aplicarKits(todas, props.paginaBrinquedo?.kits)));
+    return recomendado ? (todas.find((variante) => variante.id === recomendado.id) ?? recomendado) : null;
+};
 
 const page = usePage();
 const isAuthenticated = computed(() => !!page.props.auth?.user);
@@ -236,8 +240,13 @@ const opcoesVariacao = computed(() => (props.variations.length
 const opcoesKits = computed(() => {
     if (!brinquedo.value) return opcoesVariacao.value;
     // Produto único (sem variações): sem kits em lugar nenhum (pedido do Lira 25/11/2026).
-    return aplicarKits(opcoesVariacao.value, props.paginaBrinquedo?.kits);
+    // O mesmo kit em cores diferentes vira um cartão só, com as bolinhas de cor (09/12/2026).
+    return agruparCores(aplicarKits(opcoesVariacao.value, props.paginaBrinquedo?.kits), escolhida.value?.id ?? null);
 });
+// Rótulo das bolinhas de cor nos cartões (kits.rotulo_cor do conteúdo da página).
+const rotuloCorKits = computed(() => semEmoji(props.paginaBrinquedo?.kits?.rotulo_cor ?? '') || 'Cor');
+// "Kit Sem Telas · Rosa" na barra quando o kit tem cor para escolher.
+const nomeDoKitEscolhido = computed(() => (kitEscolhido.value ? `${nomeCurtoDoKit(kitEscolhido.value)}${kitEscolhido.value.kit_cor ? ` · ${kitEscolhido.value.kit_cor}` : ''}` : ''));
 const kitEscolhido = computed(() => {
     if (!brinquedo.value) return null;
     if (!props.variations.length) return null;
@@ -1101,7 +1110,8 @@ onUnmounted(() => { window.removeEventListener('resize', alinharGaleria); observ
 // Cartões "Monte o kit" no fim da página: marca o kit e sobe para a oferta (faixa, kits,
 // Comprar e cartões de garantia), como na Plopp (pedido do Lira 25/11/2026).
 const escolherKit = (kit, rolar = false) => {
-    escolherVariacao(kit);
+    // Cartão com cores: a escolha é a variação de verdade daquela cor (SKU e estoque dela).
+    escolherVariacao([props.product, ...props.variations].find((variante) => variante.id === kit.id) ?? kit);
     kzmAcao(`kit:${kit.id}`);
     if (rolar) nextTick(() => irParaCompra());
 };
@@ -1310,7 +1320,7 @@ const escolherKit = (kit, rolar = false) => {
                             <!-- Página de brinquedo: as variações viram kits em cartões (selo, de/por, por brinquedo, economia). -->
                             <div v-if="brinquedo && variations.length" ref="variacoesEl" class="pb-escolha">
                                 <span class="subtitulo">Escolha seu kit</span>
-                                <KitsBrinquedo :opcoes="opcoesKits" :escolhida-id="escolhida?.id ?? null" :nota="semEmoji(paginaBrinquedo?.kits?.nota ?? '')" @escolher="escolherKit" />
+                                <KitsBrinquedo :opcoes="opcoesKits" :escolhida-id="escolhida?.id ?? null" :nota="semEmoji(paginaBrinquedo?.kits?.nota ?? '')" :rotulo-cor="rotuloCorKits" @escolher="escolherKit" @cor="(variante) => escolherKit(variante)" />
                                 <div class="pb-pagamento">
                                     <span v-if="precoPix !== null && seloPix"><i class="pb-pag-icone pix" aria-hidden="true"><i class="fa-brands fa-pix"></i></i><small>No Pix</small><b>{{ formatPrice(precoPix) }}</b></span>
                                     <span v-else><i class="pb-pag-icone pix" aria-hidden="true"><i class="fa-brands fa-pix"></i></i><small>Aceitamos</small><b>Pix</b></span>
@@ -1781,7 +1791,7 @@ const escolherKit = (kit, rolar = false) => {
                  Só no celular (pedido 2026-10-24); no computador fica escondida. -->
             <div ref="barraEl" class="barra">
                 <div class="barra-preco">
-                    <span v-if="kitEscolhido" class="pb-barra-kit">{{ nomeCurtoDoKit(kitEscolhido) }}</span>
+                    <span v-if="kitEscolhido" class="pb-barra-kit">{{ nomeDoKitEscolhido }}</span>
                     <strong>{{ formatPrice(precoPix ?? precoPor) }}</strong>
                     <span v-if="precoPix !== null">no Pix</span>
                 </div>
@@ -1795,7 +1805,7 @@ const escolherKit = (kit, rolar = false) => {
              caixa sai da tela (celular e computador), com o kit escolhido e o preço. -->
         <div v-if="brinquedo" class="pb-barra" :class="{ 'is-on': barraBrinquedo }" :aria-hidden="!barraBrinquedo">
             <div class="pb-barra-info">
-                <b>{{ kitEscolhido ? nomeCurtoDoKit(kitEscolhido) : (paginaBrinquedo?.titulo || semBrindeNoNome(product.name)) }}</b>
+                <b>{{ kitEscolhido ? nomeDoKitEscolhido : (paginaBrinquedo?.titulo || semBrindeNoNome(product.name)) }}</b>
                 <small v-if="kitEscolhido && composicaoDoKit(kitEscolhido) !== nomeCurtoDoKit(kitEscolhido)">{{ composicaoDoKit(kitEscolhido) }}</small>
             </div>
             <!-- Mesmo preço do cartão do kit (29/11/2026: a barra mostrava o com cupom e o cartão o sem). -->

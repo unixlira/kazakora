@@ -91,6 +91,20 @@
                     $r = \App\Modules\Catalog\Models\Review::query()->whereIn('product_id', $grupo)->selectRaw('count(*) as total, avg(rating) as media')->first();
                     return $r && $r->total > 0 ? ['@type' => 'AggregateRating', 'ratingValue' => round((float) $r->media, 1), 'reviewCount' => (int) $r->total, 'bestRating' => 5, 'worstRating' => 1] : null;
                     }, null, false);
+                    // Search Console (09/12/2026, "O campo review não foi encontrado"): até 5 avaliações com texto do
+                    // mesmo grupo, as mais recentes, iguais às que a página mostra. Nome oculto vira "Cliente".
+                    $avaliacoesSeo = $notaSeo ? rescue(function () use ($seoProduto) {
+                    $grupo = \App\Modules\Catalog\Models\Product::query()->find($seoProduto['parent_product_id'] ?? $seoProduto['id'] ?? null)?->variantGroupIds() ?? [];
+                    return \App\Modules\Catalog\Models\Review::query()->whereIn('product_id', $grupo)->whereNotNull('comment')->where('comment', '!=', '')
+                        ->latest('created_at')->limit(5)->get(['reviewer_name', 'ocultar_nome', 'rating', 'comment', 'created_at'])
+                        ->map(fn ($a) => [
+                            '@type' => 'Review',
+                            'author' => ['@type' => 'Person', 'name' => (! $a->ocultar_nome && filled($a->reviewer_name)) ? \Illuminate\Support\Str::limit(trim((string) $a->reviewer_name), 60, '') : 'Cliente'],
+                            'reviewRating' => ['@type' => 'Rating', 'ratingValue' => (int) $a->rating, 'bestRating' => 5, 'worstRating' => 1],
+                            'reviewBody' => \Illuminate\Support\Str::limit(trim((string) $a->comment), 500),
+                            'datePublished' => optional($a->created_at)->toDateString(),
+                        ])->values()->all();
+                    }, [], false) : [];
                 @endphp
                 <script type="application/ld+json">{!! json_encode(array_filter([
                     '@'.'context' => 'https://schema.org',
@@ -108,6 +122,7 @@
                     'keywords' => $tagsSeo ? implode(', ', $tagsSeo) : null,
                     // Estrelas no Google (06/12/2026): nota e total das avaliações do grupo de variações, as mesmas da página.
                     'aggregateRating' => $notaSeo,
+                    'review' => $avaliacoesSeo ?: null,
                     'offers' => [
                         '@type' => 'Offer',
                         'url' => $canonical,

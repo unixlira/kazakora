@@ -132,6 +132,11 @@
 .pd2.pg-brinquedo .kb-cor.sem-estoque { opacity: .45; text-decoration: line-through; cursor: not-allowed; }
 .pd2.pg-brinquedo .kb-kc-cores { justify-content: center; margin: 0 0 12px; }
 .pd2.pg-brinquedo .kb-kc-cores .kb-cores-rotulo { text-align: center; }
+@media (max-width: 480px) {
+    .pd2.pg-brinquedo .kb-kit .kb-cores { grid-column: 1 / -1; gap: 5px; }
+    .pd2.pg-brinquedo .kb-cor { min-height: 34px; padding: 4px 10px 4px 5px; gap: 5px; font-size: 12.5px; }
+    .pd2.pg-brinquedo .kb-cor i { width: 20px; height: 20px; }
+}
 
 /* Pix e parcelas (259 x 52) */
 .pd2.pg-brinquedo .pb-pagamento { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin: 16px 0 0; }

@@ -110,5 +110,6 @@ return [
     // BRI-CAN-3D-0001/0002 = Canetas Mágicas 3D (1 kit e 2 kits), pedido do Lira 02/12/2026:
     // 99,90 e 169,90 fixos em qualquer CEP, iguais ao carrossel da página. Vai pelo SKU porque
     // o id do produto é outro no homolog e na produção.
-    'skus_preco_fixo' => ['FK-KIT-COMPRESSOR-REPARO-CATRACA', 'FK-KIT-MACACO-ELET-5T', '344-BOMBAAR-4EM1', 'BRI-CAN-3D-0001', 'BRI-CAN-3D-0002'],
+    // BRI-CAN-3D-0003 = kit de 6 canetas a R$ 59,90 (pedido do Lira 09/12/2026).
+    'skus_preco_fixo' => ['FK-KIT-COMPRESSOR-REPARO-CATRACA', 'FK-KIT-MACACO-ELET-5T', '344-BOMBAAR-4EM1', 'BRI-CAN-3D-0001', 'BRI-CAN-3D-0002', 'BRI-CAN-3D-0003'],
 ];

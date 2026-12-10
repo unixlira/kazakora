@@ -21,6 +21,9 @@ class OrderItem extends Model
         'external_item_id',
         'external_model_id',
         'product_name',
+        // Variação que o canal mandou no pedido (ML variation_attributes,
+        // Shopee model_name), 10/12/2026 — ver VariacaoDoItem.
+        'variacao_canal',
         'product_price',
         'quantity',
         'subtotal',

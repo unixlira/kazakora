@@ -314,6 +314,8 @@ class OrderImportService
                 'external_item_id' => $item['external_id'],
                 'external_model_id' => $externalModelId,
                 'product_name' => self::nomeDoItem($item, $product),
+                // Cor/tamanho que o canal mandou (10/12/2026, VariacaoDoItem).
+                'variacao_canal' => VariacaoDoItem::textoDoCanal($item['variacao'] ?? null),
                 'product_price' => $item['unit_price'],
                 'quantity' => $item['quantity'],
                 'subtotal' => round($item['unit_price'] * $item['quantity'], 2),
@@ -578,6 +580,8 @@ class OrderImportService
                     'external_item_id' => $item['external_id'],
                     'external_model_id' => $externalModelId,
                     'product_name' => self::nomeDoItem($item, $product),
+                    // Cor/tamanho que o canal mandou (10/12/2026, VariacaoDoItem).
+                    'variacao_canal' => VariacaoDoItem::textoDoCanal($item['variacao'] ?? null),
                     'product_price' => $item['unit_price'],
                     'quantity' => $item['quantity'],
                     'subtotal' => round($item['unit_price'] * $item['quantity'], 2),

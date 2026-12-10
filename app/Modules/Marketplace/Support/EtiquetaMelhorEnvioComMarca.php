@@ -189,7 +189,7 @@ class EtiquetaMelhorEnvioComMarca
     }
 
     /**
-     * @param  array<int, array{sku?: ?string, nome?: string, quantidade: int}>  $itens  o que vai na caixa, para quem separa (com nome = produto de dentro de um kit)
+     * @param  array<int, array{sku?: ?string, nome?: string, quantidade: int, variacao?: ?string}>  $itens  o que vai na caixa, para quem separa (com nome = produto de dentro de um kit; variacao = "COR: ROSA")
      * @param  ?string  $site  site do pedido (SiteAtual): FerraKora sai com o
      *                         logo dela em preto e branco; o resto, KazaKora.
      */
@@ -329,9 +329,12 @@ class EtiquetaMelhorEnvioComMarca
                             $fpdi->Text($ix0 * $w, $y * $h, 'SKU: ');
                             $recuo = $fpdi->GetStringWidth('SKU: ');
                             $fpdi->SetFont('Helvetica', '', 14);
-                            $texto = (string) (@iconv('UTF-8', 'windows-1252//TRANSLIT', $sku) ?: $sku);
+                            $texto = self::textoSku($item);
                             $qtd = 'Qtd: '.(int) ($item['quantidade'] ?? 1);
-                            $fpdi->Text($ix0 * $w + $recuo, $y * $h, $texto);
+                            $fpdi->SetFont('Helvetica', 'B', 14);
+                            $larguraQtd = $fpdi->GetStringWidth($qtd);
+                            $fpdi->SetFont('Helvetica', '', 14);
+                            $fpdi->Text($ix0 * $w + $recuo, $y * $h, $this->cortar($fpdi, $texto, ($ix1 - $ix0) * $w - $recuo - $larguraQtd - 14));
                             $fpdi->SetFont('Helvetica', 'B', 14);
                             $fpdi->Text($ix1 * $w - $fpdi->GetStringWidth($qtd), $y * $h, $qtd);
                             $y += $passo;
@@ -458,6 +461,11 @@ class EtiquetaMelhorEnvioComMarca
         }
 
         $sku = trim((string) ($item['sku'] ?? '')) ?: 'sem SKU';
+        // Variação ao lado do SKU (pedido do Lira 10/12/2026): "BRI-LIV-KIT-0001  COR: AMARELO".
+        $variacao = trim((string) ($item['variacao'] ?? ''));
+        if ($variacao !== '') {
+            $sku .= '  '.$variacao;
+        }
 
         return (string) (@iconv('UTF-8', 'windows-1252//TRANSLIT', $sku) ?: $sku);
     }

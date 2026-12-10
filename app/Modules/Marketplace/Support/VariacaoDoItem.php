@@ -307,9 +307,22 @@ class VariacaoDoItem
         }
         $cores = explode('/', $ultima);
         if ($cores !== [] && collect($cores)->every(fn ($c) => $c !== '' && $this->ehCor($c) && ! $this->corVaga($c))) {
+            $antepenultima = count($palavras) > 2 ? (string) $palavras[count($palavras) - 3] : '';
+            $ligacao = $this->normalizar($penultima);
+
+            // "Preto e Vermelho" / "Preto com Vermelho": as duas cores. Sem
+            // cor antes do "e", não dá para saber: não chuta (achado em
+            // homolog 10/12: "... 150kg Preto e Vermelho" saía só VERMELHO).
+            if (in_array($ligacao, ['e', 'com', '&', '+'], true)) {
+                return $antepenultima !== '' && $this->ehCor($antepenultima) ? "{$antepenultima} {$penultima} {$ultima}" : null;
+            }
+            // Duas cores seguidas ("Rosa Pink"): as duas.
+            if ($penultima !== '' && $this->ehCor($penultima)) {
+                return "{$penultima} {$ultima}";
+            }
             // "Laranja" sozinho no fim é fruta muitas vezes (Espremedor De
             // Laranja); só vale se a penúltima não for "de".
-            if (count($cores) === 1 && in_array($this->normalizar($penultima), ['de', 'da', 'do', 'sabor'], true)) {
+            if (count($cores) === 1 && in_array($ligacao, ['de', 'da', 'do', 'sabor'], true)) {
                 return null;
             }
 

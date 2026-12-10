@@ -117,6 +117,19 @@ class VariacaoNaSeparacaoTest extends TestCase
         $this->assertSame(['COR' => 'PRETO/VERMELHO'], $this->selos($this->variacao($order->items[2], Order::ORIGIN_MERCADO_LIVRE)));
     }
 
+    public function test_titulo_com_duas_cores_ligadas_por_e_mostra_as_duas(): void
+    {
+        // Homolog 10/12: "... 150kg Preto e Vermelho" saía só VERMELHO.
+        $bike = Product::factory()->create(['sku' => 'ML-BIKE', 'color' => null, 'variation' => null]);
+        $order = $this->pedido(Order::ORIGIN_MERCADO_LIVRE, [
+            ['product_id' => $bike->id, 'product_name' => 'Bike Spinning Ergométrica Profissional 150kg Preto e Vermelho'],
+            ['product_id' => $bike->id, 'product_name' => 'Bike Spinning Ergométrica 150kg e Vermelho'],
+        ]);
+
+        $this->assertSame(['COR' => 'PRETO E VERMELHO'], $this->selos($this->variacao($order->items[0], Order::ORIGIN_MERCADO_LIVRE)));
+        $this->assertSame([], $this->selos($this->variacao($order->items[1], Order::ORIGIN_MERCADO_LIVRE)));
+    }
+
     public function test_cor_do_anuncio_diferente_do_cadastro_pede_conferencia_e_vale_a_do_cliente(): void
     {
         $preto = Product::factory()->create(['sku' => 'MIN-ULT-ULT-PRE-0001', 'color' => 'Preto']);

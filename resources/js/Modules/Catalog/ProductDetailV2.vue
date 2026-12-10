@@ -1,4 +1,5 @@
 <script setup>
+import { centavos } from '@/Shared/centavos';
 import { novoEventId, rastrearAddToCart } from '@/Shared/pixelMeta';
 import { abrirEstoqueSessao, salvarEstoqueSessao } from '@/Shared/estoqueSessao';
 // Página de produto v2 (pedido 2026-10-09): mesmo layout da página de
@@ -439,8 +440,9 @@ const percentualPix = (item, unitario) => {
 const precoPixPara = (item, unitario, qtd = 1) => {
     const pct = percentualPix(item, unitario);
     if (pct <= 0 || unitario <= 0) return null;
-    const subtotal = Math.round(unitario * qtd * 100) / 100;
-    return Math.round((subtotal - Math.round(subtotal * pct) / 100) * 100) / 100;
+    // centavos(): o mesmo round($x, 2) do PHP (DescontoPix), para o Pix do kit bater com o checkout.
+    const subtotal = centavos(unitario * qtd);
+    return centavos(subtotal - centavos((subtotal * pct) / 100));
 };
 // Pix em destaque no bloco de preço (auditoria 04/12/2026); com cupom de Black Friday fica a linha própria do cupom.
 const pixDestaque = computed(() => !cupomBf.value && precoPix.value !== null && precoPix.value < precoPor.value);

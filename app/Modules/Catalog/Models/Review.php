@@ -178,6 +178,8 @@ class Review extends Model
         'parou de funcionar', 'defeito', 'quebrou', 'péssimo', 'pessimo', 'horrível', 'horrivel',
         'não gostei', 'nao gostei', 'decepcion', 'arrependi', 'a desejar', 'não consegue', 'nao consegue',
         'não chega', 'nao chega', 'ruim',
+        // "Pena que não mostra o quanto ainda tem de bateria" (Power Bank 10/12/2026): ressalva não vai para o destaque.
+        'pena que',
     ];
 
     /** O texto tem reclamação (TRECHOS_NEGATIVOS)? Mesmo critério do boasPrimeiro(), em PHP e sem regex. */

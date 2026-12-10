@@ -35,6 +35,7 @@ import Cubo from './brinquedo/Cubo.vue';
 import Icone from './brinquedo/Icone.vue';
 import { agruparCores, aplicarKits, composicaoDoKit, kitRecomendado, nomeCurtoDoKit, precoDoKit, semEmoji } from './brinquedo/kits';
 import { ligarEntradas, tabelaDeParcelas, vigiarBotaoCompra } from './brinquedo/efeitos';
+import { variacaoInicial as escolherVariacaoInicial } from './variacaoInicial';
 
 const props = defineProps({
     product: { type: Object, required: true },
@@ -188,18 +189,8 @@ const mediaItems = computed(() => {
 // página, sem recarregar e sem mudar a URL. Preço, estoque, SKU e a compra
 // seguem a escolhida; cada uma mantém o próprio SKU.
 // Desde 2026-11-24 (pedido do Lira) a página já abre com uma variação escolhida e
-// o COMPRAR AGORA sempre verde: a da URL quando o link aponta para uma variação
-// (anúncio de um SKU) com estoque; senão a primeira com estoque, na ordem em que
-// aparecem os botões ("1 unidade" antes de "Kit 2 unidades"). Tudo esgotado: nenhuma.
-const variacaoInicial = (produto, variacoes) => {
-    if (!variacoes.length) return produto;
-    const daUrl = props.opcaoInicial ? [produto, ...variacoes].find((variant) => variant.id === props.opcaoInicial && variant.stock > 0) : null;
-    if (daUrl) return daUrl;
-    if (produto.parent_product_id && produto.stock > 0) return produto;
-    return [produto, ...variacoes]
-        .sort((a, b) => String(a.variation || a.name).localeCompare(String(b.variation || b.name), 'pt-BR', { numeric: true }))
-        .find((variant) => variant.stock > 0) ?? null;
-};
+// o COMPRAR AGORA sempre verde; a regra fica em variacaoInicial.js.
+const variacaoInicial = (produto, variacoes) => escolherVariacaoInicial(produto, variacoes, props.opcaoInicial);
 // Página de brinquedo: abre no kit recomendado (kitInicial); nas outras, a variação de sempre.
 const escolhida = ref(props.layout === 'brinquedo' && props.variations.length ? kitInicial() : variacaoInicial(props.product, props.variations));
 const selecionada = computed(() => escolhida.value ?? props.product);
@@ -875,8 +866,10 @@ const textoAvaliacao = (review) => String(review.comment ?? '')
     .trim();
 // Saúde: avaliação que fala de apneia ou ronco não vai para o destaque (auditoria 04/12/2026, risco Conar/Anvisa).
 const FORA_DO_DESTAQUE = /apneia|apn[eé]ia|ronc/i;
+// Quem ainda não testou não prova nada no destaque (Power Bank 10/12/2026: "Chegou rápido ainda vou testa.").
+const AINDA_SEM_TESTAR = /ainda (vou|n[aã]o) test|vou testar ainda/i;
 const avaliacoesDestaque = computed(() => props.reviews
-    .filter((review) => Number(review.rating) >= 5 && !review.reclamacao && textoAvaliacao(review).length >= 25 && !FORA_DO_DESTAQUE.test(review.comment ?? ''))
+    .filter((review) => Number(review.rating) >= 5 && !review.reclamacao && textoAvaliacao(review).length >= 25 && !FORA_DO_DESTAQUE.test(review.comment ?? '') && !AINDA_SEM_TESTAR.test(review.comment ?? ''))
     .sort((a, b) => (b.images?.length ? 1 : 0) - (a.images?.length ? 1 : 0))
     .slice(0, 3));
 // Fotos de clientes perto do preço (pedido do Lira 05/12/2026, prova contra a desconfiança): só fotos de

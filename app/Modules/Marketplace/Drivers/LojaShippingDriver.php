@@ -3,6 +3,7 @@
 namespace App\Modules\Marketplace\Drivers;
 
 use App\Modules\Catalog\Support\ComposicaoKit;
+use App\Modules\Marketplace\Support\VariacaoDoItem;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Fiscal\Models\Invoice;
@@ -131,6 +132,7 @@ class LojaShippingDriver implements MarketplaceChannelDriver
             // impresso e não saiu nada. Encaixa no papel como a do TikTok.
             $original = $pdf;
             if ($pdf) {
+                $variacoes = app(VariacaoDoItem::class);
                 $pdf = app(EtiquetaMelhorEnvioComMarca::class)->aplicar(
                     $pdf,
                     $envio->servico,
@@ -141,7 +143,9 @@ class LojaShippingDriver implements MarketplaceChannelDriver
                     // uma linha por produto que vai dentro, com a quantidade.
                     $order->loadMissing('items.product')->items
                         ->flatMap(fn ($i) => [
-                            ['sku' => $i->product?->sku, 'quantidade' => (int) $i->quantity],
+                            // Variação ao lado do SKU (10/12/2026): o SKU do livro
+                            // amarelo não diz a cor; "COR: AMARELO" diz.
+                            ['sku' => $i->product?->sku, 'quantidade' => (int) $i->quantity, 'variacao' => $variacoes->doItem($i, $order->origin)['texto']],
                             ...array_map(fn (array $c) => ['nome' => $c['nome'], 'quantidade' => $c['quantidade']], ComposicaoKit::itens($i->product, (int) $i->quantity)),
                         ])
                         ->values()

@@ -130,13 +130,41 @@ function handlePack() {
                                 style="background: color-mix(in srgb, var(--ks-brand) 18%, transparent); color: var(--ks-brand)"
                             >Carrinho: {{ order.pack_order_count }} pedidos, 1 etiqueta</span>
                         </p>
+                        <p class="truncate text-xs" style="color: var(--ks-text)" :title="product.name">{{ product.name }}</p>
                         <p class="text-xs" style="color: var(--ks-text-secondary)">
                             SKU: {{ product.sku || '—' }}
                             <span
-                                class="ml-1 rounded px-1.5 py-0.5 text-xs font-bold"
-                                style="background: color-mix(in srgb, var(--ks-brand) 15%, transparent); color: var(--ks-brand)"
+                                class="ml-1 rounded px-2 py-0.5 text-sm font-extrabold"
+                                :style="product.quantity > 1
+                                    ? { background: '#FACC15', color: '#111' }
+                                    : { background: 'color-mix(in srgb, var(--ks-brand) 15%, transparent)', color: 'var(--ks-brand)' }"
                             >QTD: {{ product.quantity }}</span>
                         </p>
+                        <!-- Variação em destaque (pedido do Lira 10/12/2026: "o
+                             pessoal tá se perdendo pra separar"): um selo por
+                             cor/tamanho/voltagem/kit, e CONFERIR VARIAÇÃO em
+                             vermelho quando o pedido não diz qual. -->
+                        <div v-if="product.variacao?.itens?.length || product.variacao?.conferir" class="mt-1 flex flex-wrap items-center gap-1.5">
+                            <span
+                                v-for="selo in product.variacao.itens"
+                                :key="`${selo.rotulo}-${selo.valor}`"
+                                class="inline-flex items-center gap-1.5 rounded-md border-2 px-2 py-0.5 text-sm font-extrabold uppercase tracking-wide"
+                                style="background: #FFFFFF; border-color: #111; color: #111"
+                            >
+                                <span
+                                    v-if="selo.hex"
+                                    class="inline-block h-3.5 w-3.5 rounded-full border border-black/40"
+                                    :style="{ background: selo.hex }"
+                                ></span>
+                                {{ selo.rotulo }}: {{ selo.valor }}
+                            </span>
+                            <span
+                                v-if="product.variacao.conferir"
+                                class="rounded-md px-2 py-0.5 text-sm font-extrabold uppercase"
+                                :title="product.variacao.motivo"
+                                style="background: #DC2626; color: #FFFFFF"
+                            >⚠ Conferir variação</span>
+                        </div>
                     </div>
                 </div>
 

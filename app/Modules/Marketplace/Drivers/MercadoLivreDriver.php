@@ -685,6 +685,9 @@ class MercadoLivreDriver extends AbstractMarketplaceDriver
                 'external_id' => $externalId,
                 'external_model_id' => $variationId ? (string) $variationId : null,
                 'external_name' => $item['item']['title'] ?? null,
+                // Cor/tamanho escolhidos pelo comprador (10/12/2026): o
+                // título do item não traz a variação; a separação precisa.
+                'variacao' => $item['item']['variation_attributes'] ?? null,
                 'quantity' => $quantity,
                 'unit_price' => $unitPrice,
             ];

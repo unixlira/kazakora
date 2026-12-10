@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Modules\Catalog\Support\ComposicaoKit;
+use App\Modules\Marketplace\Support\VariacaoDoItem;
 use Illuminate\Support\Facades\DB;
 use App\Modules\Marketplace\Support\ContributionMargin;
 use App\Http\Controllers\Controller;
@@ -667,13 +668,17 @@ class DashboardAgentController extends Controller
      * alimenta o card "Pendentes de separação" do META DO DIA.
      */
     private const RELACOES_DA_FILA = [
-        'items:id,order_id,product_id,product_name,quantity',
+        // external_model_id e variacao_canal: de onde VariacaoDoItem tira a
+        // cor/tamanho que o cliente escolheu no canal (10/12/2026).
+        'items:id,order_id,product_id,product_name,quantity,external_model_id,variacao_canal',
         // stock a mais que a versão anterior buscava — é o dado que
         // partitionByStock() usa pra decidir a aba. SKU continua vindo
         // junto, pro payload de shortage.
         // category_id e parent_product_id: regra de quais caixas gravam vídeo
         // (RegraVideoEmbalagem, 2026-10-13).
-        'items.product:id,sku,stock,color,category_id,parent_product_id,kit_itens',
+        // variation e nome_interno (10/12/2026): tamanho, voltagem, kit e
+        // modelo da variante, não só a cor — ver VariacaoDoItem.
+        'items.product:id,name,sku,stock,color,variation,nome_interno,category_id,parent_product_id,kit_itens',
         // external_shipment_id a mais: é a prova de que 2 pedidos do
         // Mercado Livre vão na MESMA caixa (carrinho — ver
         // groupOrdersShippedTogether()). Sem ele no select, a coluna
@@ -1194,6 +1199,9 @@ class DashboardAgentController extends Controller
     /** Regra do vídeo lida uma vez por requisição (ver mapQueueOrder). */
     private ?array $regraVideo = null;
 
+    /** Um VariacaoDoItem por requisição: guarda quais produtos têm variações. */
+    private ?VariacaoDoItem $variacoes = null;
+
     private function mapQueueOrder(\Illuminate\Support\Collection $group, array $shortages, array $impressas = []): array
     {
         $order = $group->first();
@@ -1202,6 +1210,7 @@ class DashboardAgentController extends Controller
         // o MESMO nome no catálogo — a cor só existe no SKU): sem algo que
         // diferencie, o card mostrava 3 SKUs diferentes como o mesmo item.
         $nomesRepetidos = $itensDaCaixa->countBy('product_name')->filter(fn ($n) => $n > 1)->keys()->all();
+        $variacoes = $this->variacoes ??= app(VariacaoDoItem::class);
         $stockShortage = $group->flatMap(fn (Order $item) => $shortages[$item->id] ?? [])->values()->all();
 
         // Como a caixa sai da loja (Flex, Mercado Envios, Full, Shopee
@@ -1272,11 +1281,21 @@ class DashboardAgentController extends Controller
                 'id' => $item->id,
                 'product_id' => $item->product_id,
                 'name' => $item->product_name,
-                // Linha de baixo do nome no card (o KoraSync web já exibe
-                // `variation_name`): a cor do produto, ou o SKU inteiro
-                // quando o nome se repete na caixa e não há cor cadastrada.
-                'variation_name' => $item->product?->color
-                    ?: (in_array($item->product_name, $nomesRepetidos, true) ? $item->product?->sku : null),
+                // Variação em destaque (pedido do Lira 10/12/2026, "o pessoal
+                // tá se perdendo pra separar"): selos COR/TAM/VOLT/KIT/MODELO
+                // e o alerta CONFERIR VARIAÇÃO — ver VariacaoDoItem.
+                // variation_name (texto, usado pelo app antigo e pelo
+                // KoraSync web) leva a mesma coisa em uma linha; sem
+                // variação, o SKU inteiro quando o nome se repete na caixa.
+                ...(function () use ($item, $order, $variacoes, $nomesRepetidos) {
+                    $variacao = $variacoes->doItem($item, $order->origin);
+
+                    return [
+                        'variacao' => $variacao,
+                        'variation_name' => VariacaoDoItem::linha($variacao)
+                            ?: (in_array($item->product_name, $nomesRepetidos, true) ? $item->product?->sku : null),
+                    ];
+                })(),
                 'quantity' => $item->quantity,
                 'sku' => $item->product?->sku,
                 // O que vai dentro do kit, já vezes a quantidade (pedido do
@@ -2489,13 +2508,14 @@ class DashboardAgentController extends Controller
                 $request->query('channel'),
                 fn ($query, $channel) => $query->where('channel', $channel),
             )
-            ->with(['order:id,external_order_id,origin,shipping_name,created_at', 'order.items:id,order_id,product_id,product_name,quantity', 'order.items.product:id,sku'])
+            ->with(['order:id,external_order_id,origin,shipping_name,created_at', 'order.items:id,order_id,product_id,product_name,quantity,external_model_id,variacao_canal', 'order.items.product:id,name,sku,color,variation,nome_interno,parent_product_id'])
             ->orderBy('scheduled_for')
             ->get()
             ->filter(fn (ChannelShipment $shipment) => $shipment->order !== null)
             ->values();
 
-        $result = $shipments->map(function (ChannelShipment $shipment) {
+        $variacoes = app(VariacaoDoItem::class);
+        $result = $shipments->map(function (ChannelShipment $shipment) use ($variacoes) {
             $envioAgendado = TipoDeEnvio::montar($shipment->channel, $shipment->shipping_method);
 
             return [
@@ -2520,13 +2540,20 @@ class DashboardAgentController extends Controller
                 // id/product_id/sku: mesmos campos da fila — sem eles o
                 // card de Vendas futuras do KoraSync não acha a foto de
                 // cada item (2026-10-07, "está sem imagem").
-                'products' => $shipment->order->items->map(fn ($item) => [
-                    'id' => $item->id,
-                    'product_id' => $item->product_id,
-                    'sku' => $item->product?->sku,
-                    'name' => $item->product_name,
-                    'quantity' => $item->quantity,
-                ]),
+                'products' => $shipment->order->items->map(function ($item) use ($variacoes, $shipment) {
+                    $variacao = $variacoes->doItem($item, $shipment->order->origin);
+
+                    return [
+                        'id' => $item->id,
+                        'product_id' => $item->product_id,
+                        'sku' => $item->product?->sku,
+                        'name' => $item->product_name,
+                        // Variação em destaque também nas vendas futuras (10/12/2026).
+                        'variacao' => $variacao,
+                        'variation_name' => VariacaoDoItem::linha($variacao) ?: null,
+                        'quantity' => $item->quantity,
+                    ];
+                }),
             ];
         });
 

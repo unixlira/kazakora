@@ -1117,6 +1117,9 @@ class ShopeeDriver extends AbstractMarketplaceDriver
                 'external_id' => $externalItemId,
                 'external_model_id' => $modelId !== '' && $modelId !== '0' ? $modelId : null,
                 'external_name' => $externalName,
+                // Variação escolhida (10/12/2026), separada do título para
+                // o KoraSync mostrar em destaque.
+                'variacao' => $modelName,
                 'quantity' => $quantity,
                 'unit_price' => $unitPrice,
             ];

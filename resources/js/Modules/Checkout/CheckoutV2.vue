@@ -1,4 +1,5 @@
 <script setup>
+import { centavos } from '@/Shared/centavos';
 import { rastrearAddPaymentInfo, rastrearPurchase } from '@/Shared/pixelMeta';
 import { variacaoDoItem } from '@/Shared/variacaoDoItem';
 import { rastrearCompraGoogle } from '@/Shared/tagGoogle';
@@ -78,7 +79,8 @@ const medicao = useMedicaoCheckout();
 const secaoDados = ref(null);
 
 const formatPrice = (value) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(Number(value) || 0);
-const round2 = (value) => Math.round(value * 100) / 100;
+// Mesmo arredondamento do PHP (centavos.js): 8,495 vira 8,50 como no servidor, não 8,49.
+const round2 = centavos;
 
 // ---------- 1. Dados pessoais ----------
 const draftGuest = props.draft?.guest ?? {};

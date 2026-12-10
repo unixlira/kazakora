@@ -9,6 +9,7 @@ use App\Modules\Catalog\Models\Product;
 use App\Modules\Checkout\Models\Payment;
 use App\Modules\FerraKora\Models\FerraKoraProduto;
 use App\Modules\Marketplace\Models\ChannelAdSpend;
+use App\Modules\Marketplace\Models\MelhorEnvioEnvio;
 use App\Modules\Notifications\Push\TokensDoApp;
 use App\Modules\Marketplace\Support\ContributionMargin;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -512,5 +513,21 @@ class MetricasAppVendasTest extends TestCase
     {
         $this->api($this->admin(), 'ferrakora')->getJson('/api-apps-vendas/ferrakora/campanhas')->assertOk()
             ->assertJson(['configurada' => false, 'campanhas' => []]);
+    }
+
+    public function test_detalhe_do_pedido_traz_o_valor_da_etiqueta(): void
+    {
+        $admin = $this->admin();
+        $pago = $this->pedido(Order::ORIGIN_STORE, null, Order::STATUS_PAID, 120.00, '2026-11-19 10:00');
+        MelhorEnvioEnvio::create(['order_id' => $pago->id, 'status' => MelhorEnvioEnvio::STATUS_PAGA, 'preco' => 23.47]);
+        $cotado = $this->pedido(Order::ORIGIN_STORE, null, Order::STATUS_PAID, 80.00, '2026-11-19 11:00');
+        MelhorEnvioEnvio::create(['order_id' => $cotado->id, 'status' => MelhorEnvioEnvio::STATUS_COTADA, 'preco' => 19.90]);
+
+        $this->api($admin, 'kazakora')->getJson('/api-apps-vendas/kazakora/pedidos/'.$pago->id)->assertOk()
+            ->assertJsonPath('frete', 0)
+            ->assertJsonPath('etiqueta', 23.47);
+        // Só cotada (etiqueta ainda não comprada): sem valor de etiqueta.
+        $this->api($admin, 'kazakora')->getJson('/api-apps-vendas/kazakora/pedidos/'.$cotado->id)->assertOk()
+            ->assertJsonPath('etiqueta', null);
     }
 }

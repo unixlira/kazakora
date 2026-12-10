@@ -8,6 +8,7 @@ use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\OrderItem;
 use App\Modules\Checkout\Models\Payment;
 use App\Modules\FerraKora\Models\FerraKoraProduto;
+use App\Modules\Marketplace\Models\CorreiosPrePostagem;
 use App\Modules\Marketplace\Support\ContributionMargin;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
@@ -104,6 +105,9 @@ class DadosDoApp
             ])->values()->all(),
             'subtotal' => round((float) $o->subtotal, 2),
             'frete' => round((float) $o->shipping_cost, 2),
+            // Quanto a loja pagou na etiqueta (Melhor Envio paga/gerada ou pré-postagem
+            // dos Correios): o app mostra no lugar do "Grátis" (Lira 10/12/2026).
+            'etiqueta' => self::valorDaEtiqueta($o),
             'desconto' => round((float) $o->discount_amount + (float) $o->pix_discount_amount, 2),
             'total' => round((float) $o->total, 2),
             'rastreio' => $o->trackingCode(),
@@ -254,6 +258,21 @@ class DadosDoApp
             'sobra_depois_do_anuncio' => $gasto !== null ? round($liquido - $gasto, 2) : null,
             'roas_real' => $gasto !== null && $gasto > 0 ? round($bruto / $gasto, 2) : null,
         ];
+    }
+
+    /** Valor pago pela loja na etiqueta de envio do pedido; null se ainda não há etiqueta. */
+    private static function valorDaEtiqueta(Order $o): ?float
+    {
+        $me = $o->melhorEnvioEnvio;
+        if ($me && in_array($me->status, ContributionMargin::MELHOR_ENVIO_PAGAS, true) && $me->cancelada_em === null && $me->preco !== null) {
+            return round((float) $me->preco, 2);
+        }
+        $pp = $o->latestCorreiosPrePostagem;
+        if ($pp && $pp->status === CorreiosPrePostagem::STATUS_GERADA && ! $pp->devolucao && $pp->postage_price !== null) {
+            return round((float) $pp->postage_price, 2);
+        }
+
+        return null;
     }
 
     private static function foto(?OrderItem $item): ?string

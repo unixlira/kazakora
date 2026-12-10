@@ -67,6 +67,18 @@ class AvaliacoesComMidiaPrimeiroTest extends TestCase
             ->assertJsonPath('avaliacoes.2.id', $tres->id);
     }
 
+    public function test_ressalva_pena_que_fica_fora_do_destaque(): void
+    {
+        $produto = Product::factory()->create(['is_active' => true]);
+        $ressalva = $this->avaliacao($produto, 5, foto: true, data: '2026-12-08 10:00:00', texto: 'Pena que não mostra o quanto ainda tem de bateria.');
+        $boa = $this->avaliacao($produto, 5, data: '2026-12-01 10:00:00', texto: 'Conectou tranquilamente no iphone e carregou rápido.');
+
+        $this->get('/produtos/'.$produto->slug)->assertInertia(fn (AssertableInertia $page) => $page
+            ->where('reviews.0.id', $boa->id)
+            ->where('reviews.1.id', $ressalva->id)
+            ->where('reviews.1.reclamacao', true));
+    }
+
     public function test_inclui_avaliacoes_das_variacoes(): void
     {
         $pai = Product::factory()->create(['is_active' => true]);

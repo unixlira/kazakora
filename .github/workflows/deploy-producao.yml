@@ -133,7 +133,7 @@ jobs:
             # continuam usando a suíte integral, sem ignorar falhas.
             [ "${{ matrix.fatia }}" = "0" ] || exit 0
             php artisan test --compact tests/Feature/WhatsApp/AppCelularWhatsAppTest.php tests/Feature/WhatsApp/KoraZapHostTest.php tests/Feature/WhatsApp/KoraZapPrefixTest.php tests/Feature/WhatsApp/ReacaoEVistoTest.php tests/Feature/WhatsApp/ConversaUnicaPorNumeroTest.php
-            node --test tests/editorial-ui.test.mjs tests/kora-zap-prefix.test.mjs tests/whatsapp-app-isolation.test.mjs tests/kora-zap-release.test.mjs tests/livro-cores.test.mjs
+            node --test tests/editorial-ui.test.mjs tests/kora-zap-prefix.test.mjs tests/whatsapp-app-isolation.test.mjs tests/kora-zap-release.test.mjs tests/livro-cores.test.mjs tests/variacao-inicial.test.mjs
             exit 0
           fi
           python3 scripts/ci/fatia-testes.py ${{ matrix.fatia }} 4

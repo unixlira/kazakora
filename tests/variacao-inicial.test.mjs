@@ -28,3 +28,25 @@ test('kits continuam abrindo em "1 unidade"', () => {
 test('página de variação abre nela mesma', () => {
     assert.equal(variacaoInicial(cores[2], [preto, cores[0], cores[1]]).id, 734);
 });
+
+// Power Bank com entrada e cor (11/12/2026): iPhone e Tipo-C, as 4 cores em cada.
+const pb = (id, entrada, corNome, stock = 10, pai = 18) => ({ id, variation: entrada, color: corNome, stock, parent_product_id: pai });
+const paiIphone = pb(18, 'iPhone', 'Preto', 10, null);
+const grupoPb = [
+    pb(17, 'iPhone', 'Rosa'), pb(19, 'iPhone', 'Branco'), pb(734, 'iPhone', 'Verde'),
+    pb(900, 'Tipo-C', 'Preto'), pb(901, 'Tipo-C', 'Rosa'), pb(902, 'Tipo-C', 'Branco'), pb(903, 'Tipo-C', 'Verde'),
+];
+
+test('entrada e cor: o produto principal abre em iPhone · Preto', () => {
+    assert.equal(variacaoInicial(paiIphone, grupoPb).id, 18);
+});
+
+test('entrada e cor: principal esgotado abre na primeira com estoque, entrada iPhone primeiro', () => {
+    const v = variacaoInicial({ ...paiIphone, stock: 0 }, grupoPb);
+    assert.equal(v.variation, 'iPhone');
+    assert.ok(v.stock > 0);
+});
+
+test('entrada e cor: a opção da URL (Tipo-C Rosa) continua valendo', () => {
+    assert.equal(variacaoInicial(paiIphone, grupoPb, 901).id, 901);
+});

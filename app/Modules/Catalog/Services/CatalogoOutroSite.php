@@ -416,13 +416,23 @@ abstract class CatalogoOutroSite
         $opcaoId = 'kzo-'.$pai->id;
         $acrescimo = $this->acrescimo($registro);
 
-        $variantes = $grupo->map(function (Product $produto) use ($pai, $temOpcao, $opcaoId, $acrescimo) {
+        // Mesmo nome de variação em cores diferentes (Power Bank "iPhone"/"Tipo-C", 11/12/2026): a cor entra no rótulo.
+        $repetidos = $grupo->countBy(fn (Product $produto) => Str::lower($this->rotulo($produto, $pai)))->filter(fn (int $n) => $n > 1)->keys()->all();
+        $rotulo = function (Product $produto) use ($pai, $repetidos): string {
+            $base = $this->rotulo($produto, $pai);
+            $cor = trim((string) $produto->color);
+            $repetido = in_array(Str::lower($base), $repetidos, true);
+
+            return $repetido && $cor !== '' && ! Str::contains(Str::lower($base), Str::lower($cor)) ? "{$base} · {$cor}" : $base;
+        };
+
+        $variantes = $grupo->map(function (Product $produto) use ($temOpcao, $opcaoId, $acrescimo, $rotulo) {
             [$preco, $final] = $this->precos($produto, $acrescimo);
             $id = self::PREFIXO_VARIACAO.$produto->id;
 
             return [
                 'id' => $id,
-                'title' => $this->rotulo($produto, $pai),
+                'title' => $rotulo($produto),
                 // Foto da cor (30/11/2026): a marcada como da variação, como no
                 // KZ; senão a principal; senão a primeira.
                 'image_url' => ($produto->images->firstWhere('is_variant', true)
@@ -443,7 +453,7 @@ abstract class CatalogoOutroSite
                     'id' => 'kzov-'.$produto->id,
                     'option_id' => $opcaoId,
                     'variant_id' => $id,
-                    'value' => $this->rotulo($produto, $pai),
+                    'value' => $rotulo($produto),
                 ]] : [],
             ];
         })->values();

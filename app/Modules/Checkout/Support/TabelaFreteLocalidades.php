@@ -57,8 +57,15 @@ class TabelaFreteLocalidades
 
     public const UFS = ['AC', 'AL', 'AP', 'AM', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MT', 'MS', 'MG', 'PA', 'PB', 'PR', 'PE', 'PI', 'RJ', 'RN', 'RS', 'RO', 'RR', 'SC', 'SP', 'SE', 'TO'];
 
-    /** Cotação mais velha que isso volta para a fila (o agendamento é mensal). */
-    public const VALIDADE_DIAS = 25;
+    /**
+     * Cotação mais velha que isso (dias) volta para a fila: config
+     * frete_embutido.tabela_validade_dias, 6 com a cotação semanal (era 25 com
+     * a mensal, e a tabela de 09/11 ficou de fora do dia 1º/12, pedido #5543).
+     */
+    public static function validadeDias(): int
+    {
+        return max(1, (int) config('frete_embutido.tabela_validade_dias', 6));
+    }
 
     /** Limites do PAC/SEDEX para pacote. */
     private const PESO_MAX_G = 30000;
@@ -236,7 +243,7 @@ class TabelaFreteLocalidades
             ->whereColumn('t.cep_destino', 'frete_localidades.cep_cotacao')
             ->where('t.cep_origem', $origem)
             ->where('t.provedor', $provedor)
-            ->where('t.cotado_em', '>=', now()->subDays(self::VALIDADE_DIAS))
+            ->where('t.cotado_em', '>=', now()->subDays(self::validadeDias()))
             ->whereColumn('t.categoria_versao', 'c.versao')
             ->selectRaw('count(*)');
 

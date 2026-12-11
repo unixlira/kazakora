@@ -447,6 +447,10 @@ Schedule::command('geoip:atualizar')->monthlyOn(5, '04:30')->withoutOverlapping(
 // PAC/SEDEX das 4 categorias de tamanho, de novo todo mês (só agenda o job).
 // Dia 1 às 06:00 de São Paulo (pedido do Lira 2026-10-25).
 Schedule::command('frete:tabela-localidades')->monthlyOn(1, '06:00')->timezone('America/Sao_Paulo')->withoutOverlapping(60);
+// Cotação de novo toda semana (pedido #5543, 11/12/2026): só as linhas com mais de
+// frete_embutido.tabela_validade_dias, sem baixar as localidades. Com a mensal a
+// tabela de 09/11 seguia valendo até 1º/01 e ainda tinha a LATAM, que não se compra mais.
+Schedule::command('frete:tabela-localidades --sem-importar')->weeklyOn(1, '03:30')->timezone('America/Sao_Paulo')->withoutOverlapping(60);
 
 // Lentidão da página de produto (tarefa 3878, 06/11): no minuto :00 22% das
 // páginas de produto passavam de 1 s e no :15, 38%, com as rotinas de hora em

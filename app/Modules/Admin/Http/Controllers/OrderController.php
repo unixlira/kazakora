@@ -135,6 +135,8 @@ class OrderController extends Controller
                 $order->setAttribute('shipping_type', $envio['tipo']);
                 $order->setAttribute('shipping_type_label', $envio['label']);
                 $order->setAttribute('shipping_type_short', $envio['curto']);
+                // Selo "Chega ter., 15/12" na coluna Envios (11/12/2026).
+                $order->setAttribute('entrega_prometida', \App\Modules\Checkout\Support\EntregaPrometida::paraTela($order));
                 $order->unsetRelation('channelShipment');
 
                 return $order;
@@ -1028,6 +1030,8 @@ class OrderController extends Controller
                 'resolvida_em' => $shipment?->return_resolved_at,
                 'observacao' => $shipment?->return_note,
             ],
+            // Data que o cliente viu no checkout (pedido do Lira 11/12/2026).
+            'entrega_prometida' => \App\Modules\Checkout\Support\EntregaPrometida::paraTela($order),
             'envio' => [
                 'tipo' => $envio['tipo'],
                 'label' => $envio['label'],

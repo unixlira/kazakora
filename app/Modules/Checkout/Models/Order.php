@@ -401,6 +401,10 @@ class Order extends Model
         'waiting_for_product_until',
         'shipping_method_id',
         'shipping_carrier_name',
+        // Entrega prometida no checkout (11/12/2026): EntregaPrometida.
+        'entrega_prometida_em',
+        'entrega_prometida_texto',
+        'entrega_prometida_prazo_dias',
         'shipping_name',
         // Só exibição (KoraSync/admin) — shipping_name continua sendo o
         // nome do comprador que casa com o CPF na NF-e. Ver a migration
@@ -478,6 +482,9 @@ class Order extends Model
             'whatsapp_nao_recebi_em' => 'datetime',
             'entregue_em' => 'datetime',
             'pago_em' => 'datetime',
+            // Data de entrega que o cliente viu no checkout (11/12/2026, EntregaPrometida).
+            'entrega_prometida_em' => 'date:Y-m-d',
+            'entrega_prometida_prazo_dias' => 'integer',
             'pedido_avaliacao_enviado_em' => 'datetime',
             'projeto_origem' => 'integer',
             'disputed_at' => 'datetime',

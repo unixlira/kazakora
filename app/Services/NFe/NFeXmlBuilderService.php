@@ -24,7 +24,12 @@ class NFeXmlBuilderService
     {
     }
 
-    public function build(Order $order, int $numero): array
+    /**
+     * @param  int|null  $serie  série da nota; null = a configurada. A
+     *                           remontagem em contingência passa a série da
+     *                           chave original, para manter série e número.
+     */
+    public function build(Order $order, int $numero, ?int $serie = null): array
     {
         $company = Company::query()->firstOrFail();
         $order->loadMissing(['items.product.fiscalData', 'user', 'payments']);
@@ -86,13 +91,21 @@ class NFeXmlBuilderService
         $ide->natOp = $order->fiscal_nature_operation
             ?: ($isPurchaseReturn ? 'Devolução de compra' : ($isSalesReturn ? 'Devolução de venda' : ($allServices ? 'Prestação de serviço' : 'Venda de mercadoria')));
         $ide->mod = 55;
-        $ide->serie = config('nfe.serie');
+        $ide->serie = $serie ?? config('nfe.serie');
         $ide->nNF = $numero;
         $ide->tpNF = $isSalesReturn ? 0 : 1; // devolução de venda é entrada emitida pelo próprio vendedor
         $ide->idDest = $order->shipping_state === $company->state ? 1 : 2;
         $ide->cMunFG = $cMunFG;
         $ide->tpImp = 1; // retrato
         $ide->tpEmis = 1; // emissão normal
+        // Contingência SVC-AN ativa (SEFAZ-SP fora, ver NFeContingenciaService):
+        // tpEmis 6 + dhCont + xJust. O tpEmis entra na chave de acesso, e o
+        // Make calcula a chave já com ele.
+        if ($contingencia = app(NFeContingenciaService::class)->camposIde()) {
+            $ide->tpEmis = $contingencia['tpEmis'];
+            $ide->dhCont = $contingencia['dhCont'];
+            $ide->xJust = $contingencia['xJust'];
+        }
         $ide->tpAmb = $tpAmb;
         $ide->finNFe = $order->fiscal_finality ?: ($isFiscalReturn ? 4 : 1); // 4 = devolução
         $ide->indFinal = $isPurchaseReturn ? 0 : 1; // devolução ao fornecedor não é consumidor final

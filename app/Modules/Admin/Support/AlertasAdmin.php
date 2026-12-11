@@ -46,6 +46,9 @@ class AlertasAdmin
     /** Pedido do Lira em 25/11/2026: gestor de tráfego avisa CPA máximo batido e hora de subir 20%. */
     public const TRAFEGO_META = 'trafego_meta';
 
+    /** 11/12/2026: SEFAZ-SP fora do ar, NF-e em contingência SVC-AN (nfe:contingencia). */
+    public const NFE_CONTINGENCIA = 'nfe_contingencia';
+
     /** @var array<string, array{nome: string, descricao: string}> */
     public const TIPOS = [
         self::COLETA_FINANCEIRA => [
@@ -59,6 +62,10 @@ class AlertasAdmin
         self::NFE_CANCELAMENTO => [
             'nome' => 'NF-e de pedido cancelado que não foi cancelada',
             'descricao' => 'O canal cancelou o pedido e o cancelamento automático da nota na SEFAZ deu erro ou não foi possível (nota do Bling cuja autorização a SEFAZ não confirmou). Precisa cancelar dentro das 24h. Some sozinho quando a nota é cancelada pela rotina.',
+        ],
+        self::NFE_CONTINGENCIA => [
+            'nome' => 'NF-e em contingência SVC-AN',
+            'descricao' => 'A SEFAZ-SP saiu do ar e as notas passaram a sair pela SVC-AN (tpEmis 6), ou a contingência foi desligada porque a SEFAZ-SP voltou. Liga e desliga sozinha (nfe:contingencia verificar, de 5 em 5 min) ou à mão (nfe:contingencia ativar/desativar).',
         ],
         self::FISCAL_CONCILIACAO => [
             'nome' => 'Conciliação fiscal (notas e numeração)',

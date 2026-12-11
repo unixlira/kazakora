@@ -10,6 +10,7 @@ use App\Models\User;
 use App\Notifications\FiscalAlertNotification;
 use App\Modules\Fiscal\Support\PackDoPedido;
 use App\Services\NFe\NFeCertificateService;
+use App\Services\NFe\NFeContingenciaService;
 use App\Services\NFe\NFeDanfeService;
 use App\Services\NFe\NFeWebserviceService;
 use App\Services\NFe\NFeXmlBuilderService;
@@ -42,6 +43,7 @@ class InvoiceService
         private readonly NFeWebserviceService $webservice,
         private readonly NFeDanfeService $danfeService,
         private readonly PackDoPedido $pack,
+        private readonly NFeContingenciaService $contingencia,
     ) {
     }
 
@@ -138,6 +140,35 @@ class InvoiceService
             $invoice = $order->invoice ?? $this->createPendingInvoice($order);
         }
 
+        // Contingência SVC-AN ativa (SEFAZ-SP fora, 11/12/2026): nota presa
+        // que nunca teve resposta da SEFAZ-SP é remontada e reassinada com
+        // tpEmis 6, mesma série e número, e vai para a SVC-AN. Não passa
+        // pela consulta por chave abaixo, que iria para a SEFAZ-SP fora do
+        // ar. Nota com qualquer sinal de resposta da SP fica como está.
+        if ($this->precisaIrParaContingencia($invoice)) {
+            $bloqueio = $this->motivoParaNaoReemitirEmContingencia($invoice);
+
+            if ($bloqueio !== null) {
+                Log::channel('stripe')->warning('nfe.contingencia.reemissao_bloqueada', [
+                    'order_id' => $order->id,
+                    'invoice_id' => $invoice->id,
+                    'numero' => $invoice->numero,
+                    'motivo' => $bloqueio,
+                ]);
+
+                return $invoice;
+            }
+
+            if (! $this->certificateService->isConfigured()) {
+                return $invoice;
+            }
+
+            $invoice = $this->remontarEmContingencia($invoice, $order);
+            $this->signAndSend($invoice);
+
+            return $invoice->fresh();
+        }
+
         // BUG REAL 2026-10-19 (pedido #3279, Rubens): a 1ª tentativa deu
         // "Empty reply from server", mas a SEFAZ tinha autorizado a nota
         // 2-3154. O retry reenviou a mesma chave, voltou 204 (duplicidade
@@ -186,6 +217,111 @@ class InvoiceService
         }
 
         $this->signAndSend($invoice);
+
+        return $invoice->fresh();
+    }
+
+    /**
+     * Nota que ainda não saiu e foi montada fora da contingência (tpEmis 1),
+     * com a contingência ativa agora.
+     */
+    private function precisaIrParaContingencia(Invoice $invoice): bool
+    {
+        return in_array($invoice->status, [Invoice::STATUS_PENDING, Invoice::STATUS_SIGNED, Invoice::STATUS_SENT, Invoice::STATUS_REJECTED], true)
+            && ! in_array(NFeContingenciaService::tpEmisDaChave($invoice->chave_acesso), [NFeContingenciaService::TP_EMIS_SVCAN, NFeContingenciaService::TP_EMIS_SVCRS], true)
+            && $this->contingencia->ativa();
+    }
+
+    /**
+     * TRAVA da reemissão em contingência. Remontar com tpEmis 6 muda a chave;
+     * se a SEFAZ-SP tiver recebido a nota original, o mesmo número ficaria
+     * com duas chaves (uma delas autorizada lá). Só reemite se não há NADA
+     * vindo da SEFAZ-SP: nem protocolo, nem recibo, nem resposta registrada.
+     * Com qualquer um deles, espera a SP voltar e a consulta por chave
+     * resolver. Devolve o motivo do bloqueio, ou null se pode reemitir.
+     */
+    public function motivoParaNaoReemitirEmContingencia(Invoice $invoice): ?string
+    {
+        if ($invoice->protocolo_autorizacao) {
+            return 'já tem protocolo de autorização';
+        }
+
+        if ($invoice->status === Invoice::STATUS_SENT) {
+            return 'a SEFAZ-SP respondeu ao envio (status sent): espera a consulta quando ela voltar';
+        }
+
+        if (in_array($invoice->status, [Invoice::STATUS_REJECTED, Invoice::STATUS_DENIED, Invoice::STATUS_AUTHORIZED], true)) {
+            return "a SEFAZ-SP já respondeu ({$invoice->status})";
+        }
+
+        if (trim((string) $invoice->motivo_rejeicao) !== '') {
+            return 'há resposta da SEFAZ-SP registrada: '.mb_substr((string) $invoice->motivo_rejeicao, 0, 80);
+        }
+
+        $xml = $invoice->xml_path ? (string) rescue(fn () => Storage::disk('local')->get($invoice->xml_path), '', report: false) : '';
+
+        foreach (['<nRec>' => 'recibo (nRec)', '<protNFe' => 'protocolo', '<retEnviNFe' => 'resposta da SEFAZ'] as $marca => $oQue) {
+            if (str_contains($xml, $marca)) {
+                return "o XML guardado tem {$oQue}";
+            }
+        }
+
+        if ($invoice->status === Invoice::STATUS_SIGNED && $invoice->updated_at !== null && $invoice->updated_at->gt(now()->subMinutes(10))) {
+            return 'assinada há menos de 10 min: o envio pode estar em andamento';
+        }
+
+        return null;
+    }
+
+    /**
+     * Remonta a nota com tpEmis 6 (o builder lê a contingência ativa), com a
+     * MESMA série e o MESMO número. A série vem da chave, que é o que a
+     * SEFAZ conhece (a coluna já mentiu, ver proximoNumero()). O XML antigo
+     * fica guardado em invoices/{pedido}/auditoria/ para o contador.
+     */
+    private function remontarEmContingencia(Invoice $invoice, Order $order): Invoice
+    {
+        $chaveAntiga = (string) $invoice->chave_acesso;
+        $serie = strlen($chaveAntiga) === 44 ? (int) substr($chaveAntiga, 22, 3) : (int) $invoice->serie;
+        $auditoria = null;
+
+        if ($invoice->xml_path && Storage::disk('local')->exists($invoice->xml_path)) {
+            $auditoria = "invoices/{$order->id}/auditoria/nfe-{$chaveAntiga}-antes-da-contingencia-".now()->format('Ymd-His').'.xml';
+            Storage::disk('local')->put($auditoria, Storage::disk('local')->get($invoice->xml_path));
+        }
+
+        ['xml' => $xml, 'chave' => $chave] = $this->xmlBuilder->build($order, (int) $invoice->numero, $serie);
+
+        if (NFeContingenciaService::tpEmisDaChave($chave) !== NFeContingenciaService::TP_EMIS_SVCAN) {
+            throw new RuntimeException('A nota remontada não saiu com tpEmis 6 (contingência SVC-AN); nada foi enviado.');
+        }
+
+        $xmlPath = "invoices/{$order->id}/nfe-{$chave}.xml";
+        Storage::disk('local')->put($xmlPath, $xml);
+
+        if ($invoice->xml_path && $invoice->xml_path !== $xmlPath && $auditoria) {
+            Storage::disk('local')->delete($invoice->xml_path);
+        }
+
+        Log::channel('stripe')->warning('nfe.contingencia.remontada', [
+            'order_id' => $order->id,
+            'invoice_id' => $invoice->id,
+            'serie' => $serie,
+            'numero' => $invoice->numero,
+            'chave_antiga' => $chaveAntiga,
+            'chave_nova' => $chave,
+            'xml_antigo' => $auditoria,
+        ]);
+
+        $invoice->update([
+            ...$this->identidadeFiscal($order),
+            'status' => Invoice::STATUS_PENDING,
+            'serie' => $serie,
+            'chave_acesso' => $chave,
+            'xml_path' => $xmlPath,
+            'valor_total' => $order->total,
+            'motivo_rejeicao' => null,
+        ]);
 
         return $invoice->fresh();
     }
@@ -579,7 +715,17 @@ class InvoiceService
         $invoice->update(['status' => Invoice::STATUS_SIGNED]);
         Storage::disk('local')->put($invoice->xml_path, $signedXml);
 
-        $response = $this->webservice->enviarESincronizar($signedXml, $invoice->id, $certificate);
+        if (NFeContingenciaService::contingenciaDoXml($signedXml) !== null) {
+            // SVC-AN: a sped-nfe reassina antes de enviar; guarda o que foi.
+            ['response' => $response, 'xml' => $enviado] = $this->webservice->enviar($signedXml, $invoice->id, $certificate);
+
+            if ($enviado !== $signedXml) {
+                $signedXml = $enviado;
+                Storage::disk('local')->put($invoice->xml_path, $signedXml);
+            }
+        } else {
+            $response = $this->webservice->enviarESincronizar($signedXml, $invoice->id, $certificate);
+        }
         $invoice->update(['status' => Invoice::STATUS_SENT]);
 
         $result = new SimpleXMLElement($response);

@@ -4,11 +4,16 @@ namespace App\Services\NFe;
 
 use App\Modules\Fiscal\Models\Company;
 use NFePHP\Common\Certificate;
+use NFePHP\NFe\Factories\Contingency;
 use NFePHP\NFe\Tools;
 
 class NFeToolsFactory
 {
-    public function make(Certificate $certificate): Tools
+    /**
+     * Com $contingencia (SVC-AN), a sped-nfe manda o envio e as consultas
+     * para o webservice da SVC em vez do da SEFAZ do emitente.
+     */
+    public function make(Certificate $certificate, ?Contingency $contingencia = null): Tools
     {
         $company = Company::query()->firstOrFail();
 
@@ -24,6 +29,10 @@ class NFeToolsFactory
 
         $tools = new Tools($config, $certificate);
         $tools->model(55);
+
+        if ($contingencia !== null) {
+            $tools->contingency = $contingencia;
+        }
 
         return $tools;
     }

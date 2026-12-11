@@ -158,9 +158,12 @@ class ContributionMargin
         $total = [];
         foreach ($etiquetas as [$query, $coluna]) {
             $query()
-                ->selectRaw(Order::canalSql().' as channel, COALESCE(SUM('.$coluna.'), 0) as total')
-                ->groupBy('channel')
-                ->pluck('total', 'channel')
+                // Apelido próprio (canal_cm): a tabela channel_shipments da J3
+                // tem coluna "channel" e o MariaDB agrupava por ela em vez do
+                // apelido (erro 1055 em produção, 11/12/2026).
+                ->selectRaw(Order::canalSql().' as canal_cm, COALESCE(SUM('.$coluna.'), 0) as total')
+                ->groupBy('canal_cm')
+                ->pluck('total', 'canal_cm')
                 ->each(function ($valor, $canal) use (&$total) {
                     $total[$canal] = ($total[$canal] ?? 0.0) + (float) $valor;
                 });

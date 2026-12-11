@@ -665,7 +665,10 @@ class OrderController extends Controller
         // Venda do site (pedido do Lira 25/11/2026): a etiqueta não vem de marketplace, é comprada
         // pela loja no Melhor Envio. Se a compra falhou antes (ex.: sem saldo na carteira), o botão
         // tenta comprar de novo agora, em vez de só procurar uma etiqueta que ainda não existe.
-        if ($shipment->channel === Order::ORIGIN_STORE) {
+        // Pedido que saiu pela J3 (rastreio dela no envio) nunca compra
+        // etiqueta do Melhor Envio por cima: a cotação do checkout continua
+        // gravada e seriam dois fretes pagos.
+        if ($shipment->channel === Order::ORIGIN_STORE && blank($shipment->j3_tracking_number)) {
             $melhorEnvio = app(\App\Modules\Marketplace\Support\MelhorEnvioAutoShipping::class);
             $envio = $melhorEnvio->doPedido($order);
             if ($envio && ! $melhorEnvio->geradaPara($order)) {

@@ -35,9 +35,9 @@ use RuntimeException;
  * caminho de qualquer canal: ChannelShipment → CheckShipmentLabelJob →
  * LabelFetchService → fila do KoraSync.
  *
- * J3 (2026-10-21): frete grátis dentro do perímetro da Entrega Expressa e
- * da área da J3 sai pela J3, com a etiqueta dela, em vez dos Correios —
- * vale para KazaKora, FerraKora e Beauty Kora (todos origin=loja). Ver
+ * J3 (decisão do Lira em 11/12/2026): pedido da KazaKora com entrega na
+ * cidade de São Paulo/SP e CEP atendido pela J3 sai pela J3, com a etiqueta
+ * dela, em vez do Melhor Envio/Correios. FerraKora e Beauty Kora não. Ver
  * J3FlexLabel::atendeSite().
  *
  * Melhor Envio (2026-11-03): com o Melhor Envio conectado em Logística
@@ -73,26 +73,32 @@ class LojaShippingDriver implements MarketplaceChannelDriver
     {
         $j3 = app(J3FlexLabel::class);
 
-        // Já foi pra J3 numa tentativa anterior: continua nela, nunca abre
-        // pré-postagem nos Correios por cima (dois envios pagos).
-        $jaNaJ3 = ChannelShipment::query()->where('order_id', $order->id)->whereNotNull('j3_tracking_number')->exists();
+        // Já está na J3 (tentativa anterior OU pedido avulso feito à mão no
+        // painel da J3 com o rastreio colado no envio): reaproveita o
+        // rastreio e não chama a J3. Nunca cria um segundo pedido lá (cada
+        // um é cobrado) nem abre Correios/Melhor Envio por cima.
+        $naJ3 = ChannelShipment::query()->where('order_id', $order->id)->where('channel', Order::ORIGIN_STORE)->whereNotNull('j3_tracking_number')->first();
+
+        if ($naJ3) {
+            if ($naJ3->j3_custo_frete === null) {
+                $naJ3->forceFill(['j3_custo_frete' => J3FlexLabel::custoFrete()])->save();
+            }
+
+            return $this->resultadoJ3($order, (string) $naJ3->j3_tracking_number);
+        }
 
         $jaEmOutro = app(CorreiosAutoShipping::class)->geradaPara($order) || app(MelhorEnvioAutoShipping::class)->doPedido($order)?->me_order_id;
 
-        if ($jaNaJ3 || (! $jaEmOutro && $j3->atendeSite($order))) {
+        if (! $jaEmOutro && $j3->atendeSite($order)) {
             $pedido = $j3->criarPedidoDoSite($order);
 
             ChannelShipment::query()->where('order_id', $order->id)->where('channel', Order::ORIGIN_STORE)->update([
                 'j3_tracking_number' => $pedido['tracking'],
                 'j3_order_code' => $pedido['order_code'],
+                'j3_custo_frete' => J3FlexLabel::custoFrete(),
             ]);
 
-            return [
-                'external_shipment_id' => $j3->integracaoDoSite($order),
-                'tracking_code' => $pedido['tracking'],
-                'shipping_method' => self::METODO_J3,
-                'status' => 'confirmed',
-            ];
+            return $this->resultadoJ3($order, $pedido['tracking']);
         }
 
         if ($this->peloMelhorEnvio($order)) {
@@ -112,6 +118,17 @@ class LojaShippingDriver implements MarketplaceChannelDriver
             'external_shipment_id' => $prePostagem->correios_id,
             'tracking_code' => $prePostagem->codigo_objeto,
             'shipping_method' => 'Correios '.$prePostagem->service_label,
+            'status' => 'confirmed',
+        ];
+    }
+
+    /** @return array{external_shipment_id: string, tracking_code: string, shipping_method: string, status: string} */
+    private function resultadoJ3(Order $order, string $tracking): array
+    {
+        return [
+            'external_shipment_id' => app(J3FlexLabel::class)->integracaoDoSite($order),
+            'tracking_code' => $tracking,
+            'shipping_method' => self::METODO_J3,
             'status' => 'confirmed',
         ];
     }

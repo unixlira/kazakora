@@ -8,6 +8,7 @@ use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\OrderItem;
 use App\Modules\Checkout\Models\Payment;
 use App\Modules\Marketplace\Models\ChannelAdSpend;
+use App\Modules\Marketplace\Models\ChannelShipment;
 use App\Modules\Marketplace\Models\CorreiosPrePostagem;
 use App\Modules\Marketplace\Models\OrderChannelFee;
 use App\Modules\Marketplace\Support\ContributionMargin;
@@ -124,6 +125,46 @@ class LucroPorPedidoTest extends TestCase
         // painel também estima a taxa do Pix que ainda não foi conciliada.
         $painel = app(ContributionMargin::class)->porCanal(Carbon::parse('2026-11-20'), Carbon::parse('2026-11-21'))['loja'];
         $this->assertEqualsWithDelta($painel['lucro'], $linhas[$a->id]['lucro'] + $linhas[$b->id]['lucro'], 0.011);
+    }
+
+    /** J3 (11/12/2026): o custo fixo da J3 entra no frete do pedido, no painel e na curva por item. */
+    public function test_custo_da_j3_entra_no_frete_e_na_margem(): void
+    {
+        config(['services.j3.custo_frete' => 12.99]);
+        $pedido = $this->pedido(100, '2026-11-20 10:00:00', 40);
+        OrderChannelFee::create(['order_id' => $pedido->id, 'channel' => 'loja', 'gross_amount' => 100, 'fee_amount' => 1, 'source' => OrderChannelFee::SOURCE_REPORT, 'computed_at' => now()]);
+        ChannelShipment::query()->create([
+            'order_id' => $pedido->id, 'channel' => Order::ORIGIN_STORE, 'status' => ChannelShipment::STATUS_CONFIRMED,
+            'shipping_method' => 'J3 Flex', 'j3_tracking_number' => 'J3SITE1', 'j3_custo_frete' => 12.99,
+        ]);
+        // Envio Flex do ML com rastreio da J3 não é custo da J3 do site.
+        $ml = $this->pedido(50, '2026-11-20 11:00:00', 10, extra: ['origin' => Order::ORIGIN_MERCADO_LIVRE, 'external_order_id' => 'ML1']);
+        ChannelShipment::query()->create([
+            'order_id' => $ml->id, 'channel' => Order::ORIGIN_MERCADO_LIVRE, 'status' => ChannelShipment::STATUS_CONFIRMED,
+            'j3_tracking_number' => 'J3FLEX1',
+        ]);
+
+        $desde = Carbon::parse('2026-11-20');
+        $ate = Carbon::parse('2026-11-21');
+
+        $conta = collect(app(LucroPorPedido::class)->pedidos([$pedido->id], $desde, $ate))->first()['conta'];
+        $this->assertEqualsWithDelta(12.99, $conta['frete'], 0.001);
+
+        $this->assertEqualsWithDelta(12.99, ContributionMargin::correios($desde, $ate), 0.001);
+        $this->assertEqualsWithDelta(12.99, ContributionMargin::correios($desde, $ate, porCanal: true)['loja'], 0.001);
+
+        $painel = app(ContributionMargin::class)->porCanal($desde, $ate)['loja'];
+        $this->assertEqualsWithDelta(12.99, $painel['frete'], 0.001);
+        $this->assertEqualsWithDelta(100 - 40 - 1 - 12.99, $painel['margem'], 0.001);
+
+        $linhas = collect(app(ContributionMargin::class)->porItem($desde, $ate, 'loja')['linhas']);
+        $this->assertEqualsWithDelta(12.99, $linhas->sum('frete'), 0.001);
+
+        // Frete pago pelo cliente abate o custo da J3, como nas outras etiquetas.
+        $pedido->forceFill(['shipping_cost' => 5, 'total' => 105])->save();
+        $this->assertEqualsWithDelta(7.99, ContributionMargin::correios($desde, $ate), 0.001);
+        $conta = collect(app(LucroPorPedido::class)->pedidos([$pedido->id], $desde, $ate))->first()['conta'];
+        $this->assertEqualsWithDelta(7.99, $conta['frete'], 0.001);
     }
 
     public function test_taxa_estimada_pelo_meio_de_pagamento(): void

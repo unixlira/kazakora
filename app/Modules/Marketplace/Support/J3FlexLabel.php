@@ -3,7 +3,6 @@
 namespace App\Modules\Marketplace\Support;
 
 use App\Modules\Checkout\Models\Order;
-use App\Modules\Checkout\Support\EntregaExpressa;
 use App\Modules\Fiscal\Models\Invoice;
 use App\Modules\Marketplace\Models\ChannelShipment;
 use App\Modules\Marketplace\Models\MarketplaceAccount;
@@ -28,11 +27,13 @@ use Throwable;
  * a API fora do ar devolvem null e o LabelFetchService segue com a
  * etiqueta do Mercado Livre de sempre. O motivo fica no log.
  *
- * Sites (KazaKora, FerraKora, Beauty Kora), pedido do Lira em 2026-10-21:
- * frete grátis dentro do perímetro da Entrega Expressa (EntregaExpressa) e
- * da área da J3 vira pedido avulso na J3 (sem `ecommerce`), que é o único
- * que tem etiqueta própria dela. Fora disso, Correios como sempre. Ver
- * LojaShippingDriver.
+ * Site (decisão do Lira em 11/12/2026, substitui a regra de 2026-10-21 do
+ * frete grátis na área da Entrega Expressa): TODO pedido do site da
+ * KazaKora (FerraKora e Beauty Kora não) com entrega na cidade de São
+ * Paulo/SP e CEP atendido pela J3 vira pedido avulso na J3 (sem
+ * `ecommerce`), que é o único que tem etiqueta própria dela. A J3 é
+ * pós-paga: custo fixo por pedido (services.j3.custo_frete). Fora disso,
+ * o fluxo de sempre (Melhor Envio/Correios). Ver LojaShippingDriver.
  */
 class J3FlexLabel
 {
@@ -50,18 +51,23 @@ class J3FlexLabel
             && filled($shipment->external_shipment_id);
     }
 
+    /** Faixas de CEP da capital paulista (Correios). */
+    public const CEPS_CAPITAL_SP = [['01000000', '05999999'], ['08000000', '08499999']];
+
     /**
-     * Pedido do site que sai pela J3: chave J3_SITE_ENABLED, frete grátis
-     * (quem pagou SEDEX ou outra transportadora leva o que pagou), CEP no
-     * perímetro da Entrega Expressa e dentro da área da J3. A consulta de
-     * cobertura fora do ar conta como "não": o pedido segue pelos Correios.
+     * Pedido do site que sai pela J3 (decisão do Lira em 11/12/2026): chave
+     * J3_SITE_ENABLED, só KazaKora (site_origem NULL), sem entrega em mãos,
+     * cidade São Paulo e UF SP (sem acento/caixa), CEP na faixa da capital e
+     * atendido pela J3. Frete pago ou grátis tanto faz. A consulta de
+     * cobertura fora do ar conta como "não": o pedido segue o fluxo normal.
      */
     public function atendeSite(Order $order): bool
     {
         if (! config('services.j3.site') || ! $this->j3->isConfigured()
             || $order->origin !== Order::ORIGIN_STORE
-            || (float) $order->shipping_cost > 0
-            || ! app(EntregaExpressa::class)->atende($order->shipping_zip)) {
+            || $order->site_origem !== null
+            || $order->entrega_em_maos
+            || ! self::capitalPaulista($order)) {
             return false;
         }
 
@@ -72,6 +78,32 @@ class J3FlexLabel
 
             return false;
         }
+    }
+
+    /** Entrega na cidade de São Paulo/SP: cidade, UF e faixa de CEP da capital. */
+    public static function capitalPaulista(Order $order): bool
+    {
+        $cidade = Str::of(Str::ascii((string) $order->shipping_city))->upper()->squish()->toString();
+        $uf = Str::of((string) $order->shipping_state)->upper()->trim()->toString();
+        $cep = str_pad(preg_replace('/\D/', '', (string) $order->shipping_zip) ?? '', 8, '0', STR_PAD_LEFT);
+
+        if ($cidade !== 'SAO PAULO' || $uf !== 'SP' || strlen($cep) !== 8) {
+            return false;
+        }
+
+        foreach (self::CEPS_CAPITAL_SP as [$de, $ate]) {
+            if ($cep >= $de && $cep <= $ate) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /** Custo da J3 por pedido do site para a loja (pós-pago, J3_CUSTO_FRETE). */
+    public static function custoFrete(): float
+    {
+        return round(max(0.0, (float) config('services.j3.custo_frete', 12.99)), 2);
     }
 
     /**
@@ -86,6 +118,14 @@ class J3FlexLabel
     public function criarPedidoDoSite(Order $order): array
     {
         return Cache::lock("j3:site:{$order->id}", 120)->block(30, function () use ($order) {
+            // Rastreio já no envio (tentativa anterior ou pedido feito à mão
+            // no painel da J3): é ele, nada de outro pedido pago.
+            $jaNoEnvio = ChannelShipment::query()->where('order_id', $order->id)->where('channel', Order::ORIGIN_STORE)->whereNotNull('j3_tracking_number')->first();
+
+            if ($jaNoEnvio) {
+                return ['tracking' => (string) $jaNoEnvio->j3_tracking_number, 'order_code' => $jaNoEnvio->j3_order_code];
+            }
+
             $invoice = $order->invoice()->first();
 
             if (! $invoice || $invoice->status !== Invoice::STATUS_AUTHORIZED || ! $invoice->numero) {

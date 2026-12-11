@@ -19,6 +19,9 @@ use Illuminate\Support\Carbon;
  *   menos o frete embutido; grátis quando o embutido cobre); no resto, o
  *   SEDEX (o mesmo TURBO de FreteEmbutido::entregaDoCarrinho()).
  *
+ * "dia" (Y-m-d) é o último dia prometido, gravado no pedido (EntregaPrometida,
+ * 11/12/2026).
+ *
  * Toda opção diz quando chega ("Chega hoje até as 21h", "Chega até qui.,
  * 27/11", "Chega em até 10 dias úteis"), pelo prazo que o sistema já tem.
  *
@@ -41,7 +44,7 @@ class EntregasDaLoja
      * @param  array{prazo: ?int, turbo: ?array}|null  $entrega  FreteEmbutido::entregaDoCarrinho()
      * @param  array{preco: float, valor: float, mensagem: string}|null  $motoboy  EntregaExpressa::motoboyGrandeSp()
      * @param  array{min: int, max: int}|null  $fornecedor  PrazoDoFornecedor::doProduto()/doCarrinho()
-     * @return list<array{id: string, tipo: string, nome: string, chega: string, preco: float, excedente: bool, prazo_dias: ?int}>
+     * @return list<array{id: string, tipo: string, nome: string, chega: string, preco: float, excedente: bool, prazo_dias: ?int, dia: ?string}>
      */
     public function opcoes(string $cep, ?array $full, ?array $entrega, ?array $motoboy, ?CarbonInterface $agora = null, ?array $fornecedor = null): array
     {
@@ -61,6 +64,7 @@ class EntregasDaLoja
                 'preco' => round((float) $motoboy['preco'], 2),
                 'excedente' => true,
                 'prazo_dias' => 0,
+                'dia' => Carbon::instance($agora ?? now())->setTimezone('America/Sao_Paulo')->toDateString(),
             ];
         } elseif ($sedex = $entrega['turbo'] ?? null) {
             $opcoes[] = [
@@ -72,6 +76,7 @@ class EntregasDaLoja
                 'preco' => round((float) $sedex['preco'], 2),
                 'excedente' => true,
                 'prazo_dias' => ! empty($sedex['prazo']) ? (int) $sedex['prazo'] : null,
+                'dia' => ! empty($sedex['prazo']) ? $this->dias->correios((int) $sedex['prazo'], $agora)->toDateString() : null,
             ];
         }
 
@@ -90,7 +95,7 @@ class EntregasDaLoja
      * dos Correios + folga) passar do máximo do fornecedor, o máximo é ele.
      *
      * @param  array{min: int, max: int}  $fornecedor
-     * @return array{id: string, tipo: string, nome: string, chega: string, preco: float, excedente: bool, prazo_dias: ?int}
+     * @return array{id: string, tipo: string, nome: string, chega: string, preco: float, excedente: bool, prazo_dias: ?int, dia: ?string}
      */
     private function doFornecedor(array $fornecedor, ?int $prazoCorreios, ?CarbonInterface $agora): array
     {
@@ -105,12 +110,13 @@ class EntregasDaLoja
             'preco' => 0.0,
             'excedente' => false,
             'prazo_dias' => $prazo['max'],
+            'dia' => $this->dias->correios((int) $prazo['max'], $agora)->toDateString(),
         ];
     }
 
     /**
      * @param  array<string, mixed>|null  $full
-     * @return array{id: string, tipo: string, nome: string, chega: string, preco: float, excedente: bool, prazo_dias: ?int}
+     * @return array{id: string, tipo: string, nome: string, chega: string, preco: float, excedente: bool, prazo_dias: ?int, dia: ?string}
      */
     private function gratis(string $cep, ?array $full, ?int $prazo, ?CarbonInterface $agora): array
     {
@@ -125,6 +131,7 @@ class EntregasDaLoja
                 'preco' => 0.0,
                 'excedente' => false,
                 'prazo_dias' => null,
+                'dia' => $dia->toDateString(),
             ];
         }
 
@@ -143,6 +150,8 @@ class EntregasDaLoja
             'preco' => 0.0,
             'excedente' => false,
             'prazo_dias' => $ate,
+            // Último dia prometido (rápida: o dia do "Chega até"; normal: o fim da faixa).
+            'dia' => $this->dias->correios($rapida ? $ate : PrazoPorCep::faixa($prazo)['ate'], $agora)->toDateString(),
         ];
     }
 }

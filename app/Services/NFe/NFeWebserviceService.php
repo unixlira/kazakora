@@ -16,8 +16,10 @@ use NFePHP\NFe\Tools;
  */
 class NFeWebserviceService
 {
-    public function __construct(private readonly NFeToolsFactory $toolsFactory)
-    {
+    public function __construct(
+        private readonly NFeToolsFactory $toolsFactory,
+        private readonly NFeContingenciaService $contingencia,
+    ) {
     }
 
     public function sign(string $xml, Certificate $certificate): string
@@ -32,9 +34,44 @@ class NFeWebserviceService
      */
     public function enviarESincronizar(string $xmlAssinado, int $idLote, Certificate $certificate): string
     {
-        $tools = $this->toolsFactory->make($certificate);
+        return $this->enviar($xmlAssinado, $idLote, $certificate)['response'];
+    }
 
-        return $tools->sefazEnviaLote([$xmlAssinado], (string) $idLote, 1);
+    /**
+     * Igual enviarESincronizar(), devolvendo também o XML que foi de fato
+     * enviado. Nota com tpEmis 6 vai para a SVC-AN; nesse modo a sped-nfe
+     * reassina o XML antes de mandar, e é esse que tem de ficar guardado
+     * (o protocolo confere o digest dele).
+     *
+     * Falha de comunicação com a SEFAZ-SP (ou cStat 108/109) conta para a
+     * ativação automática da contingência; qualquer outra resposta zera.
+     *
+     * @return array{response: string, xml: string}
+     */
+    public function enviar(string $xmlAssinado, int $idLote, Certificate $certificate): array
+    {
+        $contingencia = NFeContingenciaService::contingenciaDoXml($xmlAssinado);
+        $tools = $this->toolsFactory->make($certificate, $contingencia);
+        $enviados = [];
+
+        try {
+            $response = $tools->sefazEnviaLote([$xmlAssinado], (string) $idLote, 1, false, $enviados);
+        } catch (\Throwable $e) {
+            if ($contingencia === null && NFeContingenciaService::eIndisponibilidade($e)) {
+                rescue(fn () => $this->contingencia->registrarFalhaSp($e->getMessage()), report: false);
+            }
+
+            throw $e;
+        }
+
+        if ($contingencia === null) {
+            $cStat = preg_match('/<cStat>(\d+)<\/cStat>/', $response, $m) ? $m[1] : '';
+            rescue(fn () => NFeContingenciaService::cStatDeIndisponibilidade($cStat)
+                ? $this->contingencia->registrarFalhaSp("cStat {$cStat}")
+                : $this->contingencia->registrarSucessoSp(), report: false);
+        }
+
+        return ['response' => $response, 'xml' => $enviados[0] ?? $xmlAssinado];
     }
 
     public function consultarRecibo(string $recibo, Certificate $certificate): string
@@ -55,7 +92,8 @@ class NFeWebserviceService
      */
     public function consultarChave(string $chave, Certificate $certificate): string
     {
-        return $this->toolsFactory->make($certificate)->sefazConsultaChave($chave);
+        // Chave de nota emitida em SVC-AN (tpEmis 6) é consultada na SVC-AN.
+        return $this->toolsFactory->make($certificate, NFeContingenciaService::contingenciaDaChave($chave))->sefazConsultaChave($chave);
     }
 
     /**
@@ -76,7 +114,9 @@ class NFeWebserviceService
      */
     public function cancelarComEvento(string $chave, string $justificativa, string $protocoloAutorizacao, Certificate $certificate): array
     {
-        $tools = $this->toolsFactory->make($certificate);
+        // Nota autorizada em SVC-AN: o evento vai para a SVC-AN enquanto a
+        // contingência estiver ativa; depois, para a SEFAZ-SP.
+        $tools = $this->toolsFactory->make($certificate, $this->contingencia->ativa() ? NFeContingenciaService::contingenciaDaChave($chave) : null);
         $response = $tools->sefazCancela($chave, $justificativa, $protocoloAutorizacao);
 
         return ['request' => (string) $tools->lastRequest, 'response' => $response];

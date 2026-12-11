@@ -51,6 +51,16 @@ return [
     // sozinha pelo fiscal:atualizar-ufesp (ver UfespService).
     'ufesp' => (float) env('NFE_UFESP', 38.42),
 
+    // Contingência SVC-AN (11/12/2026, ver NFeContingenciaService): entra
+    // sozinha depois de `falhas_para_ativar` falhas seguidas de comunicação
+    // com a SEFAZ-SP ao longo de pelo menos `janela_minutos`, se a SVC-AN
+    // responder 107. Sai sozinha quando a SEFAZ-SP voltar a responder 107.
+    'contingencia' => [
+        'automatica' => (bool) env('NFE_CONTINGENCIA_AUTOMATICA', true),
+        'falhas_para_ativar' => (int) env('NFE_CONTINGENCIA_FALHAS', 3),
+        'janela_minutos' => (int) env('NFE_CONTINGENCIA_JANELA_MINUTOS', 10),
+    ],
+
     // Quem recebe o fechamento fiscal do mês, todo dia 1º (vírgula separa
     // mais de um). Vazio = os usuários admin.
     'fechamento_email' => env('NFE_FECHAMENTO_EMAIL'),

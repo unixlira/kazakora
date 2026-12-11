@@ -227,6 +227,10 @@ Schedule::command('invoices:sync-bling')->everyFiveMinutes()->withoutOverlapping
 // caminho até a impressora — ver RetryStuckInvoices.
 Schedule::command('nfe:retry-stuck')->everyFifteenMinutes()->withoutOverlapping(20);
 
+// Contingência SVC-AN (11/12/2026, SEFAZ-SP fora desde 01:05): liga depois
+// de falhas seguidas com a SEFAZ-SP e desliga quando ela volta a responder.
+Schedule::command('nfe:contingencia verificar')->everyFiveMinutes()->withoutOverlapping(10);
+
 // Produto novo do TikTok nasce no Bling SEM NCM (a integração dele não
 // preenche dado fiscal), e sem NCM a nota não emite — foi o que travou a
 // primeira venda pelo caminho novo, o pedido #1216. Empurra o NCM do

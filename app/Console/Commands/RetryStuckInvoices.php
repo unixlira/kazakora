@@ -17,6 +17,7 @@ use App\Modules\Marketplace\Jobs\SubmitInvoiceToChannelJob;
 use App\Modules\Marketplace\Models\ChannelShipment;
 use App\Modules\Marketplace\Support\MercadoLivreFull;
 use App\Modules\Marketplace\Support\OrderImportService;
+use App\Services\NFe\NFeContingenciaService;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\Log;
 
@@ -51,7 +52,9 @@ class RetryStuckInvoices extends Command
         {--limite=20 : Teto de notas por rodada — trava de segurança, ver comentário}
         {--canal= : Só este canal (ex: mercado_livre)}
         {--so-conferir : Só consulta na SEFAZ as notas em limbo, sem reemitir nada}
-        {--incluir-delegados : Inclui na CONSULTA os canais cuja nota é do Bling (auditoria do teto)}';
+        {--incluir-delegados : Inclui na CONSULTA os canais cuja nota é do Bling (auditoria do teto)}
+        {--pedido=* : Só estes pedidos, em qualquer status (ex.: nota de devolução, que fica "completed")}
+        {--simular : Só lista o que seria feito (contingência: o que seria remontado e o que a trava segura), sem consultar nem enviar nada}';
 
     protected $description = 'Tenta de novo a NF-e dos pedidos pagos cuja nota ficou pendente, rejeitada ou nunca foi emitida — e redispara o envio travado por causa dela';
 
@@ -67,7 +70,15 @@ class RetryStuckInvoices extends Command
         // só renova a punição — e foi assim que 4 notas do Mercado Livre
         // ficaram repetindo erro em 2026-09-07. Sai sem fazer nada; a
         // próxima rodada de 15 min pega quando liberar.
-        if ($bloqueadoAte = app(InvoiceService::class)->bloqueadoPorConsumoIndevidoAte()) {
+        $contingencia = app(NFeContingenciaService::class);
+        $emContingencia = $contingencia->ativa();
+
+        if ($this->option('simular')) {
+            return $this->simular($canal, $delegadosAoBling, $emContingencia);
+        }
+
+        // O 656 é da SEFAZ-SP; em contingência o envio vai para a SVC-AN.
+        if (! $emContingencia && $bloqueadoAte = app(InvoiceService::class)->bloqueadoPorConsumoIndevidoAte()) {
             $this->warn("SEFAZ bloqueando por consumo indevido (656) até {$bloqueadoAte}. Nada foi enviado — a próxima rodada tenta de novo.");
 
             return self::SUCCESS;
@@ -87,6 +98,7 @@ class RetryStuckInvoices extends Command
         $orders = Order::query()
             ->with('invoice')
             ->where('status', Order::STATUS_PAID)
+            ->when($this->pedidos() !== [], fn ($query) => $query->whereIn('id', $this->pedidos()))
             ->whereNotIn('origin', array_merge($delegadosAoBling, [Order::ORIGIN_MANUAL_INVOICE]))
             ->when($canal, fn ($query) => $query->where('origin', $canal))
             // Full do Mercado Livre: a nota é do ML, não está travada (ver
@@ -142,30 +154,9 @@ class RetryStuckInvoices extends Command
 
             $this->line("  #{$order->id} ({$order->origin}) — {$motivo}");
 
-            if ($this->option('sincrono')) {
-                try {
-                    (new GenerateInvoiceJob($order->id))->handle(
-                        app(InvoiceService::class),
-                        app(OrderFulfillmentTimeline::class),
-                        app(OrderImportService::class),
-                    );
-                    $this->line('     -> '.($order->fresh()->invoice?->status ?? '?'));
-                } catch (\Throwable $exception) {
-                    $this->warn('     -> falhou: '.substr($exception->getMessage(), 0, 120));
-
-                    // Levou 656 no meio da rodada: a SEFAZ já barrou o CNPJ,
-                    // e cada tentativa seguinte renova a punição. Para aqui.
-                    if (app(InvoiceService::class)->bloqueadoPorConsumoIndevidoAte()) {
-                        $this->warn('     SEFAZ bloqueou por consumo indevido — parando a rodada aqui.');
-
-                        break;
-                    }
-                }
-
-                continue;
+            if (! $this->emitir($order)) {
+                break;
             }
-
-            GenerateInvoiceJob::dispatch($order->id);
         }
 
         // 3ª parte: envio que morreu ESPERANDO a nota ("Etiqueta não ficou
@@ -195,6 +186,110 @@ class RetryStuckInvoices extends Command
             'notas' => $orders->count(),
             'envios' => $enviosTravados->count(),
         ]);
+
+        return self::SUCCESS;
+    }
+
+    /** @return list<int> */
+    private function pedidos(): array
+    {
+        return array_values(array_filter(array_map('intval', (array) $this->option('pedido'))));
+    }
+
+    /**
+     * Pedido pago, fora do Bling e do canal pedido; com --pedido, só esses
+     * pedidos e em qualquer status.
+     *
+     * @param  array<int, string>  $delegadosAoBling
+     */
+    private function filtroDePedidos($query, ?string $canal, array $delegadosAoBling)
+    {
+        if ($this->pedidos() !== []) {
+            return $query->whereIn('id', $this->pedidos())->whereNotIn('origin', $delegadosAoBling);
+        }
+
+        return $query
+            ->where('status', Order::STATUS_PAID)
+            ->whereNotIn('origin', $delegadosAoBling)
+            ->when($canal, fn ($q) => $q->where('origin', $canal));
+    }
+
+    private function emitidaEmSvc(Invoice $invoice): bool
+    {
+        return in_array(NFeContingenciaService::tpEmisDaChave($invoice->chave_acesso), [NFeContingenciaService::TP_EMIS_SVCAN, NFeContingenciaService::TP_EMIS_SVCRS], true);
+    }
+
+    /** Emite (na hora ou pela fila). Devolve false se a rodada tem de parar. */
+    private function emitir(Order $order): bool
+    {
+        if (! $this->option('sincrono')) {
+            GenerateInvoiceJob::dispatch($order->id);
+
+            return true;
+        }
+
+        try {
+            (new GenerateInvoiceJob($order->id))->handle(
+                app(InvoiceService::class),
+                app(OrderFulfillmentTimeline::class),
+                app(OrderImportService::class),
+            );
+            $nota = $order->fresh()->invoice;
+            $this->line('     -> '.($nota?->status ?? '?').($nota?->motivo_rejeicao ? ' ('.substr($nota->motivo_rejeicao, 0, 90).')' : ''));
+        } catch (\Throwable $exception) {
+            $this->warn('     -> falhou: '.substr($exception->getMessage(), 0, 120));
+
+            // Levou 656 no meio da rodada: a SEFAZ já barrou o CNPJ,
+            // e cada tentativa seguinte renova a punição. Para aqui.
+            if (app(InvoiceService::class)->bloqueadoPorConsumoIndevidoAte()) {
+                $this->warn('     SEFAZ bloqueou por consumo indevido — parando a rodada aqui.');
+
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * --simular: lista as notas presas (pagas, fora do Bling) e o que
+     * aconteceria com cada uma, sem consultar nem enviar nada.
+     *
+     * @param  array<int, string>  $delegadosAoBling
+     */
+    private function simular(?string $canal, array $delegadosAoBling, bool $emContingencia): int
+    {
+        $this->line($emContingencia
+            ? 'Contingência SVC-AN ATIVA: nota sem resposta da SEFAZ-SP é remontada com tpEmis 6, mesma série e número.'
+            : 'Contingência desligada: o fluxo é o normal (consulta por chave na SEFAZ-SP antes de reenviar).');
+
+        $notas = Invoice::query()
+            ->whereIn('status', [Invoice::STATUS_PENDING, Invoice::STATUS_SIGNED, Invoice::STATUS_SENT, Invoice::STATUS_REJECTED])
+            ->whereHas('order', fn ($query) => $this->filtroDePedidos($query, $canal, $delegadosAoBling))
+            ->with('order')
+            ->orderBy('id')
+            ->get();
+
+        $this->info("Notas presas: {$notas->count()}");
+        $service = app(InvoiceService::class);
+
+        foreach ($notas as $nota) {
+            $rotulo = "  #{$nota->order_id} ({$nota->order->origin}) série {$nota->serie} nº {$nota->numero} {$nota->status}";
+
+            if (! $emContingencia) {
+                $this->line("{$rotulo} -> fluxo normal");
+            } elseif ($this->emitidaEmSvc($nota)) {
+                $this->line("{$rotulo} -> já é SVC-AN (tpEmis 6): consulta/reenvio na SVC-AN");
+            } elseif ($trava = $service->motivoParaNaoReemitirEmContingencia($nota)) {
+                $this->warn("{$rotulo} -> NÃO reemite: {$trava}");
+            } else {
+                $this->line("{$rotulo} -> REMONTA em SVC-AN (XML antigo vai para auditoria)");
+            }
+        }
+
+        if ($delegadosAoBling !== []) {
+            $this->line('Fora daqui (nota do Bling): '.implode(', ', $delegadosAoBling).'.');
+        }
 
         return self::SUCCESS;
     }
@@ -257,17 +352,35 @@ class RetryStuckInvoices extends Command
                     ->where('status', Invoice::STATUS_SIGNED)
                     ->where('updated_at', '<', now()->subMinutes(10))))
             ->whereNotNull('chave_acesso')
-            ->whereHas('order', fn ($query) => $query
-                ->where('status', Order::STATUS_PAID)
-                ->whereNotIn('origin', $delegadosAoBling)
-                ->when($canal, fn ($q) => $q->where('origin', $canal)))
+            ->whereHas('order', fn ($query) => $this->filtroDePedidos($query, $canal, $delegadosAoBling))
             ->orderBy('id')
             ->limit(max(1, (int) $this->option('limite')))
             ->get();
 
         $this->info("Notas em limbo (enviadas sem resposta) pra conferir na SEFAZ: {$enviadas->count()}");
 
+        $emContingencia = app(NFeContingenciaService::class)->ativa();
+
         foreach ($enviadas as $invoice) {
+            // Contingência: a nota de tpEmis 1 seria consultada na SEFAZ-SP,
+            // que está fora. Vai para o issue(), que aplica a trava e, se
+            // não houver resposta nenhuma da SP, remonta em SVC-AN.
+            if ($emContingencia && ! $this->emitidaEmSvc($invoice)) {
+                $trava = app(InvoiceService::class)->motivoParaNaoReemitirEmContingencia($invoice);
+
+                if ($trava !== null) {
+                    $this->warn("  #{$invoice->order_id} nº {$invoice->numero} -> NÃO reemite em contingência: {$trava}");
+                    Log::warning('nfe.contingencia.reemissao_bloqueada', ['invoice_id' => $invoice->id, 'order_id' => $invoice->order_id, 'motivo' => $trava]);
+
+                    continue;
+                }
+
+                $this->line("  #{$invoice->order_id} nº {$invoice->numero} -> remonta em contingência SVC-AN (mesmo número)");
+                $this->emitir($invoice->order);
+
+                continue;
+            }
+
             try {
                 $resolvida = app(InvoiceService::class)->reconcileSent($invoice);
                 $this->line("  #{$invoice->order_id} nº {$invoice->numero} -> {$resolvida->status}".

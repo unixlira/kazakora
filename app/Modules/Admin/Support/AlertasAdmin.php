@@ -49,6 +49,9 @@ class AlertasAdmin
     /** 11/12/2026: SEFAZ-SP fora do ar, NF-e em contingência SVC-AN (nfe:contingencia). */
     public const NFE_CONTINGENCIA = 'nfe_contingencia';
 
+    /** 11/12/2026: entrega da J3 com problema (falha, devolução, extravio, avaria). */
+    public const J3_ENTREGA = 'j3_entrega';
+
     /** @var array<string, array{nome: string, descricao: string}> */
     public const TIPOS = [
         self::COLETA_FINANCEIRA => [
@@ -86,6 +89,10 @@ class AlertasAdmin
         self::TRAFEGO_META => [
             'nome' => 'Tráfego Meta: desligar ou escalar conjunto',
             'descricao' => 'O gestor de tráfego mede cada conjunto desde o início do ciclo: avisa quando um conjunto gastou o CPA máximo (0 a 0) sem vender (desligar), quando está fraco sem carrinho (baixar 20%) e quando está abaixo do CPA alvo por 2 dias fechados (subir 20%). Mesmo aviso vai por e-mail. Marque como resolvido depois de agir.',
+        ],
+        self::J3_ENTREGA => [
+            'nome' => 'J3: problema na entrega',
+            'descricao' => 'A J3 avisou falha na entrega, devolução, extravio, avaria ou cancelamento de um pedido do site. Veja no painel da J3, fale com o cliente e marque como resolvido.',
         ],
         self::MELHOR_ENVIO_CONEXAO => [
             'nome' => 'Conexão do Melhor Envio caiu',

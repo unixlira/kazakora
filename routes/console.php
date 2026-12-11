@@ -46,6 +46,8 @@ Schedule::command('correios:acompanhar-pre-postagens')->cron('40 */2 * * *')->wi
 // Pedido do site com etiqueta do Melhor Envio (2026-11-09, #3978): o mesmo
 // fluxo pela API do Melhor Envio (rastreio, postado, entregue, WhatsApp).
 Schedule::command('melhorenvio:acompanhar')->everyThirtyMinutes()->withoutOverlapping(25);
+// Pedidos do site que saíram pela J3: reserva do webhook de status (11/12/2026).
+Schedule::command('j3:acompanhar')->everyThirtyMinutes()->withoutOverlapping(25);
 Schedule::command('loja:avisar-retirada')->everyThirtyMinutes()->withoutOverlapping(25);
 // Prazos de guarda da LGPD/Marco Civil (docs/privacidade-e-cookies.md).
 Schedule::command('privacidade:limpar')->dailyAt('03:50');

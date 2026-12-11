@@ -129,6 +129,12 @@ Route::prefix('bling')->name('api.bling.')->group(function () {
 // assinado com X-ME-Signature; sem sessão nem CSRF.
 Route::post('melhorenvio/webhook', \App\Http\Controllers\Api\MelhorEnvioWebhookController::class)->name('api.melhorenvio.webhook');
 
+// Webhook de status da J3 (11/12/2026): segredo na URL, status relido na API
+// da J3 antes de mexer no pedido. Ver J3WebhookController.
+Route::match(['get', 'head', 'post'], 'j3/webhook/{segredo}', \App\Http\Controllers\Api\J3WebhookController::class)
+    ->middleware('throttle:120,1')
+    ->name('api.j3.webhook');
+
 Route::prefix('melhorenvio')->name('api.melhorenvio.')->middleware(['web'])->group(function () {
     Route::get('/auth', [MelhorEnvioController::class, 'redirectToAuth'])->middleware(['auth', 'admin'])->name('auth');
     // Volta da autorização (2026-11-09, #3978): sem login no admin. Quem

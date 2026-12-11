@@ -53,16 +53,21 @@ class ProductImage extends Model
         });
 
         static::deleted(function (self $image) {
-            if ($image->thumb_path) {
-                Storage::disk('public')->delete($image->thumb_path);
-            }
-            if ($image->medium_path) {
-                Storage::disk('public')->delete($image->medium_path);
-            }
-            if ($image->mini_path) {
-                Storage::disk('public')->delete($image->mini_path);
+            foreach (['thumb_path', 'medium_path', 'mini_path'] as $coluna) {
+                if ($image->{$coluna} && ! self::arquivoEmUso($coluna, $image->{$coluna})) {
+                    Storage::disk('public')->delete($image->{$coluna});
+                }
             }
         });
+    }
+
+    /**
+     * Outra foto ainda usa o arquivo (Power Bank Tipo-C, 11/12/2026: a variação nova reaproveita a
+     * foto da irmã da mesma cor). Apagar a foto de uma não pode levar o arquivo da outra.
+     */
+    public static function arquivoEmUso(string $coluna, string $caminho): bool
+    {
+        return static::query()->where($coluna, $caminho)->exists();
     }
 
     protected function casts(): array

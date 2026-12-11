@@ -103,8 +103,11 @@ class ProductImageController extends Controller
     {
         abort_if($image->product_id !== $product->id, 404);
 
-        Storage::disk('public')->delete($image->path);
         $image->delete();
+        // Arquivo compartilhado com outra foto (variação da mesma cor) fica no disco.
+        if (! ProductImage::arquivoEmUso('path', $image->path)) {
+            Storage::disk('public')->delete($image->path);
+        }
 
         if (! $product->images()->where('is_primary', true)->exists()) {
             $product->images()->oldest('position')->first()?->update(['is_primary' => true]);

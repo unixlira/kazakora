@@ -37,6 +37,7 @@ import Icone from './brinquedo/Icone.vue';
 import { agruparCores, aplicarKits, composicaoDoKit, kitRecomendado, nomeCurtoDoKit, precoDoKit, semEmoji } from './brinquedo/kits';
 import { ligarEntradas, tabelaDeParcelas, vigiarBotaoCompra } from './brinquedo/efeitos';
 import { variacaoInicial as escolherVariacaoInicial } from './variacaoInicial';
+import { entradaDa, entradasComCores, mesmaCorEmOutraEntrada, varianteAoTrocarEntrada } from './entradasComCores';
 
 const props = defineProps({
     product: { type: Object, required: true },
@@ -227,6 +228,16 @@ const economiaVariacao = (variant) => {
 const opcoesVariacao = computed(() => (props.variations.length
     ? [props.product, ...props.variations].sort((a, b) => String(a.variation || a.name).localeCompare(String(b.variation || b.name), 'pt-BR', { numeric: true }))
     : []));
+// Entrada + cor (Power Bank, 11/12/2026): "iPhone" / "Tipo-C" e as cores de cada entrada. Null nos
+// outros produtos, que seguem com os botões de sempre.
+const entradas = computed(() => (brinquedo.value ? null : entradasComCores(opcoesVariacao.value)));
+const entradaAtual = computed(() => entradaDa(entradas.value, escolhida.value?.id));
+const escolherEntrada = (entrada) => {
+    if (entradaAtual.value?.nome === entrada.nome) return;
+    const variante = varianteAoTrocarEntrada(entrada, escolhida.value?.color);
+    if (variante) escolherVariacao(variante);
+};
+const escolherCorDaEntrada = (opcao) => { if (opcao.stock > 0) escolherVariacao(opcao.variante); };
 // Kits da página de brinquedo com o nome de oferta do conteúdo da página (pagina_brinquedo.kits); sem
 // variações, o próprio produto vira o cartão da oferta única.
 const opcoesKits = computed(() => {
@@ -258,7 +269,14 @@ const aPartirDe = computed(() => !escolhida.value && opcoesVariacao.value.length
     && new Set(opcoesVariacao.value.map((variant) => Number(variant.final_price))).size > 1);
 const variantIndex = (id) => {
     const index = mediaItems.value.findIndex((item) => item.variantId === id);
-    return index >= 0 ? index : 0;
+    if (index >= 0) return index;
+    // Tipo-C usa o mesmo arquivo da foto da cor no iPhone: a galeria guarda a foto uma vez só, marcada
+    // com a irmã da mesma cor; a foto troca igual.
+    for (const irma of mesmaCorEmOutraEntrada(entradas.value, id)) {
+        const daIrma = mediaItems.value.findIndex((item) => item.variantId === irma);
+        if (daIrma >= 0) return daIrma;
+    }
+    return 0;
 };
 // A página abre sempre na primeira foto do carrossel (pedido 2026-10-18,
 // Árvore de Natal; antes abria na foto do modelo da página, o 303). Escolher
@@ -1340,6 +1358,28 @@ const escolherKit = (kit, rolar = false) => {
                                 </div>
                             </div>
 
+                            <!-- Entrada + cor (Power Bank, 11/12/2026): botões da entrada e, embaixo, as cores dela. -->
+                            <div v-else-if="entradas" ref="variacoesEl" class="variacoes entradas" :class="{ 'com-alerta': alertaVariacao }" data-entradas>
+                                <span class="subtitulo">Entrada: <span class="valor-escolhido">{{ entradaAtual?.nome ?? '' }}</span><template v-if="escolhida"> · Cor: <span class="valor-escolhido">{{ escolhida.color }}</span></template>
+                                    <span v-if="alertaVariacao" :key="alertaVariacao" class="alerta-variacao" role="alert"><i class="fas fa-circle-exclamation"></i> Escolha a sua variação</span>
+                                </span>
+                                <div class="opcoes" role="radiogroup" aria-label="Entrada">
+                                    <button v-for="entrada in entradas" :key="entrada.nome" type="button" role="radio"
+                                        class="opcao" :class="{ atual: entrada.nome === entradaAtual?.nome, esgotada: entrada.cores.every((c) => c.stock < 1) }"
+                                        :aria-checked="entrada.nome === entradaAtual?.nome" :data-kzm="nomeKzm('entrada', entrada.nome)" @click="escolherEntrada(entrada)">
+                                        {{ entrada.nome }}
+                                    </button>
+                                </div>
+                                <div v-if="entradaAtual" class="cores-entrada" role="radiogroup" aria-label="Cor">
+                                    <button v-for="opcao in entradaAtual.cores" :key="opcao.id" type="button" role="radio"
+                                        class="cor-entrada" :class="{ atual: opcao.id === escolhida?.id, esgotada: opcao.stock < 1 }"
+                                        :aria-checked="opcao.id === escolhida?.id" :disabled="opcao.stock < 1" :title="opcao.stock < 1 ? `${opcao.cor} (esgotado)` : opcao.cor"
+                                        :data-kzm="nomeKzm('variacao', `${entradaAtual.nome} ${opcao.cor}`)" :data-cor="opcao.cor" @click="escolherCorDaEntrada(opcao)">
+                                        <i :style="{ background: opcao.hex }" aria-hidden="true"></i>{{ opcao.cor }}
+                                    </button>
+                                </div>
+                            </div>
+
                             <div v-else-if="variations.length" ref="variacoesEl" class="variacoes" :class="{ 'com-alerta': alertaVariacao }">
                                 <span class="subtitulo">{{ rotuloVariacao }}: <span class="valor-escolhido">{{ escolhida ? (escolhida.variation || escolhida.name) : '' }}</span>
                                     <span v-if="alertaVariacao" :key="alertaVariacao" class="alerta-variacao" role="alert"><i class="fas fa-circle-exclamation"></i> Escolha a sua variação</span>
@@ -2327,6 +2367,16 @@ html:not(.dark) .pd2 .prazo-cep input:not([type="radio"])::placeholder { color: 
 .pd2 .compra .variacoes:not(.modelos) .opcao { flex: 1 1 0; min-width: 0; justify-content: center; min-height: 40px; padding: 0 6px; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pd2 .compra .variacoes:not(.modelos) .opcao.atual { padding: 0 5px; }
 .pd2 .compra .variacoes.com-alerta .opcao { border-color: #dc2626; }
+/* Entrada + cor (Power Bank, 11/12/2026): bolinhas de cor da entrada escolhida, no estilo do cartão do Livro Falante. */
+.pd2 .compra .variacoes.entradas .opcoes { margin-bottom: 10px; }
+.pd2 .compra .cores-entrada { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.pd2 .compra .cor-entrada { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 0; min-height: 40px; padding: 0 6px; border: 1px solid #d4d4d4; border-radius: 999px; background: #fff; color: #333; font: inherit; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
+.pd2 .compra .cor-entrada i { flex: none; width: 18px; height: 18px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .2); }
+.pd2 .compra .cor-entrada:hover { border-color: #888; }
+.pd2 .compra .cor-entrada.atual { border: 2px solid #2b2b2b; background: #f2f2f2; padding: 0 5px; }
+.pd2 .compra .cor-entrada.esgotada { opacity: .45; text-decoration: line-through; cursor: not-allowed; }
+.pd2 .compra .variacoes.com-alerta .cor-entrada { border-color: #dc2626; }
+@media (max-width: 360px) { .pd2 .compra .cor-entrada { gap: 4px; font-size: 12px; } .pd2 .compra .cor-entrada i { width: 14px; height: 14px; } }
 .pd2 .compra .estoque-baixo { margin: 34px 0 10px; }
 .pd2 .compra .estoque-baixo p { margin: 0 0 6px; text-align: center; font-size: 13.5px; color: #111; line-height: 1.4; }
 .pd2 .compra .estoque-baixo b { color: #111; font-weight: 700; }

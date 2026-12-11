@@ -153,6 +153,11 @@ return [
         'api_key' => env('J3_API_KEY'),
         'base_url' => env('J3_BASE_URL', 'https://api.j3tms.com.br'),
         'seller_cnpj' => env('J3_SELLER_CNPJ'),
+        // Segredo da URL do webhook de status (/api/j3/webhook/{segredo}),
+        // cadastrada na loja da J3 por j3:cadastrar-webhook. A J3 não assina
+        // o aviso: o segredo na URL barra chamada de fora e, mesmo assim, o
+        // status é sempre relido na API da J3 antes de mudar o pedido.
+        'webhook_secret' => env('J3_WEBHOOK_SECRET'),
         'timeout' => (int) env('J3_TIMEOUT', 20),
     ],
 

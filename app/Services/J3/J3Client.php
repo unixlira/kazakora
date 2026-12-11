@@ -106,6 +106,45 @@ class J3Client
         return $response->body();
     }
 
+    /**
+     * Status do pedido na J3 pelo rastreio (GET /api/orders/status/{tracking}):
+     * {status, statusCode, subStatus, history[{newStatus, timestamp}]}, ou
+     * null se a J3 não conhece o rastreio.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function statusPorRastreio(string $trackingNumber): ?array
+    {
+        $response = $this->send(fn (PendingRequest $http) => $http->get('/api/orders/status/'.rawurlencode($trackingNumber)));
+
+        if ($response->status() === 404) {
+            return null;
+        }
+
+        $this->falharSeErro($response, 'buscar status');
+
+        return $response->json() ?: null;
+    }
+
+    /**
+     * Cadastra a URL que a J3 chama (POST) quando um pedido da loja muda de
+     * status (PATCH /api/store/update, campo orderStatusWebhookUrl). A loja é
+     * identificada pelo CNPJ (document).
+     *
+     * @return array<string, mixed>
+     */
+    public function cadastrarWebhookDaLoja(string $cnpj, string $url): array
+    {
+        $response = $this->send(fn (PendingRequest $http) => $http->patch('/api/store/update', [
+            'document' => $cnpj,
+            'orderStatusWebhookUrl' => $url,
+        ]));
+
+        $this->falharSeErro($response, 'cadastrar o webhook da loja');
+
+        return (array) $response->json();
+    }
+
     private function get(string $caminho): Response
     {
         $response = $this->send(fn (PendingRequest $http) => $http->get($caminho));

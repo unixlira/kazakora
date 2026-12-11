@@ -26,6 +26,17 @@ return [
 
     // TURBO acima disto não aparece no checkout (pedido do Lira em 2026-10-12).
     'turbo_max' => 60.0,
+    // TURBO pelo preço de verdade (pedido #5543, 11/12/2026): cotação da tabela por
+    // localidade mais velha que isto (dias) é cotada de novo, ao vivo, para o pacote
+    // real do carrinho (TurboAoVivo); 0 = sempre ao vivo. A cotação ao vivo fica em
+    // cache por turbo_cache_minutos. Com a API fora do ar o TURBO cobra o maior entre
+    // fallback_sedex e o SEDEX salvo, menos o frete no preço (nunca menos que isso).
+    'turbo_validade_dias' => (int) env('FRETE_TURBO_VALIDADE_DIAS', 3),
+    'turbo_cache_minutos' => (int) env('FRETE_TURBO_CACHE_MINUTOS', 30),
+    // Linha da frete_tabela mais velha que isto (dias) volta para a fila da cotação
+    // semanal (frete:tabela-localidades --sem-importar, segunda 03:30). Era 25 dias com
+    // o agendamento mensal: a tabela de 09/11 passou pelo dia 1º/12 sem ser cotada.
+    'tabela_validade_dias' => (int) env('FRETE_TABELA_VALIDADE_DIAS', 6),
     // Diferença de frete no checkout (pedido do Lira 07/12/2026): desligada. A Entrega
     // Normal é sempre grátis, mesmo quando o CEP de entrega pede um frete maior que o
     // que está no preço; só a Entrega Expressa é cobrada. true volta a cobrar.

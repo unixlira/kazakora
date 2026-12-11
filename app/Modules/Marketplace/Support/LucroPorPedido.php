@@ -23,7 +23,7 @@ use Illuminate\Support\Str;
  *   receita     ContributionMargin::receitaSql() (site: subtotal − descontos)
  *   − produto   ContributionMargin::custoSql() de cada item
  *   − frete     pré-postagem dos Correios + etiqueta paga do Melhor Envio
- *               (etiquetaMelhorEnvioPaga) − frete que o cliente pagou à parte
+ *               (etiquetaMelhorEnvioPaga) + custo da J3 − frete que o cliente pagou à parte
  *   − taxa      order_channel_fees do pedido; sem linha, ESTIMATIVA pelo meio
  *               do pagamento aprovado (Pix 0,99%, cartão 4,98%, boleto R$ 3,49)
  *   − imposto   aliquotaSimples() × nota de venda (sem nota, a receita),
@@ -144,6 +144,13 @@ class LucroPorPedido
             ->selectRaw('order_id, SUM(preco) as total')
             ->groupBy('order_id')
             ->pluck('total', 'order_id');
+        // J3 (pós-paga, 11/12/2026): custo fixo do pedido do site que saiu por ela.
+        $j3 = DB::table('channel_shipments')
+            ->whereIn('order_id', $ids)
+            ->tap(fn ($q) => ContributionMargin::envioJ3DoSite($q))
+            ->selectRaw('order_id, SUM('.ContributionMargin::custoJ3Sql().') as total')
+            ->groupBy('order_id')
+            ->pluck('total', 'order_id');
 
         $anuncioPorPedido = $this->anuncioPorPedido($pedidos->filter(fn ($p) => $efetivas->has($p->id)));
         $insumosLancados = $this->insumosLancadosPorPedido($pedidos->filter(fn ($p) => $efetivas->has($p->id)), $desde, $ate);
@@ -187,10 +194,10 @@ class LucroPorPedido
             $receita = (float) $p->receita;
             $produto = (float) $itens->get($id, collect())->sum(fn ($i) => (float) $i->custo);
 
-            $temEtiqueta = $correios->has($id) || $melhorEnvio->has($id);
+            $temEtiqueta = $correios->has($id) || $melhorEnvio->has($id) || $j3->has($id);
             // Frete cobrado do cliente do site (TURBO ou não) abate a etiqueta,
             // como em ContributionMargin::turboCobrado().
-            $frete = (float) ($correios[$id] ?? 0) + (float) ($melhorEnvio[$id] ?? 0)
+            $frete = (float) ($correios[$id] ?? 0) + (float) ($melhorEnvio[$id] ?? 0) + (float) ($j3[$id] ?? 0)
                 - ($temEtiqueta && $p->origin === Order::ORIGIN_STORE && (float) $p->shipping_cost > 0 ? (float) $p->shipping_cost : 0);
 
             // Sem taxa real: estimada pelo meio do pagamento aprovado; sem

@@ -116,6 +116,9 @@ class ContributionMargin
      * pelo Melhor Envio (melhor_envio_envios). O preço da etiqueta paga ou
      * gerada, não cancelada, entra aqui do mesmo jeito, no mês da venda.
      *
+     * J3 (11/12/2026): pedido do site que saiu pela J3 (pós-paga) entra com o
+     * custo fixo dela (channel_shipments.j3_custo_frete / J3_CUSTO_FRETE).
+     *
      * @return float|array<string, float>
      */
     public static function correios(?Carbon $desde, ?Carbon $ate = null, bool $porCanal = false): float|array
@@ -135,6 +138,10 @@ class ContributionMargin
             [fn () => $vendas(DB::table('melhor_envio_envios')
                 ->join('orders', 'orders.id', '=', 'melhor_envio_envios.order_id')
                 ->tap(fn ($q) => self::etiquetaMelhorEnvioPaga($q))), 'melhor_envio_envios.preco'],
+            // J3 (pós-paga, 11/12/2026): custo fixo por pedido do site que saiu por ela.
+            [fn () => $vendas(DB::table('channel_shipments')
+                ->join('orders', 'orders.id', '=', 'channel_shipments.order_id')
+                ->tap(fn ($q) => self::envioJ3DoSite($q))), self::custoJ3Sql()],
         ];
 
         $turbo = self::turboCobrado($desde, $ate);
@@ -142,7 +149,7 @@ class ContributionMargin
         if (! $porCanal) {
             $total = 0.0;
             foreach ($etiquetas as [$query, $coluna]) {
-                $total += (float) $query()->sum($coluna);
+                $total += (float) $query()->sum(DB::raw($coluna));
             }
 
             return round($total - array_sum($turbo), 2);
@@ -273,6 +280,23 @@ class ContributionMargin
             ->whereNotNull("{$tabela}.preco");
     }
 
+    /** Filtro do envio do site que saiu pela J3 (rastreio da J3 no envio do site). */
+    public static function envioJ3DoSite($query, string $tabela = 'channel_shipments'): void
+    {
+        $query->where("{$tabela}.channel", Order::ORIGIN_STORE)
+            ->whereNotNull("{$tabela}.j3_tracking_number")
+            ->where("{$tabela}.j3_tracking_number", '!=', '');
+    }
+
+    /**
+     * Custo da J3 do envio: o gravado no envio ou, sem ele (rastreio colado
+     * à mão), o J3_CUSTO_FRETE atual (J3FlexLabel::custoFrete()).
+     */
+    public static function custoJ3Sql(string $tabela = 'channel_shipments'): string
+    {
+        return "COALESCE({$tabela}.j3_custo_frete, ".number_format(J3FlexLabel::custoFrete(), 2, '.', '').')';
+    }
+
     /**
      * Frete que o cliente do SITE pagou à parte (TURBO, 2026-10-12: o cliente
      * paga só a diferença SEDEX − PAC e a loja paga o SEDEX inteiro). O que o
@@ -303,7 +327,10 @@ class ContributionMargin
                     ->where('correios_pre_postagens.devolucao', false))
                 ->orWhereExists(fn ($q) => $q->from('melhor_envio_envios')
                     ->whereColumn('melhor_envio_envios.order_id', 'orders.id')
-                    ->tap(fn ($me) => self::etiquetaMelhorEnvioPaga($me))))
+                    ->tap(fn ($me) => self::etiquetaMelhorEnvioPaga($me)))
+                ->orWhereExists(fn ($q) => $q->from('channel_shipments')
+                    ->whereColumn('channel_shipments.order_id', 'orders.id')
+                    ->tap(fn ($j3) => self::envioJ3DoSite($j3))))
             ->tap(fn ($q) => self::semDevolucao($q))
             ->selectRaw(Order::canalSql().' as canal, COALESCE(SUM(orders.shipping_cost), 0) as total')
             ->groupBy('canal')
@@ -583,6 +610,9 @@ class ContributionMargin
         $melhorEnvio = DB::table('melhor_envio_envios')
             ->tap(fn ($q) => self::etiquetaMelhorEnvioPaga($q))
             ->selectRaw('order_id, SUM(preco) as total')->groupBy('order_id');
+        $j3 = DB::table('channel_shipments')
+            ->tap(fn ($q) => self::envioJ3DoSite($q))
+            ->selectRaw('order_id, SUM('.self::custoJ3Sql().') as total')->groupBy('order_id');
         // Taxa do gateway do site ainda não conciliada: a mesma estimativa de periodo()/porCanal().
         $estimadasSite = self::taxasEstimadasDoSite($desde, $ate, $canal);
         $linhas = DB::table('orders')
@@ -591,6 +621,7 @@ class ContributionMargin
             ->leftJoinSub($taxas, 'taxa_pedido', 'taxa_pedido.order_id', '=', 'orders.id')
             ->leftJoinSub($correios, 'correios_pedido', 'correios_pedido.order_id', '=', 'orders.id')
             ->leftJoinSub($melhorEnvio, 'me_pedido', 'me_pedido.order_id', '=', 'orders.id')
+            ->leftJoinSub($j3, 'j3_pedido', 'j3_pedido.order_id', '=', 'orders.id')
             ->whereIn('orders.status', self::REVENUE_STATUSES)
             ->where('orders.created_at', '>=', $desde)
             ->where('orders.created_at', '<', $ate)
@@ -605,8 +636,8 @@ class ContributionMargin
                 '.self::receitaSql().' as receita_pedido,
                 CASE WHEN order_items.id IS NULL THEN 0 ELSE '.self::custoSql().' END as custo,
                 COALESCE(taxa_pedido.total, 0) as taxa_pedido,
-                COALESCE(correios_pedido.total, 0) + COALESCE(me_pedido.total, 0)
-                    - CASE WHEN (correios_pedido.total IS NOT NULL OR me_pedido.total IS NOT NULL) AND orders.origin = ? AND orders.shipping_cost > 0
+                COALESCE(correios_pedido.total, 0) + COALESCE(me_pedido.total, 0) + COALESCE(j3_pedido.total, 0)
+                    - CASE WHEN (correios_pedido.total IS NOT NULL OR me_pedido.total IS NOT NULL OR j3_pedido.total IS NOT NULL) AND orders.origin = ? AND orders.shipping_cost > 0
                     THEN orders.shipping_cost ELSE 0 END as frete_pedido', [Order::ORIGIN_STORE])
             ->orderBy('orders.id')->orderBy('order_items.id')
             ->get()

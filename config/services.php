@@ -143,10 +143,13 @@ return [
      */
     'j3' => [
         'enabled' => (bool) env('J3_ENABLED', false),
-        // Pedidos dos sites (KazaKora, FerraKora, Beauty Kora) na área da
-        // Entrega Expressa saem pela J3 com a etiqueta dela (2026-10-21).
+        // Pedidos do site da KazaKora com entrega na cidade de São Paulo/SP
+        // saem pela J3 com a etiqueta dela (decisão do Lira em 11/12/2026).
         // Cada um vira um pedido pago na J3, por isso tem chave própria.
         'site' => (bool) env('J3_SITE_ENABLED', false),
+        // Quanto a J3 cobra da loja (pós-pago) por pedido do site. Entra no
+        // custo de frete do pedido e na margem; não é o que o cliente pagou.
+        'custo_frete' => (float) env('J3_CUSTO_FRETE', 12.99),
         'api_key' => env('J3_API_KEY'),
         'base_url' => env('J3_BASE_URL', 'https://api.j3tms.com.br'),
         'seller_cnpj' => env('J3_SELLER_CNPJ'),

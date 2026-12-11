@@ -114,7 +114,9 @@ class PedidoEntregueWhatsAppTest extends TestCase
 
         $this->assertSame(Order::STATUS_COMPLETED, $order->fresh()->status);
         $this->assertCount(0, $this->enviados());
-        $this->assertSame('não informado pelos Correios', SendOrderDeliveredWhatsAppJob::recebidoPor(null, null));
+        $this->assertSame('não informado pela transportadora', SendOrderDeliveredWhatsAppJob::recebidoPor(null, null));
+        $this->assertSame('não informado pelos Correios', SendOrderDeliveredWhatsAppJob::recebidoPor(null, null, 'Correios'));
+        $this->assertSame('não informado pela J3, em 11/12 às 18:34', SendOrderDeliveredWhatsAppJob::recebidoPor(null, '2026-12-11T21:34:08Z', 'J3'));
     }
 
     public function test_botao_nao_recebi_marca_pedido_chama_humano_e_avisa_admins(): void

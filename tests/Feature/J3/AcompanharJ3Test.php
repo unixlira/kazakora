@@ -192,4 +192,18 @@ class AcompanharJ3Test extends TestCase
             && $r['document'] === '65604590000107'
             && str_ends_with($r['orderStatusWebhookUrl'], '/api/j3/webhook/segredo-j3'));
     }
+
+    public function test_aviso_de_entregue_diz_qual_transportadora_entregou(): void
+    {
+        $order = $this->pedido();
+        $this->assertSame('J3', \App\Modules\Checkout\Jobs\SendOrderDeliveredWhatsAppJob::transportadora($order));
+
+        ChannelShipment::query()->delete();
+        $this->assertSame('Correios', \App\Modules\Checkout\Jobs\SendOrderDeliveredWhatsAppJob::transportadora($order));
+
+        foreach (['.Package' => 'Jadlog', 'JeT Standard' => 'J&T Express', 'SEDEX' => 'Correios', 'PAC' => 'Correios', 'Loggi Express' => 'Loggi'] as $servico => $esperado) {
+            \App\Modules\Marketplace\Models\MelhorEnvioEnvio::query()->updateOrCreate(['order_id' => $order->id], ['status' => 'gerada', 'servico' => $servico]);
+            $this->assertSame($esperado, \App\Modules\Checkout\Jobs\SendOrderDeliveredWhatsAppJob::transportadora($order->fresh()), $servico);
+        }
+    }
 }

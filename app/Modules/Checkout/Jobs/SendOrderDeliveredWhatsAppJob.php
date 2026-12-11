@@ -82,7 +82,7 @@ class SendOrderDeliveredWhatsAppJob implements ShouldQueue
         }
 
         $nome = Str::of(trim((string) ($order->shipping_name ?: $order->user?->name)))->explode(' ')->first() ?: 'cliente';
-        $recebidoPor = self::recebidoPor($this->recebedor, $this->entregueEm);
+        $recebidoPor = self::recebidoPor($this->recebedor, $this->entregueEm, self::transportadora($order));
         // FerraKora sai com o banner dela (marca nova, 14/11/2026); antes, sem imagem configurada, ia o da KazaKora.
         $imagem = WhatsAppNumeros::template($loja, 'pedido_entregue_imagem') ?: asset($loja === WhatsAppNumeros::FERRAKORA
             ? 'images/whatsapp/pedido-entregue-ferrakora-v3.jpg'
@@ -138,15 +138,50 @@ class SendOrderDeliveredWhatsAppJob implements ShouldQueue
     }
 
     /**
-     * Linha "Quem recebeu": "José, em 09/10 às 12:54". Os Correios não
-     * informam o nome hoje: "não informado pelos Correios, em 09/10 às 12:54".
+     * Linha "Quem recebeu": "José, em 09/10 às 12:54". Sem o nome de quem
+     * recebeu, diz quem entregou: "não informado pela J3, em 11/12 às 18:34"
+     * ou "não informado pelos Correios, em 09/10 às 12:54" (11/12/2026: o
+     * #5556 saiu pela J3 e a mensagem falava em Correios).
      */
-    public static function recebidoPor(?string $recebedor, ?string $data): string
+    public static function recebidoPor(?string $recebedor, ?string $data, ?string $transportadora = null): string
     {
-        $quem = filled($recebedor) ? Str::title(trim($recebedor)) : 'não informado pelos Correios';
+        $quem = filled($recebedor) ? Str::title(trim($recebedor)) : 'não informado '.match ($transportadora) {
+            null, '' => 'pela transportadora',
+            'Correios' => 'pelos Correios',
+            default => "pela {$transportadora}",
+        };
 
         return filled($data)
             ? $quem.', em '.Carbon::parse($data)->setTimezone('America/Sao_Paulo')->format('d/m \à\s H:i')
             : $quem;
+    }
+
+    /**
+     * Quem entregou o pedido do site: J3 (envio com o método da J3), a
+     * transportadora do Melhor Envio pelo serviço contratado, ou Correios
+     * (etiqueta própria dos Correios, o padrão da loja).
+     */
+    public static function transportadora(Order $order): string
+    {
+        $envio = $order->channelShipment()->first();
+        if ($envio && ($envio->j3_tracking_number || $envio->shipping_method === \App\Modules\Marketplace\Drivers\LojaShippingDriver::METODO_J3)) {
+            return 'J3';
+        }
+
+        $servico = (string) $order->melhorEnvioEnvio()->value('servico');
+        if ($servico === '') {
+            return 'Correios';
+        }
+
+        return match (true) {
+            (bool) preg_match('/jadlog|^\.(package|com)/i', $servico) => 'Jadlog',
+            (bool) preg_match('/j&t|jet/i', $servico) => 'J&T Express',
+            (bool) preg_match('/sedex|\bpac\b|mini envios|correios/i', $servico) => 'Correios',
+            (bool) preg_match('/loggi/i', $servico) => 'Loggi',
+            (bool) preg_match('/azul/i', $servico) => 'Azul Cargo',
+            (bool) preg_match('/latam/i', $servico) => 'Latam Cargo',
+            (bool) preg_match('/buslog/i', $servico) => 'Buslog',
+            default => 'transportadora',
+        };
     }
 }

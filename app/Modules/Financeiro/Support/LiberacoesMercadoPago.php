@@ -17,8 +17,9 @@ use Throwable;
  * não mostra.
  *
  * Os relatórios se sobrepõem (janelas de 3 a 4 dias pedidas de hora em hora);
- * a chave da linha (data, pagamento, descrição, valores e saldo corrente)
- * evita gravar o mesmo movimento duas vezes.
+ * o movimento é identificado por data, pagamento, descrição e valores (sem o
+ * saldo corrente, que muda de relatório para relatório), para não gravar o
+ * mesmo movimento duas vezes.
  */
 class LiberacoesMercadoPago
 {
@@ -30,12 +31,9 @@ class LiberacoesMercadoPago
     public function gravar(array $linhas): int
     {
         $novas = 0;
+        $vistas = [];
         foreach ($linhas as $l) {
-            $chave = sha1(implode('|', [
-                $l['DATE'] ?? '', $l['SOURCE_ID'] ?? '', $l['DESCRIPTION'] ?? '',
-                $l['NET_CREDIT_AMOUNT'] ?? '', $l['NET_DEBIT_AMOUNT'] ?? '', $l['GROSS_AMOUNT'] ?? '', $l['BALANCE_AMOUNT'] ?? '',
-            ]));
-            $linha = MercadoPagoLiberacao::query()->firstOrCreate(['chave' => $chave], [
+            $dados = [
                 'data' => Carbon::parse($l['DATE'])->setTimezone(config('app.timezone')),
                 'mp_payment_id' => (string) $l['SOURCE_ID'],
                 'descricao' => mb_substr((string) ($l['DESCRIPTION'] ?? ''), 0, 60) ?: null,
@@ -44,8 +42,37 @@ class LiberacoesMercadoPago
                 'bruto' => ($l['GROSS_AMOUNT'] ?? '') !== '' ? round((float) $l['GROSS_AMOUNT'], 2) : null,
                 'tarifa' => ($l['MP_FEE_AMOUNT'] ?? '') !== '' ? round((float) $l['MP_FEE_AMOUNT'], 2) : null,
                 'saldo' => ($l['BALANCE_AMOUNT'] ?? '') !== '' ? round((float) $l['BALANCE_AMOUNT'], 2) : null,
-            ]);
-            $novas += $linha->wasRecentlyCreated ? 1 : 0;
+            ];
+            // O mesmo movimento volta em todo relatório que cobre a data, e o
+            // BALANCE_AMOUNT muda de um relatório para outro (é o saldo
+            // corrente da janela pedida). Por isso a identidade do movimento
+            // é data + pagamento + descrição + valores, SEM o saldo (11/12/2026:
+            // o saldo na chave gravou o mesmo movimento até 6 vezes e deixou a
+            // taxa do ML negativa). Dois movimentos iguais no MESMO relatório
+            // contam como dois: a N-ésima repetição só entra se ainda não
+            // houver N gravadas.
+            $id = [
+                $dados['data']->format('Y-m-d H:i:s'), $dados['mp_payment_id'], (string) $dados['descricao'],
+                number_format($dados['credito'], 2, '.', ''), number_format($dados['debito'], 2, '.', ''),
+                $dados['bruto'] === null ? '' : number_format($dados['bruto'], 2, '.', ''),
+            ];
+            $base = implode('|', $id);
+            $vez = $vistas[$base] = ($vistas[$base] ?? 0) + 1;
+
+            $jaGravadas = MercadoPagoLiberacao::query()
+                ->where('data', $dados['data'])
+                ->where('mp_payment_id', $dados['mp_payment_id'])
+                ->where(fn ($q) => $dados['descricao'] === null ? $q->whereNull('descricao') : $q->where('descricao', $dados['descricao']))
+                ->where('credito', $dados['credito'])
+                ->where('debito', $dados['debito'])
+                ->where(fn ($q) => $dados['bruto'] === null ? $q->whereNull('bruto') : $q->where('bruto', $dados['bruto']))
+                ->count();
+            if ($jaGravadas >= $vez) {
+                continue;
+            }
+
+            MercadoPagoLiberacao::query()->firstOrCreate(['chave' => sha1($base.'|'.$vez)], $dados);
+            $novas++;
         }
 
         return $novas;

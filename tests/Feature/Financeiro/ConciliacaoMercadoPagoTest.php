@@ -413,4 +413,24 @@ class ConciliacaoMercadoPagoTest extends TestCase
         $this->assertEqualsWithDelta(102.26, (float) $venda->fresh()->channelFee->payout_amount, 0.001);
         $this->assertEqualsWithDelta(3.09, ContributionMargin::bonificacoes(Carbon::parse('2026-09-01'), Carbon::parse('2026-10-01')), 0.001);
     }
+
+    public function test_mesmo_movimento_em_relatorios_com_saldo_diferente_grava_uma_vez(): void
+    {
+        // 11/12/2026: relatórios de hora em hora com janelas diferentes trazem
+        // o mesmo movimento com BALANCE_AMOUNT diferente; com o saldo na chave
+        // o pagamento 194306863974 entrou 6 vezes e a taxa do ML ficou negativa.
+        $linha = fn ($saldo) => ['DATE' => '2026-12-11T11:46:53.000-03:00', 'SOURCE_ID' => '194306863974', 'DESCRIPTION' => 'payment',
+            'NET_CREDIT_AMOUNT' => '517.18', 'NET_DEBIT_AMOUNT' => '0.00', 'GROSS_AMOUNT' => '772.49', 'MP_FEE_AMOUNT' => '-68.06', 'BALANCE_AMOUNT' => $saldo];
+        $liberacoes = app(LiberacoesMercadoPago::class);
+
+        $this->assertSame(1, $liberacoes->gravar([$linha('8746.76')]));
+        $this->assertSame(0, $liberacoes->gravar([$linha('8760.69')]));
+        $this->assertSame(0, $liberacoes->gravar([$linha('10075.96')]));
+        $this->assertSame(['194306863974' => 517.18], LiberacoesMercadoPago::liquidoPorPagamento(['194306863974']));
+
+        // Dois movimentos iguais no MESMO relatório são dois movimentos.
+        $this->assertSame(1, $liberacoes->gravar([$linha('1.00'), $linha('2.00')]));
+        $this->assertSame(0, $liberacoes->gravar([$linha('3.00'), $linha('4.00')]));
+        $this->assertSame(['194306863974' => 1034.36], LiberacoesMercadoPago::liquidoPorPagamento(['194306863974']));
+    }
 }

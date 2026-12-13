@@ -68,6 +68,10 @@ class AppServiceProvider extends ServiceProvider
         // controller. O checkout de convidado não loga mais (2026-10-24).
         Event::listen(function (Login $event): void {
             session(['login_at' => now()->timestamp]);
+            // Carrinho salvo (2026-12-04): o do aparelho junta com o da conta.
+            if ($event->guard === 'web' && $event->user instanceof \App\Models\User && request()->hasSession()) {
+                rescue(fn () => app(\App\Modules\Cart\Support\CartManager::class)->juntarComCarrinhoDaConta($event->user), null, true);
+            }
             // Modal "Avalie sua compra" (correção 2026-11-21): liga em todo
             // login de cliente, não só no formulário (lembrar-me, cadastro, checkout).
             if ($event->guard === 'web' && ! ($event->user instanceof \App\Models\User && $event->user->isStaff())) {

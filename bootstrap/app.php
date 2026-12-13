@@ -67,6 +67,8 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->web(append: [
             // Antes do Inertia: os preços da loja já saem com o frete (2026-10-12).
             \App\Http\Middleware\AtivarFreteEmbutido::class,
+            // Carrinho salvo no aparelho (2026-12-04): antes do Inertia contar os itens.
+            \App\Http\Middleware\RestaurarCarrinhoSalvo::class,
             HandleInertiaRequests::class,
             TrackSiteVisit::class,
             // Lugar aproximado do IP por sessão, base do frete pela localização (2026-10-24).

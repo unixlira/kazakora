@@ -32,6 +32,8 @@ export const sidebarSections = [
             // Cada item abre o painel do grupo (Resultado, Vendas, Indicadores...).
             { label: 'Marketplaces', href: '/admin/painel/marketplaces', icon: 'fas fa-store', cor: 'verde', permission: ['financeiro.view', 'relatorios.view'] },
             { label: 'E-commerces', href: '/admin/painel/ecommerces', icon: 'fas fa-cart-shopping', cor: 'indigo', permission: ['financeiro.view', 'relatorios.view'] },
+            // Relatório mensal do Mercado Livre (03/12/2026): o retrato do mês, para o gestor e para mandar no WhatsApp.
+            { label: 'Relatório Mercado Livre', href: '/admin/relatorios/mercado-livre', icon: 'fas fa-file-invoice', marca: 'mercado-livre', permission: 'relatorios.view' },
         ],
     },
     {

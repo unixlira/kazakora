@@ -14,6 +14,7 @@ use App\Support\SiteAtual;
 use Illuminate\Http\Client\Pool;
 use Illuminate\Http\Client\Response;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
@@ -650,6 +651,8 @@ class FreteEmbutido
             'prazo_sedex' => $prazoSedex,
             'estimado' => false,
             'tabela' => $categoria,
+            // Idade da cotação: TURBO de tabela velha é cotado de novo (conferirTurbo).
+            'cotado_em' => $linha['cotado_em'] ?? null,
         ];
     }
 
@@ -776,10 +779,79 @@ class FreteEmbutido
      */
     public function entregaDoCarrinho(Collection $itens): array
     {
+        $entrega = $this->montarEntrega($itens);
+        $duvida = $entrega['turbo_duvida'] ?? null;
+        $cotadoEm = $entrega['cotado_em'] ?? null;
+        unset($entrega['turbo_duvida'], $entrega['cotado_em']);
+
+        return $this->conferirTurbo($itens, $entrega, $cotadoEm, $duvida);
+    }
+
+    /**
+     * TURBO pelo preço de verdade (incidente do pedido #5543, 11/12/2026): o
+     * cliente paga o serviço que a etiqueta do TURBO vai comprar menos o frete
+     * grátis que a loja pagaria (o mais barato), para o pacote real. Vale igual
+     * para produto com frete no preço e para o de preço fixo (produtos_sem_frete,
+     * em que o grátis sai do bolso da loja).
+     *
+     * - Tabela por localidade cotada há até frete_embutido.turbo_validade_dias
+     *   (ou a cotação por faixa de peso, que é do dia): fica a conta da tabela.
+     * - Tabela mais velha que isso, ou sem cotação (valor de segurança): cota o
+     *   carrinho ao vivo (TurboAoVivo, mesma escolha da etiqueta).
+     * - API fora do ar: nunca cobra menos que o SEDEX de segurança. O cliente paga
+     *   o maior entre fallback_sedex e o SEDEX salvo, menos o frete que já está no
+     *   preço; acima de turbo_max o TURBO some, como sempre.
+     *
+     * Sem destino nenhum (nem CEP nem estado pelo IP) fica o valor de segurança
+     * de antes; o pedido sempre passa por aqui de novo com o CEP de entrega.
+     *
+     * @param  ?float  $duvida  TURBO de segurança (montarEntrega)
+     */
+    private function conferirTurbo(Collection $itens, array $entrega, ?string $cotadoEm, ?float $duvida): array
+    {
+        $turbo = $entrega['turbo'] ?? null;
+        $destino = $this->destino();
+        if (! $turbo || ! $destino['cep']) {
+            return $entrega;
+        }
+
+        $dias = (int) config('frete_embutido.turbo_validade_dias', 3);
+        $emDia = $cotadoEm === null || ($dias > 0 && Carbon::parse($cotadoEm)->gte(now()->subDays($dias)));
+        if (empty($entrega['estimado']) && $emDia) {
+            return $entrega;
+        }
+
+        $vivo = app(TurboAoVivo::class)->cotar($itens, $destino['cep'], Company::query()->value('zip'));
+        if (! $vivo) {
+            $preco = round(max((float) $turbo['preco'], (float) $duvida), 2);
+
+            return [...$entrega, 'turbo' => self::turboAteOTeto([...$turbo, 'preco' => $preco])];
+        }
+
+        // O prazo do grátis é o da tabela (o que a loja promete); o do TURBO, o da cotação.
+        $prazo = $vivo['prazo_sedex'] ?? $turbo['prazo'];
+        $prazoGratis = $vivo['prazo_base'] ?? (isset($turbo['prazo'], $turbo['dias_a_menos']) ? $turbo['prazo'] + $turbo['dias_a_menos'] : null);
+        $maisRapido = $prazo === null || $prazoGratis === null || $prazo < $prazoGratis;
+        if ($vivo['sedex'] <= $vivo['base'] || ! $maisRapido) {
+            return [...$entrega, 'turbo' => null];
+        }
+
+        return [...$entrega, 'turbo' => self::turboAteOTeto([
+            'preco' => round($vivo['sedex'] - $vivo['base'], 2),
+            'prazo' => $prazo,
+            'dias_a_menos' => $prazo !== null && $prazoGratis !== null ? $prazoGratis - $prazo : $turbo['dias_a_menos'],
+        ])];
+    }
+
+    private function montarEntrega(Collection $itens): array
+    {
         $embutido = 0.0;
         // Frete que o CEP de entrega pede pelos mesmos itens (sem o preço fixo da navegação).
         $noDestino = 0.0;
         $extraItemAItem = 0.0;
+        // TURBO de segurança: o maior entre fallback_sedex e o SEDEX salvo, menos o frete no preço.
+        $duvida = 0.0;
+        $sedexSeguranca = (float) config('frete_embutido.fallback_sedex', 60);
         $peso = 0;
         $lado = 0.0;
         $unidades = 0;
@@ -797,6 +869,7 @@ class FreteEmbutido
             $embutido += $f['embutido'] * $qtd;
             $noDestino += $destino['embutido'] * $qtd;
             $extraItemAItem += max(0, $f['sedex'] - ($f['correios'] ?? $f['embutido'])) * $qtd;
+            $duvida += max(0, max($sedexSeguranca, (float) $f['sedex']) - (float) $f['embutido']) * $qtd;
             $peso += $this->pesoTarifavel($item['product']) * $qtd;
             $lado = max($lado, $this->maiorLado($item['product']));
             $unidades += $qtd;
@@ -816,7 +889,9 @@ class FreteEmbutido
         }
 
         if (collect($fretes)->every(fn ($par) => isset($par[0]['tabela']))) {
-            return self::comDiferenca($this->entregaPelaTabela($fretes, $peso), $noDestino);
+            $cotadoEm = collect($fretes)->map(fn ($par) => $par[0]['cotado_em'] ?? null)->filter()->min();
+
+            return [...self::comDiferenca($this->entregaPelaTabela($fretes, $peso), $noDestino), 'cotado_em' => $cotadoEm, 'turbo_duvida' => $duvida];
         }
 
         // A caixa inteira (peso somado) na tabela do destino.
@@ -834,6 +909,7 @@ class FreteEmbutido
                 'custo' => round($embutido, 2),
                 'peso_g' => $peso,
                 'embutido' => round($embutido, 2),
+                'turbo_duvida' => $duvida,
             ], $noDestino);
         }
 

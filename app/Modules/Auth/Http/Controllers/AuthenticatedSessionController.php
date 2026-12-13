@@ -75,7 +75,11 @@ class AuthenticatedSessionController extends Controller
             $path = $parts['path'] ?? '';
             $safe = $parts !== false && !isset($parts['user'], $parts['pass'])
                 && (!isset($parts['host']) || ($parts['host'] === $request->getHost() && ($parts['scheme'] ?? '') === $request->getScheme() && ($parts['port'] ?? $request->getPort()) === $request->getPort()))
-                && ($path === '/kora-zap' || str_starts_with($path, '/kora-zap/'))
+                // Só a tela do app. Endereço de API (conversas/atualizacoes),
+                // sw.js ou manifesto guardado como "intended" quando a sessão
+                // expirou levava o login a uma resposta que não é página
+                // Inertia, e o iPhone mostrava "erro de Inertia" (05/12/2026).
+                && ($path === '/kora-zap' || $path === '/kora-zap/')
                 && !str_contains($path, '..') && !str_contains($intended, '\\');
             return redirect()->to($safe ? $path.(isset($parts['query']) ? '?'.$parts['query'] : '') : '/kora-zap');
         }

@@ -28,6 +28,7 @@ use App\Modules\Checkout\Support\CartStockChangedException;
 use App\Modules\Checkout\Support\CupomEsgotadoException;
 use App\Modules\Checkout\Support\DiaDeEntrega;
 use App\Modules\Checkout\Support\EntregaExpressa;
+use App\Modules\Checkout\Support\EntregaPrometida;
 use App\Modules\Checkout\Support\EntregasDaLoja;
 use App\Modules\Checkout\Support\CompletarEnderecoPeloCep;
 use App\Modules\Checkout\Support\BlackFriday;
@@ -987,6 +988,9 @@ class CheckoutController extends Controller
             ? DescontoPix::descontoSobreCupom($subtotal - $descontoPlataforma, $discount, DescontoPix::percentualDosItens($cartItems), (bool) $coupon?->pixDepoisDoCupom())
             : 0.0;
         $total = round($subtotal - $discount - $descontoPlataforma - $pixDiscount + $shipping['cost'], 2);
+        // Data de entrega que a tela mostrou (pedido do Lira 11/12/2026), refeita
+        // aqui para a opção escolhida; nunca derruba o pagamento.
+        $entregaPrometida = rescue(fn () => app(EntregaPrometida::class)->doCheckout($cartItems, $this->cepDoRascunho($request, $draft), $shipping['carrier_name']), [], report: true);
 
         // Aceite dos termos, da privacidade e dos cookies (2026-10-24): é a
         // frase abaixo do "Finalizar pedido", no lugar do aviso flutuante.
@@ -1000,7 +1004,7 @@ class CheckoutController extends Controller
         $sessaoDoLead = $request->session()->getId();
 
         try {
-            [$order, $paymentResult] = DB::transaction(function () use ($request, $draft, $cartItems, $shipping, $subtotal, $coupon, $discount, $descontoPlataforma, $pixDiscount, $total, $methods, $data, $useMercadoPago, $emMaos, $leveDois) {
+            [$order, $paymentResult] = DB::transaction(function () use ($request, $draft, $cartItems, $shipping, $subtotal, $coupon, $discount, $descontoPlataforma, $pixDiscount, $total, $methods, $data, $useMercadoPago, $emMaos, $leveDois, $entregaPrometida) {
                 // BUG REAL 2026-09-29: trava/valida o estoque ANTES de criar
                 // conta de convidado, pedido ou qualquer cobrança — ver
                 // lockProductsForCart().
@@ -1039,6 +1043,7 @@ class CheckoutController extends Controller
                     'status' => Order::STATUS_AWAITING_PAYMENT,
                     'shipping_method_id' => $shipping['method_id'],
                     'shipping_carrier_name' => $shipping['carrier_name'],
+                    ...$entregaPrometida,
                     'shipping_name' => $address->recipient_name,
                     'shipping_phone' => $address->phone,
                     'shipping_zip' => $address->zip,

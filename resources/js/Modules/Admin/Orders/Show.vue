@@ -121,6 +121,13 @@ const formatDate = (value) => (value ? new Date(value).toLocaleDateString('pt-BR
 
 const d = computed(() => props.detalhe ?? {});
 
+// Entrega prometida (EntregaPrometida::paraTela, 11/12/2026).
+const corDaEntregaPrometida = computed(() => ({
+    atrasada: 'border-red-300 bg-red-50 text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200',
+    vence: 'border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200',
+    entregue: 'border-emerald-300 bg-emerald-50 text-emerald-800 dark:border-emerald-800 dark:bg-emerald-950/40 dark:text-emerald-200',
+}[d.value.entrega_prometida?.situacao] ?? 'border-[var(--surface-border)] bg-[var(--surface)]'));
+
 // Mesmo nome de envio da listagem (envio.js).
 const envioSelo = computed(() => shippingBadge({
     origin: props.order.origin,
@@ -431,6 +438,22 @@ const cancelInvoice = () => {
             >
                 {{ d.amostra_em ? 'Desmarcar amostra' : 'Marcar como amostra' }}
             </button>
+        </div>
+
+        <!-- Entrega prometida (pedido do Lira 11/12/2026): a data que o cliente
+             viu no checkout. Vermelho = passou do dia sem entregar; amarelo =
+             vence hoje ou amanhã. -->
+        <div
+            v-if="d.entrega_prometida"
+            data-teste="entrega-prometida"
+            class="mt-4 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border px-4 py-3 text-sm"
+            :class="corDaEntregaPrometida"
+            :title="d.entrega_prometida.texto ? `No checkout: ${d.entrega_prometida.texto}` : null"
+        >
+            <i class="fas fa-truck-fast" aria-hidden="true"></i>
+            <span class="font-semibold">Entrega prometida: {{ d.entrega_prometida.rotulo }}</span>
+            <span v-if="d.entrega_prometida.aviso" class="rounded-full bg-white/60 px-2 py-0.5 text-xs font-bold uppercase dark:bg-black/20">{{ d.entrega_prometida.aviso }}</span>
+            <span v-if="d.entrega_prometida.texto" class="text-xs opacity-80">No checkout: {{ d.entrega_prometida.texto }}</span>
         </div>
 
         <div class="mt-6 grid grid-cols-1 gap-8 lg:grid-cols-3">

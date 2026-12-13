@@ -7,6 +7,7 @@ use App\Modules\Catalog\Models\Product;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\OrderItem;
 use App\Modules\Checkout\Models\Payment;
+use App\Modules\Checkout\Support\EntregaPrometida;
 use App\Modules\FerraKora\Models\FerraKoraProduto;
 use App\Modules\Marketplace\Models\CorreiosPrePostagem;
 use App\Modules\Marketplace\Support\ContributionMargin;
@@ -112,6 +113,15 @@ class DadosDoApp
             'total' => round((float) $o->total, 2),
             'rastreio' => $o->trackingCode(),
             'cupom' => $o->coupon_code,
+            // Data de entrega que o cliente viu no checkout (pedido do Lira 11/12/2026).
+            'entrega_prometida' => ($prometida = EntregaPrometida::paraTela($o)) ? [
+                'data' => $prometida['data'],
+                'texto' => $prometida['rotulo'],
+                'checkout' => $prometida['texto'],
+                'situacao' => $prometida['situacao'],
+                'aviso' => $prometida['aviso'],
+                'estimada' => $prometida['estimada'],
+            ] : null,
         ];
     }
 

@@ -206,12 +206,28 @@ const columns = [
         header: 'Envios',
         cell: ({ row }) => {
             const selo = shippingBadge(row.original);
-            return h(StatusBadge, {
+            const badge = h(StatusBadge, {
                 status: selo.tone,
                 label: selo.label,
                 wrap: true,
                 title: row.original.shipping_type_label || 'Envio não informado',
             });
+            // Data que o cliente viu no checkout (11/12/2026): vermelho atrasada,
+            // amarelo vence hoje/amanhã (EntregaPrometida::paraTela).
+            const prometida = row.original.entrega_prometida;
+            if (!prometida) return badge;
+            const cor = {
+                atrasada: 'font-semibold text-red-600 dark:text-red-400',
+                vence: 'font-semibold text-amber-600 dark:text-amber-400',
+                entregue: 'text-emerald-600 dark:text-emerald-400',
+            }[prometida.situacao] ?? 'text-slate-500';
+            return h('div', { class: 'flex flex-col items-start gap-0.5' }, [
+                badge,
+                h('span', {
+                    class: `pl-1 text-xs whitespace-nowrap ${cor}`,
+                    title: [`Entrega prometida: ${prometida.rotulo}`, prometida.aviso, prometida.texto ? `No checkout: ${prometida.texto}` : null].filter(Boolean).join(' · '),
+                }, `Chega ${prometida.dia}${prometida.estimada ? '*' : ''}`),
+            ]);
         },
     },
     {

@@ -1526,6 +1526,18 @@ const escolherKit = (kit, rolar = false) => {
                                 <span class="pb-aviso-ico" aria-hidden="true"><Icone :nome="avisoEntrega.icone || 'truck'" :tamanho="20" /></span>
                                 <p><b v-if="avisoEntrega.titulo">{{ avisoEntrega.titulo }}</b> {{ avisoEntrega.texto }}</p>
                             </div>
+                            <!-- Fotos de clientes logo abaixo do Comprar na página de brinquedo (pedido do Lira 14/12/2026, Livro
+                                 Falante): a prova com foto estava só no fim da página; aqui aparece na hora da decisão. -->
+                            <div v-if="brinquedo && fotosClientes.length" class="fotos-clientes pb-fotos-clientes" data-fotos-clientes>
+                                <a v-if="showReviews" href="#avaliacoes" class="fotos-clientes-titulo">Fotos de clientes <span>ver {{ reviewsCount }} avaliações</span></a>
+                                <span v-else class="fotos-clientes-titulo">Fotos de clientes</span>
+                                <div class="fotos-clientes-lista">
+                                    <button v-for="(image, indice) in fotosClientes" :key="`pb-${image.id}`" type="button" class="foto-btn"
+                                        :aria-label="`Ver foto ${indice + 1} de cliente`" @click="abrirFoto(fotosClientes, indice)">
+                                        <img :src="image.thumb_url || miniaturaAvaliacao(image.image_url)" alt="" width="56" height="56" loading="lazy" decoding="async">
+                                    </button>
+                                </div>
+                            </div>
                         </aside>
 
                         <!-- Descrição: visual da v1 (cabeçalho centralizado; sem a faixa roxa, pedido 2026-10-10) com o

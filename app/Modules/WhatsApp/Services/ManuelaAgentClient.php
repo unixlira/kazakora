@@ -207,6 +207,17 @@ class ManuelaAgentClient
                 ],
             ],
             [
+                'name' => 'sugerir_presente',
+                'description' => 'Lista os presentes do site da KazaKora indicados para a idade de quem vai ganhar, já na ordem de indicação (o primeiro é o mais indicado). Use SEMPRE que o cliente pedir presente/sugestão para uma criança ou adolescente, ou quando o produto da conversa não servir para a idade dele.',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'idade' => ['type' => 'integer', 'description' => 'Idade de quem vai ganhar o presente, em anos.'],
+                    ],
+                    'required' => ['idade'],
+                ],
+            ],
+            [
                 'name' => 'consultar_prazo',
                 'description' => 'Consulta o prazo de entrega pelo CEP do cliente para o produto do site aberto na conversa (o mesmo da página do produto). Use quando o cliente perguntar quando chega, prazo ou frete e já tiver passado o CEP.',
                 'parameters' => [
@@ -254,6 +265,10 @@ class ManuelaAgentClient
             }
         }
 
+        if ($name === 'sugerir_presente') {
+            return $this->presentesPorIdade((int) ($args['idade'] ?? 0));
+        }
+
         if ($name !== 'buscar_produto') {
             return ['erro' => "Ferramenta {$name} não existe."];
         }
@@ -275,6 +290,30 @@ class ManuelaAgentClient
         return $found !== []
             ? ['onde' => 'anúncios da KazaKora na Shopee/Mercado Livre', 'aviso_ja_enviado_ao_cliente' => self::SEARCHING_ELSEWHERE_REPLY, 'encontrados' => $found]
             : ['onde' => 'nenhum catálogo', 'aviso_ja_enviado_ao_cliente' => self::SEARCHING_ELSEWHERE_REPLY, 'encontrados' => []];
+    }
+
+    /**
+     * Presentes do site para a idade (config/manuela_presentes.php), na ordem
+     * de indicação, só os ativos e com estoque. Sem lista para a idade: manda
+     * buscar no catálogo, nunca parar no "não serve".
+     *
+     * @return array<string, mixed>
+     */
+    private function presentesPorIdade(int $idade): array
+    {
+        $faixa = collect(config('manuela_presentes.faixas', []))
+            ->first(fn (array $f) => $idade >= (int) $f['de'] && $idade <= (int) $f['ate']);
+
+        $presentes = collect($faixa['produtos'] ?? [])
+            ->map(fn ($id) => $this->products->details(ManuelaProductSearch::ORIGIN_STORE, (string) $id))
+            ->filter(fn ($p) => $p && ($p['em_estoque'] ?? false))
+            ->map(fn (array $p) => ['id' => $p['id'], 'nome' => $p['nome'], 'link' => $p['link'], 'descricao' => mb_substr((string) ($p['descricao'] ?? ''), 0, 400)])
+            ->values()
+            ->all();
+
+        return $presentes !== []
+            ? ['onde' => 'site da KazaKora', 'idade' => $idade, 'presentes_na_ordem_de_indicacao' => $presentes]
+            : ['onde' => 'site da KazaKora', 'idade' => $idade, 'presentes_na_ordem_de_indicacao' => [], 'proximo_passo' => 'Use buscar_produto com o tipo de presente (ex.: "brinquedo", "jogo") e ofereça o que achar no site.'];
     }
 
     /**

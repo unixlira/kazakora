@@ -193,6 +193,16 @@ class ShopeeRecuperacaoPagamentoService
     private function enviar(Registro $registro): array
     {
         try {
+            // A Shopee só aceita mensagem pela API para quem ainda não tem
+            // conversa com a loja se ela levar o pedido (erro real 15/12:
+            // "If 2 users have no existing conversation, the message must
+            // contain order information"). Por isso o cartão do pedido vai
+            // primeiro, e o texto logo depois, na mesma conversa.
+            $this->client->post('/api/v2/sellerchat/send_message', [
+                'to_id' => (int) $registro->buyer_user_id,
+                'message_type' => 'order',
+                'content' => ['order_sn' => $registro->order_sn],
+            ]);
             $resp = $this->client->post('/api/v2/sellerchat/send_message', [
                 'to_id' => (int) $registro->buyer_user_id,
                 'message_type' => 'text',

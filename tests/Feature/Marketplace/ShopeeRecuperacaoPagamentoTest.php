@@ -23,6 +23,9 @@ class ShopeeRecuperacaoPagamentoTest extends TestCase
     /** @var list<array> */
     private array $enviados = [];
 
+    /** @var list<array> */
+    private array $cartoes = [];
+
     /** @param array<string, array{status: string, buyer: int, criado?: int}|\Throwable> $pedidos */
     private function servico(array $pedidos, ?\Throwable $erroLista = null, ?\Throwable $erroEnvio = null, ?\Throwable $erroChat = null): ShopeeRecuperacaoPagamentoService
     {
@@ -49,6 +52,11 @@ class ShopeeRecuperacaoPagamentoTest extends TestCase
             if ($erroEnvio) {
                 throw $erroEnvio;
             }
+            if ($dados['message_type'] === 'order') {
+                $this->cartoes[] = $dados;
+
+                return ['response' => ['message_id' => 'o'.count($this->cartoes)]];
+            }
             $this->enviados[] = $dados;
 
             return ['response' => ['message_id' => 'm'.count($this->enviados), 'created_timestamp' => time()]];
@@ -71,6 +79,7 @@ class ShopeeRecuperacaoPagamentoTest extends TestCase
         $this->assertSame('enviado', $r['decisoes'][0]['decisao']);
         $this->assertCount(1, $this->enviados);
         $this->assertSame(10, $this->enviados[0]['to_id']);
+        $this->assertSame([['to_id' => 10, 'message_type' => 'order', 'content' => ['order_sn' => 'A1']]], $this->cartoes, 'o cartão do pedido vai antes do texto');
         $this->assertSame(ShopeeRecuperacaoPagamentoService::MENSAGEM, $this->enviados[0]['content']['text']);
         $this->assertStringStartsWith('Oi, tudo bem? 😊 Aqui é a Giovanna, da KazaKora!', ShopeeRecuperacaoPagamentoService::MENSAGEM);
         $this->assertDatabaseHas('shopee_recuperacao_pagamentos', ['order_sn' => 'A1', 'buyer_user_id' => 10, 'status' => 'enviado', 'message_id' => 'm1']);

@@ -1075,14 +1075,17 @@ const irParaCompra = () => {
     const y = alvo.getBoundingClientRect().top + window.scrollY - topo - 12;
     window.scrollTo({ top: Math.max(0, y), behavior: rolarSuave() ? 'smooth' : 'auto' });
 };
-// Maior desconto real entre os kits (preço "de" x "por"), para o card de campanha da página de brinquedo.
-const maiorDescontoKits = computed(() => {
-    const lista = opcoesVariacao.value.length ? opcoesVariacao.value : [props.product];
-    return lista.reduce((maior, item) => {
+// Economia em reais para o card de Natal (Lira 15/12/2026): sem kits, a mesma conta do preço que aparece
+// logo abaixo ("de" riscado menos o Pix); com kits, a maior economia entre eles.
+const economiaNatal = computed(() => {
+    if (!opcoesVariacao.value.length) {
+        const por = precoPix.value ?? precoPor.value;
+        return precoDe.value && por && precoDe.value > por ? Math.round((precoDe.value - por) * 100) / 100 : 0;
+    }
+    return opcoesVariacao.value.reduce((maior, item) => {
         const de = Number(item.preco_de ?? 0);
-        const por = Number(item.final_price ?? 0);
-        // Math.round, igual ao selo de desconto (percentualTotal): 29,97% mostrava 29% no card e 30% no selo (Lira 15/12).
-        return de > por && por > 0 ? Math.max(maior, Math.round((1 - por / de) * 100)) : maior;
+        const por = Number(item.preco_pix ?? item.final_price ?? 0);
+        return de > por && por > 0 ? Math.max(maior, Math.round((de - por) * 100) / 100) : maior;
     }, 0);
 });
 // Efeitos de entrada ao rolar e barra fixa escura de compra (só na página de brinquedo).
@@ -1267,7 +1270,8 @@ const escolherKit = (kit, rolar = false) => {
                                     <template v-else>
                                         <span class="pb-natal-tag">Oferta de Natal</span>
                                         <b>Garanta o seu antes do Natal</b>
-                                        <small>Ofertas de Natal<template v-if="maiorDescontoKits > 0">: até {{ maiorDescontoKits }}% OFF {{ variations.length ? 'nos kits' : 'neste brinquedo' }}</template></small>
+                                        <!-- Lira 15/12/2026: "até 29% OFF neste brinquedo" o cliente não lê. Valor em reais: quanto ele guarda no bolso. -->
+                                        <small v-if="economiaNatal > 0">{{ variations.length ? 'Nos kits você economiza até' : 'Você economiza' }} <strong>{{ formatPrice(economiaNatal) }}</strong>{{ variations.length ? '' : ' pagando no Pix' }}</small>
                                     </template>
                                 </div>
                                 <svg class="pb-natal-presente" viewBox="0 0 48 48" aria-hidden="true">

@@ -1081,7 +1081,8 @@ const maiorDescontoKits = computed(() => {
     return lista.reduce((maior, item) => {
         const de = Number(item.preco_de ?? 0);
         const por = Number(item.final_price ?? 0);
-        return de > por && por > 0 ? Math.max(maior, Math.floor((1 - por / de) * 100)) : maior;
+        // Math.round, igual ao selo de desconto (percentualTotal): 29,97% mostrava 29% no card e 30% no selo (Lira 15/12).
+        return de > por && por > 0 ? Math.max(maior, Math.round((1 - por / de) * 100)) : maior;
     }, 0);
 });
 // Efeitos de entrada ao rolar e barra fixa escura de compra (só na página de brinquedo).

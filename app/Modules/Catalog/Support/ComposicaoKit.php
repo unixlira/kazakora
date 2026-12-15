@@ -14,20 +14,32 @@ class ComposicaoKit
     /**
      * @return list<array{nome: string, quantidade: int}> vazio = não é kit
      */
-    public static function itens(?Product $produto, int $quantidadeVendida = 1): array
+    public static function itens(?Product $produto, int $quantidadeVendida = 1, bool $vendaDoSite = false): array
     {
         $kit = $produto?->kit_itens;
+        $itens = [];
         if (! is_array($kit) || $kit === []) {
-            return [];
+            $kit = [];
         }
 
-        $itens = [];
         foreach ($kit as $item) {
             $nome = trim((string) ($item['nome'] ?? ''));
             if ($nome === '') {
                 continue;
             }
             $itens[] = ['nome' => $nome, 'quantidade' => max(1, (int) ($item['quantidade'] ?? 1)) * max(1, $quantidadeVendida)];
+        }
+
+        // Brinde físico da oferta (products.brinde_fisico) SÓ em venda do site. Regra do Lira 15/12/2026:
+        // o power bank de brinde era só da KazaKora e saiu num pedido da Shopee porque tinha sido posto
+        // dentro do kit_itens, que vale para todos os canais. Brinde nunca vai em kit_itens.
+        $brinde = $produto?->brinde_fisico ?: $produto?->parent?->brinde_fisico;
+        $nomeBrinde = trim((string) ($brinde['nome'] ?? ''));
+        if ($vendaDoSite && $nomeBrinde !== '') {
+            if ($itens === []) {
+                $itens[] = ['nome' => (string) ($produto->nome_interno ?: $produto->name), 'quantidade' => max(1, $quantidadeVendida)];
+            }
+            $itens[] = ['nome' => 'BRINDE '.$nomeBrinde, 'quantidade' => max(1, (int) ($brinde['quantidade'] ?? 1)) * max(1, $quantidadeVendida)];
         }
 
         return $itens;

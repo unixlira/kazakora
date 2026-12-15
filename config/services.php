@@ -370,6 +370,8 @@ return [
         // na Relâmpago do dia seguinte (00h a 24h). Desligado = o agendamento
         // das 22h não roda (homolog nunca mexe na loja real). Ligar só com OK do Lira.
         'relampago_automatico' => (bool) env('SHOPEE_RELAMPAGO_AUTOMATICO', false),
+        // Mensagem de recuperação de pedido aguardando pagamento (15/12/2026).
+        'recuperar_pagamento' => (bool) env('SHOPEE_RECUPERAR_PAGAMENTO', false),
         // Host do LINK de autorização (o vendedor clica e é levado pra lá) —
         // achado real 2026-08-06: a Shopee usa um host REGIONAL específico
         // pra esse link em PRODUÇÃO, diferente do api_base_url usado nas

@@ -140,6 +140,9 @@ Schedule::command('orders:sync-mercadolivre')->hourlyAt(3);
 Schedule::command('orders:sync-shopee')->hourlyAt(5);
 // Chat da Shopee no admin (Atendimento > Shopee): não lidas e recentes a cada 2 min.
 Schedule::command('shopee:chat-sync')->everyTwoMinutes()->withoutOverlapping(5);
+// Recuperação de pedido Shopee aguardando pagamento (1 mensagem por pedido; regras no serviço).
+Schedule::command('shopee:recuperar-pagamento')->everyTenMinutes()->withoutOverlapping(15)
+    ->when(fn () => (bool) config('services.shopee.recuperar_pagamento'));
 // Mensagens de comprador da Amazon (e-mail) e do TikTok Shop (API) — canal sem configuração é pulado.
 Schedule::command('atendimento:chat-sync')->everyTwoMinutes()->withoutOverlapping(5);
 // Rede de segurança do webhook (2026-10-11, produção na VPS): venda de hoje

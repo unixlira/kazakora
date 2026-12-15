@@ -140,6 +140,8 @@ Schedule::command('orders:sync-mercadolivre')->hourlyAt(3);
 Schedule::command('orders:sync-shopee')->hourlyAt(5);
 // Chat da Shopee no admin (Atendimento > Shopee): não lidas e recentes a cada 2 min.
 Schedule::command('shopee:chat-sync')->everyTwoMinutes()->withoutOverlapping(5);
+// Vigia das notas que a Shopee recusou na alta demanda ("cannot accept invoices yet"): reenvia até aceitar.
+Schedule::command('shopee:vigia-notas')->everyFifteenMinutes()->withoutOverlapping(14);
 // Recuperação de pedido Shopee aguardando pagamento (1 mensagem por pedido; regras no serviço).
 Schedule::command('shopee:recuperar-pagamento')->everyTenMinutes()->withoutOverlapping(15)
     ->when(fn () => (bool) config('services.shopee.recuperar_pagamento'));

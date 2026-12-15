@@ -1,6 +1,6 @@
 <script setup>
 import { centavos } from '@/Shared/centavos';
-import { rastrearAddPaymentInfo, rastrearPurchase } from '@/Shared/pixelMeta';
+import { novoEventId, rastrearAddPaymentInfo, rastrearAddToCart, rastrearPurchase } from '@/Shared/pixelMeta';
 import { variacaoDoItem } from '@/Shared/variacaoDoItem';
 import { rastrearCompraGoogle } from '@/Shared/tagGoogle';
 // Checkout v2 (pedido 2026-10-10): uma tela só, sem topo e rodapé da loja,
@@ -63,6 +63,9 @@ const props = defineProps({
     cupomFaixa: { type: Object, default: null },
     // "Compre 1, o 2º sai por R$ X" no resumo (pedido do Lira 28/11/2026): {produto_id, nome, preco, code} ou null.
     leveDoisOferta: { type: Object, default: null },
+    // "Leve junto" (order bump, pedido do Lira 15/12/2026): {id, produto_id, titulo, descricao, imagem,
+    // opcoes: [{quantidade, unitario, total, de}]} ou null. Preço sempre do servidor (LeveJunto).
+    orderBump: { type: Object, default: null },
 });
 
 // Desconto Checkout em R$ fixo vira % com casas a mais: mostra no máximo 2 (2026-10-18).
@@ -214,6 +217,9 @@ const precoExpressa = computed(() => {
 // A tela nasce sempre no frete grátis (pedido 2026-10-12).
 const expressaEscolhida = ref(false);
 const itens = ref(props.items);
+// "Leve junto" (15/12/2026): a oferta vem nas props e é refeita a cada CEP (entrega-gratis).
+const leveJuntoOferta = ref(props.orderBump ?? null);
+watch(() => props.orderBump, (nova) => { leveJuntoOferta.value = nova ?? null; });
 // Estrelas do resumo (pedido 2026-10-21): cada estrela preenche a fração da
 // média que cabe nela (4,8 = 4 cheias e 80% da 5ª), como no StarRating.
 // Regra do Lira (03/12/2026): o brinde se chama sempre BRINDE ESPECIAL, nunca livro digital, PDF ou e-book.
@@ -264,6 +270,7 @@ const atualizarFrete = async (zip) => {
         if (!expressa.value) expressaEscolhida.value = false;
         itens.value = data.items ?? itens.value;
         subtotalAtual.value = Number(data.subtotal ?? subtotalAtual.value);
+        if ('order_bump' in data) leveJuntoOferta.value = data.order_bump ?? null;
         if (cupomAplicado.value) {
             descontoCupom.value = Number(data.discount_amount) || 0;
             pixDepoisDoCupom.value = !!data.pix_depois_do_cupom;
@@ -301,7 +308,7 @@ const alterarQuantidade = async (item, delta) => {
         });
         if (!resposta.ok) throw new Error();
         await new Promise((resolve) => router.reload({
-            only: ['items', 'subtotal', 'productsDiscount', 'couponCode', 'discountAmount', 'couponPixDepois', 'pixDiscountPercentage', 'avaliacaoItens', 'livrosBrinde', 'leveDoisOferta'],
+            only: ['items', 'subtotal', 'productsDiscount', 'couponCode', 'discountAmount', 'couponPixDepois', 'pixDiscountPercentage', 'avaliacaoItens', 'livrosBrinde', 'leveDoisOferta', 'orderBump'],
             preserveScroll: true,
             preserveState: true,
             onFinish: resolve,
@@ -518,6 +525,39 @@ const acompanharTela = (evento) => { ehComputador.value = evento.matches; };
 onMounted(() => consultaComputador?.addEventListener('change', acompanharTela));
 onUnmounted(() => consultaComputador?.removeEventListener('change', acompanharTela));
 
+// ---------- "Leve junto" (order bump, pedido do Lira 15/12/2026) ----------
+// Cartão logo acima do "Finalizar pedido": marcar leva 1 ou 2 unidades pelo
+// preço fechado da oferta. Só id e quantidade vão para o servidor (mais o
+// total que a tela mostrou, para ele conferir); o preço é sempre o dele.
+// Fora do cupom e do desconto do Pix, sem frete a mais.
+const leveJuntoMarcado = ref(false);
+const leveJuntoQuantidade = ref(1);
+const leveJuntoOpcao = computed(() => leveJuntoOferta.value?.opcoes?.find((opcao) => opcao.quantidade === leveJuntoQuantidade.value)
+    ?? leveJuntoOferta.value?.opcoes?.[0] ?? null);
+// Oferta sumiu (carrinho mudou, CEP, estoque) ou trocou: desmarca para não cobrar nada que a tela não mostra.
+watch(leveJuntoOferta, (oferta, antes) => {
+    if (!oferta || oferta.id !== antes?.id) leveJuntoMarcado.value = false;
+    if (oferta && !oferta.opcoes?.some((opcao) => opcao.quantidade === leveJuntoQuantidade.value)) leveJuntoQuantidade.value = oferta.opcoes?.[0]?.quantidade ?? 1;
+});
+const leveJuntoVisivel = computed(() => !!leveJuntoOferta.value && !!leveJuntoOpcao.value && !props.order);
+const valorLeveJunto = computed(() => (leveJuntoMarcado.value && leveJuntoOpcao.value && !props.order ? Number(leveJuntoOpcao.value.total) || 0 : 0));
+// AddToCart do Pixel ao marcar (só no navegador; o Purchase sai do pedido, já com o item).
+const rastrearLeveJunto = () => {
+    const opcao = leveJuntoOpcao.value;
+    if (!leveJuntoMarcado.value || !opcao) return;
+    rastrearAddToCart({ id: leveJuntoOferta.value.produto_id, preco: opcao.unitario, quantidade: opcao.quantidade }, novoEventId());
+};
+const alternarLeveJunto = () => {
+    leveJuntoMarcado.value = !leveJuntoMarcado.value;
+    rastrearLeveJunto();
+};
+const escolherQuantidadeLeveJunto = (quantidade) => {
+    if (leveJuntoQuantidade.value === quantidade && leveJuntoMarcado.value) return;
+    leveJuntoQuantidade.value = quantidade;
+    leveJuntoMarcado.value = true;
+    rastrearLeveJunto();
+};
+
 // ---------- 4. Pagamento ----------
 const metodo = ref('pix');
 // Pix desde 2026-10-24: o % sobre os produtos ANTES do cupom (3% do BEMVINDO
@@ -532,7 +572,7 @@ const descontoPixCalculado = computed(() => {
     return Math.min(round2(base * props.pixDiscountPercentage / 100), round2(Math.max(0, base - descontoCupom.value)));
 });
 const descontoPix = computed(() => (metodo.value === 'pix' && props.pixDiscountPercentage > 0 ? descontoPixCalculado.value : 0));
-const totalCartao = computed(() => round2(subtotalAtual.value - descontoCupom.value - descontoPlataforma.value + valorFrete.value));
+const totalCartao = computed(() => round2(subtotalAtual.value - descontoCupom.value - descontoPlataforma.value + valorFrete.value + valorLeveJunto.value));
 const totalAPagar = computed(() => (props.order ? Number(props.order.total) : round2(totalCartao.value - descontoPix.value)));
 
 // Card Payment Brick do Mercado Pago embutido (sem o botão próprio dele):
@@ -1083,6 +1123,13 @@ const finalizar = async () => {
     }
 
     const pagamento = { payment_method: metodo.value, split: false, terms_accepted: true, mp_device_id: window.MP_DEVICE_SESSION_ID ?? null };
+    if (valorLeveJunto.value > 0) {
+        Object.assign(pagamento, {
+            leve_junto: leveJuntoOferta.value.id,
+            leve_junto_quantidade: leveJuntoOpcao.value.quantidade,
+            leve_junto_total: leveJuntoOpcao.value.total,
+        });
+    }
 
     if (metodo.value === 'card') {
         // Motivo específico na tela e na medição (2026-11-24): antes era só
@@ -1785,6 +1832,43 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
                                 </div>
                             </div>
 
+                            <!-- "Leve junto" (order bump, pedido do Lira 15/12/2026): logo acima do Finalizar, celular primeiro.
+                                 Tocar no cartão marca/desmarca; 1 ou 2 unidades. Preço riscado = o "de" da página do produto. -->
+                            <div v-if="leveJuntoVisivel" class="mt-5 rounded-2xl border-2 border-dashed p-3 transition sm:p-4"
+                                :class="leveJuntoMarcado ? 'border-[#00843f] bg-emerald-50' : 'border-[#F27A2A] bg-[#FFF4EC]'" data-testid="leve-junto">
+                                <button type="button" role="checkbox" :aria-checked="leveJuntoMarcado" :disabled="processando"
+                                    class="flex w-full items-start gap-3 text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 focus-visible:ring-offset-2"
+                                    @click="alternarLeveJunto">
+                                    <span class="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border-2 bg-white"
+                                        :class="leveJuntoMarcado ? 'border-[#00843f] bg-[#00843f]' : 'border-[#F27A2A]'" aria-hidden="true">
+                                        <i v-if="leveJuntoMarcado" class="fa-solid fa-check text-base text-white"></i>
+                                    </span>
+                                    <img v-if="leveJuntoOferta.imagem" :src="leveJuntoOferta.imagem" :alt="leveJuntoOferta.titulo" width="64" height="64" loading="lazy" decoding="async"
+                                        class="h-16 w-16 shrink-0 rounded-xl border border-slate-200 bg-white object-cover">
+                                    <span class="min-w-0 flex-1">
+                                        <span class="block text-[15px] font-extrabold leading-tight" :class="leveJuntoMarcado ? 'text-[#00843f]' : 'text-[#c2450c]'">Sim, quero levar junto!</span>
+                                        <span class="mt-0.5 block text-sm font-semibold leading-snug text-slate-900">{{ leveJuntoOferta.titulo }}</span>
+                                        <span class="mt-1 flex flex-wrap items-baseline gap-x-2">
+                                            <s v-if="leveJuntoOpcao.de" class="text-xs text-slate-500"><span class="sr-only">De </span>{{ formatPrice(leveJuntoOpcao.de) }}</s>
+                                            <span class="text-lg font-extrabold text-slate-900"><span class="sr-only">por </span>{{ formatPrice(leveJuntoOpcao.total) }}</span>
+                                            <span v-if="leveJuntoOpcao.quantidade > 1" class="text-xs font-semibold text-slate-600">({{ formatPrice(leveJuntoOpcao.unitario) }} cada)</span>
+                                        </span>
+                                        <span v-if="leveJuntoOferta.descricao" class="mt-1 block text-xs leading-snug text-slate-600">{{ leveJuntoOferta.descricao }}</span>
+                                    </span>
+                                </button>
+                                <div v-if="leveJuntoOferta.opcoes.length > 1" class="mt-3 grid grid-cols-2 gap-2" role="radiogroup" aria-label="Quantas unidades levar junto">
+                                    <button v-for="opcao in leveJuntoOferta.opcoes" :key="opcao.quantidade" type="button" role="radio"
+                                        :aria-checked="leveJuntoMarcado && leveJuntoQuantidade === opcao.quantidade" :disabled="processando"
+                                        class="rounded-xl border-2 bg-white px-2 py-2 text-center text-sm leading-tight transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600"
+                                        :class="leveJuntoMarcado && leveJuntoQuantidade === opcao.quantidade ? 'border-[#00843f] font-bold text-[#00843f]' : 'border-slate-200 text-slate-700 hover:border-slate-300'"
+                                        @click="escolherQuantidadeLeveJunto(opcao.quantidade)">
+                                        <span class="block font-bold">{{ opcao.quantidade === 1 ? '1 unidade' : `${opcao.quantidade} unidades` }}</span>
+                                        <span class="block text-xs">{{ formatPrice(opcao.total) }}</span>
+                                    </button>
+                                </div>
+                                <p v-if="leveJuntoMarcado" class="mt-2 text-xs font-semibold text-[#00843f]"><i class="fa-solid fa-box mr-1" aria-hidden="true"></i>Vai na mesma caixa, sem frete a mais.</p>
+                            </div>
+
                             <button id="finalizar-pedido" type="button" :disabled="processando || freteCarregando || !!order || (metodo === 'card' && !brickPronto)"
                                 :class="[botaoVerde, 'mt-5 text-xl']" @click="finalizar">
                                 <i class="fa-solid" :class="processando ? 'fa-spinner animate-spin' : 'fa-lock'"></i>
@@ -1818,6 +1902,7 @@ const areasComErro = "lg:[grid-template-areas:'erro_erro'_'ident_entrega'_'pag_p
 
                         <dl class="mt-4 space-y-2 text-sm text-slate-600">
                             <div class="flex justify-between"><dt>Produtos ({{ totalProdutosResumo }})</dt><dd>{{ formatPrice(subtotalAtual) }}</dd></div>
+                            <div v-if="valorLeveJunto > 0" class="flex justify-between" data-testid="linha-leve-junto"><dt>Leve junto ({{ leveJuntoOpcao.quantidade }}x {{ leveJuntoOferta.titulo }})</dt><dd>{{ formatPrice(valorLeveJunto) }}</dd></div>
                             <div v-if="descontoCupom > 0" class="flex justify-between text-[#00843f]"><dt>Cupom {{ cupomAplicado }}</dt><dd>-{{ formatPrice(descontoCupom) }}</dd></div>
                             <div v-if="descontoPlataforma > 0 && !order" class="flex justify-between text-[#00843f]"><dt>Desconto da plataforma</dt><dd>-{{ formatPrice(descontoPlataforma) }}</dd></div>
                             <div v-if="descontoPix > 0 && !order" class="flex justify-between text-[#00843f]"><dt>Desconto Pix ({{ pixPercentualTexto }}%)</dt><dd>-{{ formatPrice(descontoPix) }}</dd></div>

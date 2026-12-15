@@ -35,6 +35,8 @@ class OrderItem extends Model
         'leve2_preco_normal',
         'leve2_preco',
         'leve2_desconto',
+        // Item que entrou pelo "Leve junto" (order bump) do checkout, 15/12/2026.
+        'order_bump_id',
         // Custo manual da linha, só usado quando product_id é nulo (sem
         // produto local pra editar cost_price) — ver migration
         // add_manual_cost_price_to_order_items_table e

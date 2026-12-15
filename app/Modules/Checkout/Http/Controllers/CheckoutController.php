@@ -17,6 +17,8 @@ use App\Modules\Checkout\Jobs\CotarFreteDoPedidoJob;
 use App\Modules\Checkout\Models\Address;
 use App\Modules\Checkout\Models\Coupon;
 use App\Modules\Checkout\Support\LeveDois;
+use App\Modules\Checkout\Support\LeveJunto;
+use App\Modules\Checkout\Support\LeveJuntoMudouException;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\Payment;
 use App\Modules\Checkout\Services\FreightQuoteService;
@@ -206,6 +208,8 @@ class CheckoutController extends Controller
             // Motoboy pelo excedente: valor menos o frete que já está no preço.
             'motoboy' => $motoboy = $fornecedor ? null : $entregaExpressa->motoboyGrandeSp($cep, (float) ($entrega['embutido'] ?? 0)),
             'entregas' => app(EntregasDaLoja::class)->opcoes($cep, $expressa, ['prazo' => $entrega['prazo'], 'turbo' => $turbo], $motoboy, fornecedor: $fornecedor),
+            // "Leve junto" (15/12/2026) com o preço deste CEP (nunca acima do preço da loja).
+            'order_bump' => rescue(fn () => LeveJunto::paraCheckout($cartItems), null, false),
         ]);
     }
 
@@ -974,6 +978,19 @@ class CheckoutController extends Controller
             ? app(FreteEmbutido::class)->entregaDoCarrinho($cartItems)['desconto_plataforma']
             : 0.0;
 
+        // "Leve junto" (order bump, 15/12/2026): só id e quantidade vêm da
+        // tela; o preço é sempre o do servidor (LeveJunto). Fica fora do
+        // cupom, do desconto do Pix e do desconto da plataforma, e não cobra
+        // frete. Marcado e não vale mais = volta sem criar pedido nem cobrança.
+        try {
+            $leveJunto = LeveJunto::escolha($cartItems, $request->input('leve_junto'), $request->input('leve_junto_quantidade'), $request->input('leve_junto_total'));
+        } catch (LeveJuntoMudouException $exception) {
+            Log::warning('checkout.leve_junto_recusado', ['bump' => $request->input('leve_junto'), 'quantidade' => $request->input('leve_junto_quantidade'), 'total_tela' => $request->input('leve_junto_total')]);
+
+            return redirect()->route('finalizacao.pagamento')->withErrors(['payment' => $exception->getMessage()]);
+        }
+        $valorLeveJunto = $leveJunto['total'] ?? 0.0;
+
         $methods = $data['split'] ?? false
             ? $this->sortMethodsSafely([$data['payment_method'], $data['payment_method_secondary']])
             : [$data['payment_method']];
@@ -986,7 +1003,9 @@ class CheckoutController extends Controller
         $pixDiscount = $methods === [Payment::METHOD_PIX]
             ? DescontoPix::descontoSobreCupom($subtotal - $descontoPlataforma, $discount, DescontoPix::percentualDosItens($cartItems), (bool) $coupon?->pixDepoisDoCupom())
             : 0.0;
-        $total = round($subtotal - $discount - $descontoPlataforma - $pixDiscount + $shipping['cost'], 2);
+        // O "Leve junto" soma pelo preço fechado, sem nenhum desconto em cima.
+        $subtotalDoPedido = round($subtotal + $valorLeveJunto, 2);
+        $total = round($subtotalDoPedido - $discount - $descontoPlataforma - $pixDiscount + $shipping['cost'], 2);
 
         // Aceite dos termos, da privacidade e dos cookies (2026-10-24): é a
         // frase abaixo do "Finalizar pedido", no lugar do aviso flutuante.
@@ -1000,11 +1019,12 @@ class CheckoutController extends Controller
         $sessaoDoLead = $request->session()->getId();
 
         try {
-            [$order, $paymentResult] = DB::transaction(function () use ($request, $draft, $cartItems, $shipping, $subtotal, $coupon, $discount, $descontoPlataforma, $pixDiscount, $total, $methods, $data, $useMercadoPago, $emMaos, $leveDois) {
+            [$order, $paymentResult] = DB::transaction(function () use ($request, $draft, $cartItems, $shipping, $subtotalDoPedido, $coupon, $discount, $descontoPlataforma, $pixDiscount, $total, $methods, $data, $useMercadoPago, $emMaos, $leveDois, $leveJunto) {
                 // BUG REAL 2026-09-29: trava/valida o estoque ANTES de criar
                 // conta de convidado, pedido ou qualquer cobrança — ver
                 // lockProductsForCart().
                 $lockedProducts = $this->lockProductsForCart($cartItems);
+                $produtoLeveJunto = $leveJunto ? $this->travarLeveJunto($leveJunto) : null;
 
                 // Limite de usos do cupom conferido de novo sob trava da linha
                 // (2026-10-16): sem isso, dois pagamentos ao mesmo tempo
@@ -1054,7 +1074,8 @@ class CheckoutController extends Controller
                     'meta_rastreio' => app(ConversoesMeta::class)->rastreioDoPedido($request),
                     // Origem da venda (T0.3, 04/12/2026): UTMs e fbclid dos últimos 30 dias.
                     ...UtmDoVisitante::paraPedido($request),
-                    'subtotal' => $subtotal,
+                    // Com o "Leve junto" (15/12/2026): soma dos itens do pedido.
+                    'subtotal' => $subtotalDoPedido,
                     'shipping_cost' => $shipping['cost'],
                     'coupon_code' => $coupon?->code,
                     'entrega_em_maos' => $emMaos,
@@ -1068,6 +1089,9 @@ class CheckoutController extends Controller
                 ]);
 
                 $this->createOrderItems($order, $cartItems, $lockedProducts, $coupon ? $leveDois : []);
+                if ($leveJunto && $produtoLeveJunto) {
+                    $this->criarItemLeveJunto($order, $produtoLeveJunto, $leveJunto);
+                }
                 $this->garantirLivrosDigitais($order);
                 // Transportadora do Melhor Envio fica escolhida no pedido e a
                 // etiqueta sai com ela (pedido do Lira em 2026-11-03).
@@ -1159,6 +1183,9 @@ class CheckoutController extends Controller
 
                 return [$order, $intent];
             });
+        } catch (LeveJuntoMudouException $exception) {
+            // Estoque do "Leve junto" acabou entre a tela e o pagamento: rollback, nada cobrado.
+            return redirect()->route('finalizacao.pagamento')->withErrors(['payment' => $exception->getMessage()]);
         } catch (CupomEsgotadoException $exception) {
             // Rollback: nenhum pedido nem cobrança criados.
             unset($draft['coupon_code']);
@@ -2080,6 +2107,52 @@ class CheckoutController extends Controller
     }
 
     /**
+     * "Leve junto" (15/12/2026): trava o produto da oferta junto com os do
+     * carrinho e confere de novo, sob a trava, se ainda há estoque.
+     *
+     * @param  array{produto_id: int, quantidade: int}  $leveJunto
+     */
+    private function travarLeveJunto(array $leveJunto): Product
+    {
+        $produto = Product::query()->lockForUpdate()->find($leveJunto['produto_id']);
+
+        if (! $produto || ! $produto->is_active || (int) $produto->stock < $leveJunto['quantidade']) {
+            throw new LeveJuntoMudouException();
+        }
+
+        return $produto;
+    }
+
+    /**
+     * Item do "Leve junto": order_item normal do produto (NF-e com os dados
+     * fiscais dele, separação, peso da etiqueta, baixa de estoque), com o
+     * preço do servidor e order_bump_id marcando a origem. Sem frete embutido:
+     * vai na mesma caixa.
+     *
+     * @param  array{bump_id: int, quantidade: int, unitario: float, total: float}  $leveJunto
+     */
+    private function criarItemLeveJunto(Order $order, Product $produto, array $leveJunto): void
+    {
+        $order->items()->create([
+            'product_id' => $produto->id,
+            'product_name' => $produto->nomeParaPedido(),
+            'product_price' => $leveJunto['unitario'],
+            'quantity' => $leveJunto['quantidade'],
+            'subtotal' => $leveJunto['total'],
+            'frete_embutido' => 0,
+            'order_bump_id' => $leveJunto['bump_id'],
+        ]);
+
+        $this->stock->adjust(
+            $produto,
+            -$leveJunto['quantidade'],
+            StockMovement::TYPE_SALE,
+            reason: "Pedido #{$order->id} (Leve junto)",
+            reference: $order,
+        );
+    }
+
+    /**
      * Livros digitais da Promoção PDFs (pedido 2026-10-21): grava no pedido os
      * que a página do produto mostrava agora, para o cliente baixar depois do
      * pagamento mesmo que a promoção mude. Falha aqui não derruba a compra
@@ -2380,6 +2453,8 @@ class CheckoutController extends Controller
             ),
             // "Compre 1, o 2º sai por R$ X" como opção no resumo, depois do PDF (pedido do Lira 28/11/2026).
             'leveDoisOferta' => rescue(fn () => \App\Modules\Checkout\Support\LeveDois::paraCheckout($cartItems, $coupon?->code), null, false),
+            // "Leve junto" (order bump, pedido do Lira 15/12/2026): cartão acima do "Finalizar pedido".
+            'orderBump' => rescue(fn () => LeveJunto::paraCheckout($cartItems), null, false),
             'addresses' => $user ? $user->addresses : [],
             'shippingMethods' => [ShippingMethod::freteGratis()->only(['id', 'name', 'estimated_days', 'price'])],
             'customer' => $user ? $user->only('name', 'email', 'cpf', 'phone') : null,

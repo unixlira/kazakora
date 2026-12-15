@@ -42,14 +42,6 @@ use Illuminate\Support\Facades\Notification;
  */
 class OrderImportService
 {
-    /**
-     * Venda trazida por varredura só conta como "perdida" (sem impressão
-     * automática) passado este tempo desde a compra. 2h: o webhook chega em
-     * segundos, e venda com menos que isso sem etiqueta ainda não foi
-     * despachada por fora — imprimir é o certo. Ver createOrder().
-     */
-    private const VENDA_PERDIDA_APOS_MINUTOS = 120;
-
     public function __construct(
         private readonly MarketplaceDriverManager $manager,
         private readonly StockManager $stock,
@@ -376,7 +368,13 @@ class OrderImportService
                 // Ficou sem etiqueta a noite inteira. Perdida é venda VELHA:
                 // só trava quando a venda tem mais de
                 // VENDA_PERDIDA_APOS_MINUTOS no canal.
-                'auto_print_blocked' => $viaVarredura && $this->vendaJaEsfriou($data['placed_at'] ?? null),
+                //
+                // REGRA DO LIRA 15/12/2026 (Amazon #5758, etiqueta pronta e
+                // nunca impressa): "pode imprimir sempre". Venda achada pela
+                // varredura imprime sozinha como qualquer outra; a dedupe por
+                // PrintJob continua impedindo a 2ª via. A trava fica só para
+                // quem a liga à mão (etiqueta feita fora do sistema).
+                'auto_print_blocked' => false,
                 'external_order_id' => $data['external_order_id'],
                 'channel_pack_id' => $data['channel_pack_id'] ?? null,
                 'buyer_document' => $data['buyer_document'] ?? null,
@@ -1319,12 +1317,6 @@ class OrderImportService
      * horária disputa com ele toda venda feita perto da virada da hora.
      * Sem data da venda, trava — na dúvida, a bancada decide.
      */
-    private function vendaJaEsfriou(mixed $placedAt): bool
-    {
-        $data = $this->dataDaVenda($placedAt);
-
-        return $data === null || $data->lt(now()->subMinutes(self::VENDA_PERDIDA_APOS_MINUTOS));
-    }
 
     private function dataDaVenda(mixed $placedAt): ?Carbon
     {

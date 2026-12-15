@@ -74,7 +74,7 @@ class OrderImportServiceTest extends TestCase
      * depois da compra, antes do webhook, e a trava de "venda perdida"
      * bloqueou a impressão de uma venda fresca. Só venda velha é perdida.
      */
-    public function test_sweep_only_blocks_auto_print_for_an_old_sale(): void
+    public function test_sweep_never_blocks_auto_print(): void
     {
         // Mesmo isolamento dos outros testes deste arquivo: com a fila sync
         // do phpunit, GenerateInvoiceJob rodaria inline (NF-e de verdade,
@@ -96,7 +96,8 @@ class OrderImportServiceTest extends TestCase
         ]), dispatchShippingConfirmation: false, viaVarredura: true);
 
         $this->assertFalse($fresca->auto_print_blocked, 'venda de 3 minutos atrás não está perdida');
-        $this->assertTrue($perdida->auto_print_blocked, 'venda de 5 horas atrás recuperada pela varredura não imprime sozinha');
+        // Regra do Lira 15/12/2026: "pode imprimir sempre".
+        $this->assertFalse($perdida->auto_print_blocked, 'venda antiga recuperada pela varredura também imprime');
     }
 
     public function test_shopee_order_with_pending_payment_creates_no_order(): void

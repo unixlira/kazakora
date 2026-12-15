@@ -1310,7 +1310,7 @@ class DashboardAgentController extends Controller
                 'sku' => $item->product?->sku,
                 // O que vai dentro do kit, já vezes a quantidade (pedido do
                 // Lira 30/11/2026, kit separado errado no #4731). Vazio = não é kit.
-                'kit' => ComposicaoKit::itens($item->product, (int) $item->quantity),
+                'kit' => ComposicaoKit::itens($item->product, (int) $item->quantity, $order->origin === Order::ORIGIN_STORE),
             ]),
             // Pedido parado por logística incompleta (produto sem peso/
             // medida, sem vínculo, ou pré-postagem que não bate mais com o

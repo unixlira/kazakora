@@ -394,6 +394,24 @@ Route::get('/admin/app/whatsapp/sw.js', [\App\Modules\Admin\Http\Controllers\Wha
 Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(function () {
     // Filas (Horizon) aberto dentro do admin (pedido 2026-10-11).
     Route::inertia('filas', 'Admin/Filas/Index')->middleware('admin')->name('filas');
+    // Sistema > Arquivos (Bunny) (Lira, 15/12/2026): zona genesis-media do Bunny
+    // Storage (listar, enviar em pedaços, baixar, ver, editar, mover, excluir). Só admin.
+    Route::middleware('admin')->prefix('arquivos-bunny')->name('arquivos-bunny.')
+        ->controller(\App\Modules\Admin\Http\Controllers\ArquivosBunnyController::class)->group(function () {
+            Route::get('/', 'index')->name('index');
+            Route::get('listar', 'listar')->name('listar');
+            Route::get('contar', 'contar')->name('contar');
+            Route::post('pasta', 'criarPasta')->name('pasta');
+            Route::post('upload/pedaco', 'pedaco')->name('upload.pedaco');
+            Route::post('upload/finalizar', 'finalizar')->name('upload.finalizar');
+            Route::post('upload/cancelar', 'cancelar')->name('upload.cancelar');
+            Route::get('baixar', 'baixar')->name('baixar');
+            Route::get('ver', 'ver')->name('ver');
+            Route::get('conteudo', 'conteudo')->name('conteudo');
+            Route::put('conteudo', 'salvarConteudo')->name('conteudo.salvar');
+            Route::post('mover', 'mover')->name('mover');
+            Route::delete('excluir', 'excluir')->name('excluir');
+        });
     // Apps de vendas KazaKora e FerraKora (2026-11-19): a página de cada app
     // (/app/<app>/, repositório próprio) inscreve o aparelho no Web Push.
     Route::middleware('admin')->prefix('vendas-app/{app}')->name('vendas-app.')

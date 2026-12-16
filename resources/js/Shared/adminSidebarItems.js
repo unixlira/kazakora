@@ -236,6 +236,9 @@ export const sidebarSections = [
             // Alertas (2026-10-16): histórico e liga/desliga; o aviso em si vai
             // para o sino de notificações (2026-10-17), sem contador aqui.
             { label: 'Alertas', href: '/admin/alertas', icon: 'fas fa-triangle-exclamation', cor: 'vermelho', permission: 'configuracoes.auditoria' },
+            // Arquivos (Bunny) (Lira, 15/12/2026): zona genesis-media do Bunny Storage.
+            // permission '*' = só admin (só o admin recebe '*' em page.props.permissions).
+            { label: 'Arquivos (Bunny)', href: '/admin/arquivos-bunny', icon: 'fas fa-cloud-arrow-up', cor: 'azul', permission: '*' },
             { label: 'Logs', href: '/admin/logs', icon: 'fas fa-terminal', cor: 'cinza-azul', permission: 'configuracoes.auditoria' },
             { label: 'Auditoria', href: '/admin/auditoria', icon: 'fas fa-clipboard-list', cor: 'indigo', permission: 'configuracoes.auditoria' },
             // Visitas por site (2026-10-12), só admin igual a Logs. Nomes e ordem

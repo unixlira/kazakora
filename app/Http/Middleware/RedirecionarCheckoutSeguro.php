@@ -26,7 +26,7 @@ class RedirecionarCheckoutSeguro
 {
     /** Páginas que abrem no seguro.* sem voltar para a loja. */
     private const PAGINAS_DO_SEGURO = [
-        CheckoutSeguro::CAMINHO, 'finalizacao', 'finalizacao/*', 'frete/*',
+        CheckoutSeguro::CAMINHO, CheckoutSeguro::CAMINHO.'/v2', 'finalizacao', 'finalizacao/*', 'frete/*',
         'entrar', 'sair', 'esqueci-senha', 'redefinir-senha/*',
         'termos-de-uso', 'politica-de-privacidade', 'politica-de-cookies', 'up',
     ];
@@ -41,6 +41,19 @@ class RedirecionarCheckoutSeguro
 
         if ($loja !== null) {
             return $this->noSeguro($request, $next, $loja);
+        }
+
+        // Checkout pagamento primeiro (V2, 15/12/2026): /finalizacao/v2 da loja vira seguro.<loja>/pagamento/v2.
+        if ($request->is(CheckoutSeguro::CAMINHO.'/v2') || $request->routeIs('finalizacao.v2')) {
+            $lojaComSeguro = CheckoutSeguro::lojaComSeguro($request->getHost());
+
+            if ($lojaComSeguro !== null) {
+                return $this->irPara($request, 'https://'.CheckoutSeguro::PREFIXO.$lojaComSeguro.'/'.CheckoutSeguro::CAMINHO.'/v2');
+            }
+
+            if ($request->is(CheckoutSeguro::CAMINHO.'/v2')) {
+                return redirect()->route('finalizacao.v2', $request->query());
+            }
         }
 
         if ($request->is(CheckoutSeguro::CAMINHO) || $request->routeIs('finalizacao.entrega', 'finalizacao.pagamento')) {

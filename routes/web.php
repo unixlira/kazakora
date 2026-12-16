@@ -292,9 +292,18 @@ Route::post('/meta/evento', [\App\Modules\Checkout\Http\Controllers\MetaEventoCo
 // Checkout no subdomínio seguro (pedido 2026-10-23): https://seguro.<loja>/pagamento
 // é a mesma tela de /finalizacao (RedirecionarCheckoutSeguro, App\Support\CheckoutSeguro).
 Route::get('/pagamento', [CheckoutController::class, 'delivery'])->name('pagamento.seguro');
+// Checkout "pagamento primeiro" (V2 experimental, 15/12/2026): seguro.<loja>/pagamento/v2.
+Route::get('/pagamento/v2', [CheckoutController::class, 'pagamentoPrimeiro'])->name('pagamento.seguro.v2');
 
 Route::prefix('finalizacao')->name('finalizacao.')->group(function () {
     Route::get('/', [CheckoutController::class, 'delivery'])->name('entrega');
+    // Checkout "pagamento primeiro" (V2 experimental, pedido do Lira 15/12/2026):
+    // paga primeiro, depois nome, WhatsApp e endereço numa tela só. O link
+    // assinado dos lembretes abre os dados sem login. Ver docs/checkout-pagamento-primeiro.md.
+    Route::get('/v2', [CheckoutController::class, 'pagamentoPrimeiro'])->name('v2');
+    Route::post('/v2/pagamento', [CheckoutController::class, 'storePagamentoPrimeiro'])->middleware('throttle:30,1')->name('v2.pagamento');
+    Route::get('/v2/{order}/dados', [CheckoutController::class, 'dadosDeEntrega'])->whereNumber('order')->middleware('throttle:30,1')->name('v2.dados');
+    Route::post('/v2/{order}/dados', [CheckoutController::class, 'salvarDadosDeEntrega'])->whereNumber('order')->middleware('throttle:20,1')->name('v2.dados.salvar');
     Route::post('/entrega', [CheckoutController::class, 'storeDelivery'])->name('entrega.salvar');
     // Carrinho abandonado (pedido 2026-10-24): contato de quem clicou "Ir para Entrega". Com CSRF; ver LeadCheckoutController.
     Route::post('/lead', [\App\Modules\Checkout\Http\Controllers\LeadCheckoutController::class, 'store'])->middleware('throttle:10,1')->name('lead.salvar');

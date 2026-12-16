@@ -130,6 +130,8 @@ class LeadsDoCheckout
             'subtotal' => round(array_sum(array_column($itens, 'subtotal')), 2),
             'ip' => $request->ip(),
             'user_agent' => mb_substr((string) $request->userAgent(), 0, 255) ?: null,
+            // Teste A/B do checkout pagamento primeiro (15/12/2026).
+            'checkout_variante' => $request->hasSession() ? CheckoutVariante::daSessao($request) : null,
         ];
 
         return DB::transaction(function () use ($site, $sessionId, $email, $cpf, $valores, $etapa, $visitante) {

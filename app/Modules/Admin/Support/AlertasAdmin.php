@@ -53,6 +53,9 @@ class AlertasAdmin
     public const J3_ENTREGA = 'j3_entrega';
 
     /** @var array<string, array{nome: string, descricao: string}> */
+    /** Checkout pagamento primeiro (V2, 15/12/2026): pedido pago sem nome, contato e endereço. */
+    public const PEDIDO_SEM_DADOS_ENTREGA = 'pedido_sem_dados_entrega';
+
     public const TIPOS = [
         self::COLETA_FINANCEIRA => [
             'nome' => 'Falha na coleta financeira (TikTok e Amazon)',
@@ -93,6 +96,10 @@ class AlertasAdmin
         self::J3_ENTREGA => [
             'nome' => 'J3: problema na entrega',
             'descricao' => 'A J3 avisou falha na entrega, devolução, extravio, avaria ou cancelamento de um pedido do site. Veja no painel da J3, fale com o cliente e marque como resolvido.',
+        ],
+        self::PEDIDO_SEM_DADOS_ENTREGA => [
+            'nome' => 'Pedido pago sem dados de entrega (checkout pagamento primeiro)',
+            'descricao' => 'O cliente pagou no checkout V2 (pagamento primeiro) e ainda não informou nome, WhatsApp e endereço. Sem isso não sai nota, etiqueta nem separação. Os lembretes saem sozinhos (15 min, 2 h e 24 h); ligue ou chame no WhatsApp. Some sozinho quando o cliente completa os dados.',
         ],
         self::MELHOR_ENVIO_CONEXAO => [
             'nome' => 'Conexão do Melhor Envio caiu',

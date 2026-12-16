@@ -223,10 +223,13 @@ class MagaluDriver extends AbstractMarketplaceDriver
     private function gerarEtiqueta(Order $order): ?array
     {
         $deliveryId = $this->deliveryId($order);
+        // O canal da etiqueta é o UUID que só vem na consulta da entrega pelo
+        // id (a listagem traz "Magalu-Mktplace", que dá DELIVERY_NOT_FOUND).
+        $canal = $this->client->get('/seller/v1/deliveries/'.$deliveryId)['order']['channel']['id'] ?? 'Magalu-Mktplace';
 
         try {
             $resposta = $this->client->post('/seller/v1/logistics/shipping-labels', [
-                'channel' => ['id' => 'Magalu-Mktplace', 'extras' => (object) []],
+                'channel' => ['id' => $canal, 'extras' => (object) []],
                 'deliveries' => [['id' => $deliveryId]],
                 'label' => ['format' => 'pdf', 'type' => 'full'],
             ]);

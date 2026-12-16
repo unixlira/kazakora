@@ -326,7 +326,8 @@ class MagaluDriver extends AbstractMarketplaceDriver
 
         foreach ($this->entregasRecentes() as $e) {
             if ((string) ($e['order']['code'] ?? '') === $ref || preg_replace('/-\d+$/', '', preg_replace('/^LU-/i', '', (string) ($e['code'] ?? ''))) === $ref) {
-                return $e;
+                // A listagem não traz a comissão nem o canal da etiqueta: o detalhe traz.
+                return isset($e['id']) ? $this->client->get('/seller/v1/deliveries/'.$e['id']) : $e;
             }
         }
 

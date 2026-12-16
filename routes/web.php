@@ -372,6 +372,7 @@ Route::middleware('auth')->group(function () {
     Route::get('/notificacoes/{notification}', [NotificationController::class, 'show'])->whereUuid('notification')->name('notificacoes.ver');
     Route::post('/notificacoes/{notification}/lida', [NotificationController::class, 'markRead'])->name('notificacoes.lida');
     Route::post('/notificacoes/ler-todas', [NotificationController::class, 'markAllRead'])->name('notificacoes.ler-todas');
+    Route::delete('/notificacoes/excluir-todas', [NotificationController::class, 'destroyAll'])->name('notificacoes.excluir-todas');
     Route::delete('/notificacoes/{notification}', [NotificationController::class, 'destroy'])->name('notificacoes.excluir');
 });
 

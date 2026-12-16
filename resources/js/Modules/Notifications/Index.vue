@@ -25,6 +25,15 @@ const remove = (notification) => {
 };
 
 const markAllRead = () => router.post('/notificacoes/ler-todas', {}, { preserveScroll: true, preserveState: true });
+
+// Excluir todas (2026-12-16): apaga de vez do banco, sem lixeira — por isso
+// pergunta antes.
+const destroyAll = () => {
+    if (!window.confirm('Excluir TODAS as notificações? Elas são apagadas de vez e não dá para desfazer.')) {
+        return;
+    }
+    router.delete('/notificacoes/excluir-todas', { preserveScroll: true });
+};
 </script>
 
 <template>
@@ -38,10 +47,17 @@ const markAllRead = () => router.post('/notificacoes/ler-todas', {}, { preserveS
                     Todo aviso que já chegou pra você — lido e não lido. A sineta no topo só mostra o que ainda não foi visto.
                 </p>
             </div>
-            <button type="button" class="rounded-lg border border-[var(--surface-border)] px-4 py-2 text-sm font-medium hover:bg-[var(--surface-muted)]"
-                @click="markAllRead">
-                Marcar todas como lidas
-            </button>
+            <div class="flex flex-wrap items-center gap-2">
+                <button type="button" class="rounded-lg border border-[var(--surface-border)] px-4 py-2 text-sm font-medium hover:bg-[var(--surface-muted)]"
+                    @click="markAllRead">
+                    Marcar todas como lidas
+                </button>
+                <button type="button" :disabled="props.notifications.total === 0"
+                    class="inline-flex items-center gap-2 rounded-lg border border-error/40 px-4 py-2 text-sm font-medium text-error hover:bg-error/10 disabled:cursor-not-allowed disabled:opacity-40"
+                    @click="destroyAll">
+                    <i class="fas fa-trash text-xs"></i> Excluir todas
+                </button>
+            </div>
         </div>
 
         <div class="overflow-hidden rounded-xl border border-[var(--surface-border)] bg-[var(--surface)]">

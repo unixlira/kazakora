@@ -820,4 +820,14 @@ return [
         'usuario_id' => env('VIDS_USUARIO_ID'),
     ],
 
+    // Arquivos (Bunny) no admin (Lira, 15/12/2026): zona de armazenamento
+    // genesis-media em São Paulo. A senha (AccessKey) da zona fica só no .env;
+    // a de leitura é opcional e, se existir, é usada para listar e baixar.
+    'bunny' => [
+        'host' => env('BUNNY_STORAGE_HOST') ?: 'br.storage.bunnycdn.com',
+        'zone' => env('BUNNY_STORAGE_ZONE') ?: 'genesis-media',
+        'password' => env('BUNNY_STORAGE_PASSWORD'),
+        'readonly_password' => env('BUNNY_STORAGE_READONLY_PASSWORD'),
+    ],
+
 ];

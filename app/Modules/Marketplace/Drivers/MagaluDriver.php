@@ -15,8 +15,10 @@ use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use RuntimeException;
+use Throwable;
 
 /**
  * Magalu pela API direta (16/12/2026): os pedidos não chegavam pelo Bling.
@@ -85,14 +87,59 @@ class MagaluDriver extends AbstractMarketplaceDriver
     {
         $this->ensureConfigured();
 
-        return self::normalizar($this->entrega($externalOrderId));
+        $entrega = $this->entrega($externalOrderId);
+        $codigo = (string) ($entrega['order']['code'] ?? $entrega['code'] ?? '');
+        $pedido = null;
+
+        try {
+            $pedido = $codigo !== '' ? ($this->client->get('/seller/v1/orders', ['code' => $codigo])['results'][0] ?? null) : null;
+        } catch (Throwable $exception) {
+            Log::warning('magalu.pedido_sem_comissao', ['code' => $codigo, 'message' => $exception->getMessage()]);
+        }
+
+        return self::normalizar($entrega, $pedido);
+    }
+
+    /**
+     * Comissão e tarifa da Magalu para a auditoria (order_channel_fees).
+     *
+     * Conferido em 16/12/2026 (#5919 e #5920): a comissão do pedido é a da
+     * entrega + R$ 5,00 — a tarifa fixa por venda. Com mais de uma entrega
+     * no pedido não dá para dividir a tarifa, então só a comissão da entrega.
+     * O repasse real não vem na API de pedidos: fica nulo.
+     *
+     * @return array{0: float, 1: array<string, mixed>}|null
+     */
+    private static function taxas(array $e, ?array $pedido, callable $valor): ?array
+    {
+        if (! isset($e['amounts']['commission'])) {
+            return null;
+        }
+
+        $comissao = $valor($e['amounts']['commission']);
+        $umaEntrega = $pedido && count($pedido['deliveries'] ?? []) === 1;
+        $total = $umaEntrega && isset($pedido['amounts']['commission']) ? max($comissao, $valor($pedido['amounts']['commission'])) : $comissao;
+
+        return [$total, [
+            'commission_fee' => $comissao,
+            'service_fee' => round($total - $comissao, 2),
+            'shipping_fee' => 0.0,
+            'seller_discount' => $valor($e['amounts']['discount'] ?? null),
+            'platform_discount' => 0.0,
+            'payout_amount' => null,
+            'breakdown' => array_filter([
+                'comissao_entrega' => $comissao,
+                'tarifa_fixa' => round($total - $comissao, 2),
+                'imposto_informado' => $valor($e['amounts']['tax'] ?? null),
+            ], fn ($v) => $v != 0),
+        ]];
     }
 
     /**
      * @param  array<string, mixed>  $e  entrega da API (GET /seller/v1/deliveries)
      * @return array<string, mixed>
      */
-    public static function normalizar(array $e): array
+    public static function normalizar(array $e, ?array $pedido = null): array
     {
         $valor = fn (?array $v) => $v ? round(((int) ($v['total'] ?? $v['value'] ?? 0)) / max(1, (int) ($v['normalizer'] ?? 100)), 2) : 0.0;
         $destino = $e['shipping']['recipient'] ?? [];
@@ -136,6 +183,7 @@ class MagaluDriver extends AbstractMarketplaceDriver
             'external_shipment_id' => (string) $e['id'],
             'placed_at' => isset($e['purchased_at']) ? Carbon::parse($e['purchased_at'])->setTimezone(config('app.timezone')) : null,
             'items' => $items,
+            ...(($taxas = self::taxas($e, $pedido, $valor)) ? ['marketplace_fee' => $taxas[0], 'marketplace_fee_breakdown' => $taxas[1]] : []),
         ];
     }
 

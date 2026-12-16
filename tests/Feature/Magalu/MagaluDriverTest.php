@@ -99,4 +99,22 @@ class MagaluDriverTest extends TestCase
         $this->assertSame('%PDF-1.4', $r['contents']);
         Http::assertSent(fn (Request $q) => str_ends_with($q->url(), '/shipping-labels') && $q['channel']['id'] === '9fe0d853-732b-4e4a-a0b0-cff988ed043d' && $q['deliveries'][0]['id'] === $entrega['id'] && $q['label']['format'] === 'pdf');
     }
+
+    public function test_comissao_e_tarifa_fixa_vao_para_a_auditoria(): void
+    {
+        $v = fn (int $c) => ['currency' => 'BRL', 'normalizer' => 100, 'total' => $c];
+        $entrega = $this->entrega();
+        $entrega['amounts']['commission'] = $v(1007);
+        $pedido = ['code' => '1592070115318988', 'deliveries' => [['id' => $entrega['id']]], 'amounts' => ['commission' => $v(1507)]];
+
+        $n = MagaluDriver::normalizar($entrega, $pedido);
+
+        $this->assertSame(15.07, $n['marketplace_fee']);
+        $this->assertSame(10.07, $n['marketplace_fee_breakdown']['commission_fee']);
+        $this->assertSame(5.0, $n['marketplace_fee_breakdown']['service_fee']);
+        $this->assertNull($n['marketplace_fee_breakdown']['payout_amount']);
+
+        $semPedido = MagaluDriver::normalizar($entrega);
+        $this->assertSame(10.07, $semPedido['marketplace_fee']);
+    }
 }

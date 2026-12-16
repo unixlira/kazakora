@@ -44,6 +44,13 @@ const cookies = [
         base: 'Execução de contrato (art. 7º, V)',
     },
     {
+        nome: 'kazakora_checkout_ab',
+        tipo: 'Necessário',
+        finalidade: 'Só existe quando a loja está testando duas versões do checkout: guarda qual versão foi sorteada para você, para a tela não mudar a cada visita. Não identifica você.',
+        duracao: '30 dias',
+        base: 'Legítimo interesse (art. 7º, IX)',
+    },
+    {
         nome: 'kazakora_visitor',
         tipo: 'Navegação',
         finalidade: 'Código aleatório criado no primeiro acesso que liga as páginas abertas no site (quais páginas e quantas) para melhorarmos a loja, atendermos melhor e prevenirmos fraude. É do próprio site, não vai a terceiros e não identifica você pelo nome.',

@@ -86,4 +86,18 @@ class NotificationController extends Controller
 
         return back();
     }
+
+    /**
+     * Botão "Excluir todas" (pedido do Lira 2026-12-16, para limpar a base):
+     * apaga de vez do banco todas as notificações do usuário logado, lidas e
+     * não lidas. A tabela notifications não tem soft delete, o DELETE é real.
+     */
+    public function destroyAll(Request $request): RedirectResponse
+    {
+        $apagadas = $request->user()->notifications()->delete();
+
+        return back()->with('success', $apagadas === 1
+            ? '1 notificação excluída.'
+            : "{$apagadas} notificações excluídas.");
+    }
 }

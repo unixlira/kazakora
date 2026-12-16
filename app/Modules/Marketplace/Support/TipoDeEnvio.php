@@ -145,6 +145,9 @@ final class TipoDeEnvio
             'shopee' => self::shopee($metodo),
             'tiktok_shop' => self::tiktok($metodo),
             'amazon' => self::amazon($metodo),
+            // Magalu Entregas (Agência Magalu): o pacote vai pro ponto de coleta.
+            // Pedido do Lira em 16/12/2026: no selo, só "Ponto de Coleta".
+            'magalu' => [self::EXPRESS_COLETA, 'Ponto de Coleta', 'Ponto de Coleta'],
             'loja' => self::loja($metodo ?: (string) $transportadora),
             default => self::generico($metodo),
         };

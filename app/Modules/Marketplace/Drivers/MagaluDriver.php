@@ -8,6 +8,7 @@ use App\Modules\Fiscal\Models\Invoice;
 use App\Modules\Marketplace\Models\ChannelShipment;
 use App\Modules\Marketplace\Models\MarketplaceAccount;
 use App\Modules\Marketplace\Models\ProductChannelListing;
+use App\Modules\Marketplace\Support\LabelProcessingService;
 use App\Services\Magalu\Exceptions\MagaluException;
 use App\Services\Magalu\MagaluClient;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -212,9 +213,17 @@ class MagaluDriver extends AbstractMarketplaceDriver
 
         $pdf = Http::timeout(30)->get($etiqueta['url']);
 
-        return $pdf->successful()
-            ? ['ready' => true, 'contents' => $pdf->body(), 'content_type' => $pdf->header('Content-Type') ?: 'application/pdf']
-            : ['ready' => false, 'contents' => null, 'content_type' => null];
+        if (! $pdf->successful()) {
+            return ['ready' => false, 'contents' => null, 'content_type' => null];
+        }
+
+        // A4 com a etiqueta no canto + DANFE na 2ª folha: na térmica vai só o quadro 10x15.
+        return [
+            'ready' => true,
+            'contents' => app(LabelProcessingService::class)->recortarEtiquetaMagaluA4($pdf->body()),
+            'original' => $pdf->body(),
+            'content_type' => 'application/pdf',
+        ];
     }
 
     /**

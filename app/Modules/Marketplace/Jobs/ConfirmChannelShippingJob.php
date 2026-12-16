@@ -44,6 +44,12 @@ class ConfirmChannelShippingJob implements ShouldQueue
     {
         $order = Order::findOrFail($this->orderId);
 
+        // Checkout pagamento primeiro (V2, 15/12/2026): sem endereço não há
+        // etiqueta. Quando os dados chegam, a nota sai e dispara este job de novo.
+        if ($order->aguardandoDadosDeEntrega()) {
+            return;
+        }
+
         try {
             $service->confirm($order);
         } catch (MarketplaceNotConfiguredException $exception) {

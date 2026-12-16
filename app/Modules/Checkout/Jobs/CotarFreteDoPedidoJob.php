@@ -41,6 +41,7 @@ class CotarFreteDoPedidoJob implements ShouldQueue
         $order = Order::query()->with('items')->find($this->orderId);
 
         // Entrega em mãos (27/11/2026): sem frete, sem etiqueta.
+        // Sem CEP ainda (checkout pagamento primeiro): escolherNoPedido() espera o endereço.
         if ($order && ! $order->entrega_em_maos) {
             $melhorEnvio->escolherNoPedido($order);
         }

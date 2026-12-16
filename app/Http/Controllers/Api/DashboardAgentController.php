@@ -759,6 +759,9 @@ class DashboardAgentController extends Controller
 
         $displayOnlyOrders = Order::query()
             ->nonPurchaseReturn()
+            // Checkout pagamento primeiro (V2, 15/12/2026): pago sem endereço não
+            // entra no KoraSync (nem na conta de estoque) até os dados chegarem.
+            ->comDadosDeEntrega()
             // Só venda paga (pedido 2026-10-11): Pix gerado e não pago na loja
             // ("aguardando pagamento") ou pedido pendente não aparece no KoraSync.
             ->whereNotIn('status', [Order::STATUS_CANCELLED, Order::STATUS_SHIPPED, Order::STATUS_COMPLETED, Order::STATUS_AWAITING_PAYMENT, Order::STATUS_PENDING])
@@ -865,6 +868,7 @@ class DashboardAgentController extends Controller
         $actionableOrders = Order::query()
             ->nonPurchaseReturn()
             ->where('status', Order::STATUS_PAID)
+            ->comDadosDeEntrega()
             ->whereNull('packed_at')
             // Full não é trabalho de separação nosso (ver $ehFull acima), e
             // pedido que o canal já despachou também não — os dois ficam

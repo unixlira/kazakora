@@ -106,15 +106,15 @@ class OrderPaymentFinalizer
         // Pedido do site com a confirmação pelo WhatsApp ligada (2026-10-17):
         // a nota espera o "Tudo Certo" ou 30 min sem resposta, e quem dispara
         // é o SendOrderApprovedWhatsAppJob (ver FaturarPedidoSemResposta).
-        if (! SendOrderApprovedWhatsAppJob::seguraNota($order)) {
-            GenerateInvoiceJob::dispatch($order->id);
+        //
+        // Checkout pagamento primeiro (V2, 15/12/2026): pago sem nome, contato
+        // e endereço. Nota e WhatsApp de confirmação (que leva o endereço)
+        // esperam os dados; CompletarDadosDeEntrega chama liberarExpedicao().
+        if (! $order->aguardandoDadosDeEntrega()) {
+            $this->liberarExpedicao($order);
         }
 
-        // WhatsApp de pedido aprovado com o link de rastreio (pedido
-        // 2026-10-10) — o job ignora pedido de marketplace e template vazio.
         if ($order->origin === Order::ORIGIN_STORE) {
-            SendOrderApprovedWhatsAppJob::dispatch($order->id);
-
             // Aviso no sino da loja com link para a compra (2026-10-11).
             rescue(fn () => $order->user?->notify(new \App\Notifications\Cliente\PedidoConfirmado($order)));
         }
@@ -136,6 +136,24 @@ class OrderPaymentFinalizer
         }
 
         return true;
+    }
+
+    /**
+     * NF-e (que puxa a etiqueta e a fila do KoraSync) e o WhatsApp de pedido
+     * aprovado. Na hora do pagamento para todo pedido; no checkout pagamento
+     * primeiro, só quando os dados de entrega ficam completos.
+     */
+    public function liberarExpedicao(Order $order): void
+    {
+        if (! SendOrderApprovedWhatsAppJob::seguraNota($order)) {
+            GenerateInvoiceJob::dispatch($order->id);
+        }
+
+        // WhatsApp de pedido aprovado com o link de rastreio (pedido
+        // 2026-10-10) — o job ignora pedido de marketplace e template vazio.
+        if ($order->origin === Order::ORIGIN_STORE) {
+            SendOrderApprovedWhatsAppJob::dispatch($order->id);
+        }
     }
 
     public function cancelSiblingsAfterFailure(Order $order, Payment $failedPayment): void

@@ -134,6 +134,16 @@ class GenerateInvoiceJob implements ShouldQueue, ShouldBeUnique
             return;
         }
 
+        // Checkout pagamento primeiro (V2, 15/12/2026): pago, mas sem nome,
+        // contato e endereço. A nota só sai quando os dados chegam
+        // (CompletarDadosDeEntrega dispara este job de novo); vale também para
+        // o botão do admin e o nfe:retry-stuck. Sem retry: não é falha.
+        if ($order->aguardandoDadosDeEntrega()) {
+            Log::info('nfe.emissao_aguardando_dados_de_entrega', ['order_id' => $order->id]);
+
+            return;
+        }
+
         // Regra do Lira (2026-10-16): Amazon só com o pagamento confirmado
         // LÁ, não pela situação do Bling. Erro ao consultar lança e o job
         // tenta de novo; nunca emite no escuro.

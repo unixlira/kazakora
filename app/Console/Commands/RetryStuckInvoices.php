@@ -98,6 +98,8 @@ class RetryStuckInvoices extends Command
         $orders = Order::query()
             ->with('invoice')
             ->where('status', Order::STATUS_PAID)
+            // Checkout pagamento primeiro (V2): sem os dados de entrega a nota espera.
+            ->comDadosDeEntrega()
             ->when($this->pedidos() !== [], fn ($query) => $query->whereIn('id', $this->pedidos()))
             ->whereNotIn('origin', array_merge($delegadosAoBling, [Order::ORIGIN_MANUAL_INVOICE]))
             ->when($canal, fn ($query) => $query->where('origin', $canal))

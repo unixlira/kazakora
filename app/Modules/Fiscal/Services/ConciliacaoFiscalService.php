@@ -311,6 +311,8 @@ class ConciliacaoFiscalService
             ->with('invoice')
             ->whereIn('status', [Order::STATUS_PAID, Order::STATUS_SHIPPED, Order::STATUS_COMPLETED])
             ->whereNotIn('origin', self::ORIGENS_DOCUMENTO)
+            // Pago esperando os dados de entrega (checkout pagamento primeiro): alerta próprio.
+            ->comDadosDeEntrega()
             ->whereBetween('created_at', [now()->subDays($dias), now()->subHours(2)])
             // Full do ML: quem fatura é o ML (ver MercadoLivreFull).
             ->whereDoesntHave('channelShipment', fn ($q) => $q->where('shipping_method', MercadoLivreFull::LOGISTIC_TYPE))

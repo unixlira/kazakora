@@ -77,4 +77,26 @@ class MagaluDriverTest extends TestCase
         Http::assertSent(fn (Request $q) => str_ends_with($q->url(), '/invoices') && $q['amount'] === 5597 && $q['issuer'] === '65604590000107'
             && $q['channel']['id'] === 'Magalu-Mktplace' && $q['key'] === '3526'.str_repeat('1', 40) && str_contains($q['xml'], '<vNF>55.97</vNF>'));
     }
+
+    public function test_etiqueta_usa_o_uuid_do_canal_da_entrega(): void
+    {
+        MarketplaceAccount::query()->create(['channel' => 'magalu', 'status' => 'connected', 'access_token' => 'tok', 'refresh_token' => 'r', 'token_expires_at' => now()->addHour()]);
+        $entrega = $this->entrega();
+        $entrega['order']['channel']['id'] = '9fe0d853-732b-4e4a-a0b0-cff988ed043d';
+
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://api.magalu.com/seller/v1/logistics/shipping-labels' => Http::response(['label' => ['signed_url' => 'https://etq.magalu/x.pdf'], 'deliveries' => [['id' => $entrega['id'], 'tracking' => ['code' => 'SZ1BR']]]]),
+            'https://api.magalu.com/seller/v1/deliveries?*' => Http::response(['results' => [$this->entrega()]]),
+            'https://api.magalu.com/seller/v1/deliveries/*' => Http::response($entrega),
+            'https://etq.magalu/x.pdf' => Http::response('%PDF-1.4', 200, ['Content-Type' => 'application/pdf']),
+        ]);
+
+        $order = new Order(['external_order_id' => '1592070115318988']);
+        $r = app(MagaluDriver::class)->fetchLabel($order);
+
+        $this->assertTrue($r['ready']);
+        $this->assertSame('%PDF-1.4', $r['contents']);
+        Http::assertSent(fn (Request $q) => str_ends_with($q->url(), '/shipping-labels') && $q['channel']['id'] === '9fe0d853-732b-4e4a-a0b0-cff988ed043d' && $q['deliveries'][0]['id'] === $entrega['id'] && $q['label']['format'] === 'pdf');
+    }
 }

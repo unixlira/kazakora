@@ -959,6 +959,54 @@ class LabelProcessingService
         }
     }
 
+    /**
+     * Etiqueta da Magalu Entregas (Agência Magalu) em folha A4 -> só o quadro 10x15.
+     *
+     * Motivo real (16/12/2026, pedido #5920): a Magalu devolve 2 folhas A4,
+     * a 1ª com a etiqueta no canto de CIMA à esquerda (área usada ~25..275 x
+     * 25..405 pt, cabe em 288 x 432) e a 2ª com o DANFE inteiro. A térmica
+     * imprimiu a folha toda encolhida. Aqui sai só a 1ª página, com o canto
+     * de cima à esquerda da folha no canto da página 10x15, sem
+     * redimensionar. PDF que não é A4 sai igual.
+     */
+    public function recortarEtiquetaMagaluA4(string $pdfBytes): string
+    {
+        $arquivo = tempnam(sys_get_temp_dir(), 'label_magalu_').'.pdf';
+        file_put_contents($arquivo, $pdfBytes);
+
+        try {
+            $final = new Fpdi();
+            $final->SetAutoPageBreak(false);
+
+            try {
+                $final->setSourceFile($arquivo);
+            } catch (\setasign\Fpdi\PdfParser\PdfParserException) {
+                $final = new Fpdi();
+                $final->SetAutoPageBreak(false);
+                $final->setSourceFile($this->regravarPdf14($arquivo));
+            }
+
+            $modelo = $final->importPage(1);
+            $tamanho = $final->getTemplateSize($modelo);
+
+            if (! self::ehA4($tamanho['width'], $tamanho['height'])) {
+                return $pdfBytes;
+            }
+
+            $final->AddPage('P', [101.6, 152.4]);
+            $final->useTemplate($modelo, 0, 0, $tamanho['width'], $tamanho['height']);
+
+            return $final->Output('S');
+        } catch (\Throwable $exception) {
+            // Recorte nunca segura a etiqueta: sem conseguir ler, vai a original.
+            \Illuminate\Support\Facades\Log::warning('magalu.etiqueta.recorte_falhou', ['message' => $exception->getMessage()]);
+
+            return $pdfBytes;
+        } finally {
+            @unlink($arquivo);
+        }
+    }
+
     private static function ehA4(float $largura, float $altura): bool
     {
         return abs($largura - 210) < 3 && abs($altura - 297) < 3;

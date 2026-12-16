@@ -19,6 +19,9 @@ class MarketplaceAccount extends Model
 
     public const CHANNEL_SHEIN = 'shein';
 
+    // API direta da Magalu (16/12/2026): ver App\Services\Magalu\MagaluAuthService.
+    public const CHANNEL_MAGALU = 'magalu';
+
     // Não é um canal de venda em si — é a conta OAuth do Bling, usada como
     // ponte pro TikTok Shop (ver BlingAuthService). Pedidos importados por
     // ela continuam sendo gravados com origin=CHANNEL_TIKTOK_SHOP; esta

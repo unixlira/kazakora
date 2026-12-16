@@ -330,6 +330,21 @@ return [
         ))),
     ],
 
+    // API direta da Magalu (16/12/2026). Client criado com o IDM (ID Magalu
+    // CLI, github.com/luizalabs/id-magalu-cli): `idm login` e depois
+    // `idm client create` com --redirect-uris igual a MAGALU_REDIRECT_URI.
+    // Ver App\Services\Magalu\MagaluAuthService.
+    'magalu' => [
+        'client_id' => env('MAGALU_CLIENT_ID'),
+        'client_secret' => env('MAGALU_CLIENT_SECRET'),
+        'redirect_uri' => env('MAGALU_REDIRECT_URI', 'https://kazakora.com/api/magalu/callback'),
+        'id_base_url' => env('MAGALU_ID_BASE_URL', 'https://id.magalu.com'),
+        'api_base_url' => env('MAGALU_API_BASE_URL', 'https://api.magalu.com'),
+        'services_base_url' => env('MAGALU_SERVICES_BASE_URL', 'https://services.magalu.com'),
+        // Pedidos, entregas, NF-e, etiqueta e chat com o cliente.
+        'scopes' => env('MAGALU_SCOPES', 'open:order-order-seller:read open:order-delivery-seller:read open:order-delivery-seller:write open:order-invoice-seller:read open:order-logistics-seller:read open:order-logistics-seller:write services:conversations-seller:read services:conversations-seller:write'),
+    ],
+
     // API de Afiliados da Shopee (2026-10-12): única fonte oficial com as
     // vendas de OUTRAS lojas, usada na tela Oportunidades › Shopee. AppID e
     // senha vêm do painel de afiliados (affiliate.shopee.com.br › Open API),

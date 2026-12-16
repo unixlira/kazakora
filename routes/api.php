@@ -105,6 +105,12 @@ Route::prefix('mercadolivre')->name('api.mercadolivre.')->group(function () {
         ->name('webhook');
 });
 
+// API direta da Magalu (16/12/2026): OAuth do ID Magalu no navegador do admin.
+Route::prefix('magalu')->name('api.magalu.')->middleware(['web', 'auth', 'admin'])->group(function () {
+    Route::get('/auth', [\App\Http\Controllers\Api\MagaluController::class, 'redirectToAuth'])->name('auth');
+    Route::get('/callback', [\App\Http\Controllers\Api\MagaluController::class, 'callback'])->name('callback');
+});
+
 Route::prefix('bling')->name('api.bling.')->group(function () {
     // OAuth: navegador do admin logado, precisa de sessão/CSRF (ver
     // /api/mercadolivre acima).

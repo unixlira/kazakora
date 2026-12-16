@@ -115,6 +115,25 @@ return [
     // Boleto desligado no checkout (Lira 02/12/2026: "deixar só cartão e pix").
     // Os boletos já emitidos seguem conferidos (mercadopago:conferir-boletos).
     'boleto_ativo' => (bool) env('LOJA_BOLETO_ATIVO', false),
+
+    /*
+    | Checkout "pagamento primeiro" (V2 experimental, pedido do Lira 15/12/2026):
+    | /finalizacao/v2 (e seguro.kazakora.com/pagamento/v2). Paga primeiro (Pix só
+    | com CPF e e-mail; cartão no formulário do Mercado Pago), depois nome,
+    | WhatsApp e endereço numa tela só. Ver docs/checkout-pagamento-primeiro.md.
+    |
+    | percentual: teste A/B. 0 = desligado (ninguém é mandado para a V2; o link
+    | direto continua abrindo). 1 a 100 = parte dos visitantes novos que cai na
+    | V2, sorteada uma vez por navegador (cookie kazakora_checkout_ab).
+    |
+    | Sem cancelamento automático (Lira 15/12/2026): quem não completa recebe
+    | os lembretes e o suporte humano no WhatsApp ajuda a concluir.
+    */
+    'checkout_pagamento_primeiro' => [
+        'percentual' => max(0, min(100, (int) env('CHECKOUT_V2_PERCENTUAL', 0))),
+        // Minutos depois do pagamento em que sai cada lembrete (e-mail + WhatsApp).
+        'lembretes_minutos' => [15, 120, 1440],
+    ],
     'boleto_dias_vencimento' => (int) env('LOJA_BOLETO_DIAS_VENCIMENTO', 3),
     'boleto_cancelar_apos_dias' => (int) env('LOJA_BOLETO_CANCELAR_APOS_DIAS', 7),
 

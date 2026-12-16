@@ -38,6 +38,8 @@ use App\Modules\Checkout\Support\PrazoDoFornecedor;
 use App\Modules\Checkout\Support\PrazoPorCep;
 use App\Modules\Checkout\Support\GuestEmailAlreadyExistsException;
 use App\Modules\Checkout\Support\LeadsDoCheckout;
+use App\Modules\Checkout\Support\CheckoutVariante;
+use App\Modules\Checkout\Support\CompletarDadosDeEntrega;
 use App\Modules\Checkout\Support\OrderPaymentFinalizer;
 use App\Modules\Checkout\Jobs\EnviarEventoMetaJob;
 use App\Services\Meta\ConversoesMeta;
@@ -96,6 +98,24 @@ class CheckoutController extends Controller
 
     private const MSG_CPF_EM_USO = 'Este CPF já está em uso em outra conta. Entre nessa conta para continuar.';
 
+    /**
+     * Checkout pagamento primeiro (V2 experimental, 15/12/2026): o POST de
+     * /finalizacao/v2/pagamento marca a requisição com este atributo e
+     * reaproveita o processarPagamento() inteiro (preço, cupom, Pix, "Leve
+     * junto", antifraude, repetição segura). Só muda: o pedido nasce sem
+     * endereço e com aguardando_dados_entrega_desde, e as telas são as da V2.
+     */
+    private const ATRIBUTO_PAGAMENTO_PRIMEIRO = 'checkout_pagamento_primeiro';
+
+    /** Nome da conta criada no Pix da V2 antes de o cliente dizer o nome (troca ao completar os dados). */
+    public const NOME_PROVISORIO = 'Cliente KazaKora';
+
+    /** O cadastro normaliza a caixa do nome ("Cliente Kazakora"): compara sem caixa. */
+    public static function ehNomeProvisorio(?string $nome): bool
+    {
+        return mb_strtolower(trim((string) $nome)) === mb_strtolower(self::NOME_PROVISORIO);
+    }
+
     /** shipping_carrier_name do pedido com a Entrega Expressa por motoboy (Grande SP). */
     public const MOTOBOY = 'Motoboy (Entrega Expressa)';
 
@@ -114,6 +134,14 @@ class CheckoutController extends Controller
         if ($this->usesCheckoutV2($request)) {
             if ($this->cart->items()->isEmpty()) {
                 return redirect()->route('carrinho.ver');
+            }
+
+            // Teste A/B do checkout pagamento primeiro (CHECKOUT_V2_PERCENTUAL,
+            // desligado por padrão): o sorteado para a V2 vai para lá, salvo se
+            // clicou "prefere preencher os dados primeiro?" (?dados_primeiro=1).
+            CheckoutVariante::abriuAtual($request);
+            if (CheckoutVariante::deveIrParaV2($request)) {
+                return redirect()->to($this->enderecoDaV2($request));
             }
 
             return Inertia::render('Checkout/CheckoutV2', $this->checkoutV2Props($request));
@@ -839,13 +867,13 @@ class CheckoutController extends Controller
         $draft = $request->session()->get(self::SESSION_KEY);
 
         if (! $draft) {
-            return redirect()->route('finalizacao.entrega');
+            return redirect()->route($this->rotaDeVolta($request, 'finalizacao.entrega'));
         }
 
         // CPF inválido nunca chega no Mercado Pago (ele recusa o Pix): volta
         // pra entrega pedindo o CPF certo.
         if ($request->user() && ! CpfValido::valido((string) $request->user()->cpf)) {
-            return redirect()->route('finalizacao.entrega')->withErrors(['cpf' => 'O CPF do seu cadastro está inválido. Digite o CPF correto para pagar.']);
+            return redirect()->route($this->rotaDeVolta($request, 'finalizacao.entrega'))->withErrors(['cpf' => 'O CPF do seu cadastro está inválido. Digite o CPF correto para pagar.']);
         }
 
         // Trava contra duplo clique/retry: se já existe um pedido aguardando
@@ -875,18 +903,18 @@ class CheckoutController extends Controller
         ]);
 
         if ($paymentValidator->fails()) {
-            return redirect()->route('finalizacao.pagamento')->withErrors($paymentValidator)->withInput();
+            return redirect()->route($this->rotaDeVolta($request, 'finalizacao.pagamento'))->withErrors($paymentValidator)->withInput();
         }
 
         $data = $paymentValidator->validated();
         $isBoleto = $data['payment_method'] === Payment::METHOD_BOLETO;
 
         if ($isBoleto && ($data['split'] ?? false)) {
-            return redirect()->route('finalizacao.pagamento')->withErrors(['payment' => 'O boleto não pode ser dividido com outra forma de pagamento.'])->withInput();
+            return redirect()->route($this->rotaDeVolta($request, 'finalizacao.pagamento'))->withErrors(['payment' => 'O boleto não pode ser dividido com outra forma de pagamento.'])->withInput();
         }
 
         if ($isBoleto && PaymentGateway::active() !== PaymentGateway::MERCADOPAGO) {
-            return redirect()->route('finalizacao.pagamento')->withErrors(['payment' => 'Boleto indisponível no momento. Escolha Pix ou cartão.'])->withInput();
+            return redirect()->route($this->rotaDeVolta($request, 'finalizacao.pagamento'))->withErrors(['payment' => 'Boleto indisponível no momento. Escolha Pix ou cartão.'])->withInput();
         }
 
         // Frete embutido: o pedido sai com o frete do CEP de entrega.
@@ -895,7 +923,7 @@ class CheckoutController extends Controller
         $cartItems = $this->cart->items();
 
         if ($cartItems->isEmpty()) {
-            return redirect()->route('finalizacao.entrega')->withErrors(['cart' => 'Seu carrinho está vazio.']);
+            return redirect()->route($this->rotaDeVolta($request, 'finalizacao.entrega'))->withErrors(['cart' => 'Seu carrinho está vazio.']);
         }
 
         // Gateway ativo decide tudo (não é mais só o Pix) — cartão vai pro
@@ -923,18 +951,18 @@ class CheckoutController extends Controller
             ]);
 
             if ($cardValidator->fails()) {
-                return redirect()->route('finalizacao.pagamento')->withErrors($cardValidator)->withInput();
+                return redirect()->route($this->rotaDeVolta($request, 'finalizacao.pagamento'))->withErrors($cardValidator)->withInput();
             }
 
             $data = [...$data, ...$cardValidator->validated()];
         }
 
         if ($useMercadoPago && ! $this->mercadoPago->isConfigured()) {
-            return redirect()->route('finalizacao.pagamento')->withErrors(['payment' => 'Pagamento ainda não está disponível — aguarde a configuração do Mercado Pago.']);
+            return redirect()->route($this->rotaDeVolta($request, 'finalizacao.pagamento'))->withErrors(['payment' => 'Pagamento ainda não está disponível — aguarde a configuração do Mercado Pago.']);
         }
 
         if (! $useMercadoPago && ! $this->stripe->isConfigured()) {
-            return redirect()->route('finalizacao.pagamento')->withErrors(['payment' => 'Pagamento ainda não está disponível — aguarde a configuração do Stripe.']);
+            return redirect()->route($this->rotaDeVolta($request, 'finalizacao.pagamento'))->withErrors(['payment' => 'Pagamento ainda não está disponível — aguarde a configuração do Stripe.']);
         }
 
         $shipping = $this->resolveShipping($draft, $cartItems, $this->cepDoRascunho($request, $draft));
@@ -951,7 +979,7 @@ class CheckoutController extends Controller
             unset($draft['coupon_code']);
             $request->session()->put(self::SESSION_KEY, $draft);
 
-            return redirect()->route($this->usesCheckoutV2($request) ? 'finalizacao.entrega' : 'finalizacao.pagamento')
+            return redirect()->route($this->rotaDeVolta($request, $this->usesCheckoutV2($request) ? 'finalizacao.entrega' : 'finalizacao.pagamento'))
                 ->withErrors(['code' => $motivoCupom.' O desconto foi removido — confira o total e finalize de novo.']);
         }
         // Cupom da 2ª unidade (LeveDois, 27/11/2026): o registro por item vai no pedido.
@@ -987,7 +1015,7 @@ class CheckoutController extends Controller
         } catch (LeveJuntoMudouException $exception) {
             Log::warning('checkout.leve_junto_recusado', ['bump' => $request->input('leve_junto'), 'quantidade' => $request->input('leve_junto_quantidade'), 'total_tela' => $request->input('leve_junto_total')]);
 
-            return redirect()->route('finalizacao.pagamento')->withErrors(['payment' => $exception->getMessage()]);
+            return redirect()->route($this->rotaDeVolta($request, 'finalizacao.pagamento'))->withErrors(['payment' => $exception->getMessage()]);
         }
         $valorLeveJunto = $leveJunto['total'] ?? 0.0;
 
@@ -1013,13 +1041,14 @@ class CheckoutController extends Controller
         rescue(fn () => Cookies::registrarAceite($request));
 
         $visitante = ! $request->user();
+        $pagamentoPrimeiro = $this->ehPagamentoPrimeiro($request);
         // Medição do checkout (2026-10-23) e carrinho abandonado (2026-10-24):
         // código do visitante e ID da sessão lidos antes de criar o pedido.
         $visitanteMedicao = CheckoutEvento::visitante($request);
         $sessaoDoLead = $request->session()->getId();
 
         try {
-            [$order, $paymentResult] = DB::transaction(function () use ($request, $draft, $cartItems, $shipping, $subtotalDoPedido, $coupon, $discount, $descontoPlataforma, $pixDiscount, $total, $methods, $data, $useMercadoPago, $emMaos, $leveDois, $leveJunto) {
+            [$order, $paymentResult] = DB::transaction(function () use ($request, $draft, $cartItems, $shipping, $subtotalDoPedido, $coupon, $discount, $descontoPlataforma, $pixDiscount, $total, $methods, $data, $useMercadoPago, $emMaos, $leveDois, $leveJunto, $pagamentoPrimeiro) {
                 // BUG REAL 2026-09-29: trava/valida o estoque ANTES de criar
                 // conta de convidado, pedido ou qualquer cobrança — ver
                 // lockProductsForCart().
@@ -1033,16 +1062,21 @@ class CheckoutController extends Controller
                     throw new CupomEsgotadoException();
                 }
 
-                $user = $request->user() ?? $this->createGuestAccount($draft['guest']);
+                // Checkout pagamento primeiro (V2): a conta nova nasce sem e-mail de
+                // boas-vindas (o nome ainda pode faltar); ele sai com os dados de entrega.
+                $user = $request->user() ?? $this->createGuestAccount($draft['guest'], boasVindasAgora: ! $pagamentoPrimeiro);
 
-                $address = ! empty($draft['address_id'])
-                    ? $user->addresses()->findOrFail($draft['address_id'])
-                    : $user->addresses()->create([...$draft['new_address'], 'is_default' => $user->addresses()->count() === 0]);
+                // V2: sem endereço ainda. Ele chega depois do pagamento (CompletarDadosDeEntrega).
+                $address = match (true) {
+                    $pagamentoPrimeiro => null,
+                    ! empty($draft['address_id']) => $user->addresses()->findOrFail($draft['address_id']),
+                    default => $user->addresses()->create([...$draft['new_address'], 'is_default' => $user->addresses()->count() === 0]),
+                };
 
                 // Uso único por pessoa (2026-10-25) conferido de novo com a
                 // conta já resolvida: o convidado com CPF de conta antiga cai
                 // nela aqui, mesmo tendo digitado outro e-mail.
-                if ($coupon?->one_per_customer && $coupon->jaUsadoPor($user, $user->email, $user->cpf ?? ($draft['guest']['cpf'] ?? null), $address->phone)) {
+                if ($coupon?->one_per_customer && $coupon->jaUsadoPor($user, $user->email, $user->cpf ?? ($draft['guest']['cpf'] ?? null), $address?->phone ?? $user->phone)) {
                     throw new CupomEsgotadoException(Coupon::MSG_JA_USOU);
                 }
 
@@ -1053,21 +1087,27 @@ class CheckoutController extends Controller
                     'buyer_document' => $this->cpfDigitadoDiferente($request, $draft, $user),
                     // Endereço salvo de onde veio a entrega: trava a exclusão
                     // dele em "Meu Perfil" (pedido 2026-10-14).
-                    'address_id' => $address->id,
+                    'address_id' => $address?->id,
                     // Número do pedido no formato da Shopee (pedido 2026-10-11).
                     'external_order_id' => Order::gerarNumeroDaLoja(),
                     'status' => Order::STATUS_AWAITING_PAYMENT,
                     'shipping_method_id' => $shipping['method_id'],
                     'shipping_carrier_name' => $shipping['carrier_name'],
-                    'shipping_name' => $address->recipient_name,
-                    'shipping_phone' => $address->phone,
-                    'shipping_zip' => $address->zip,
-                    'shipping_street' => $address->street,
-                    'shipping_number' => $address->number,
-                    'shipping_complement' => $address->complement,
-                    'shipping_neighborhood' => $address->neighborhood,
-                    'shipping_city' => $address->city,
-                    'shipping_state' => $address->state,
+                    ...($address ? [
+                        'shipping_name' => $address->recipient_name,
+                        'shipping_phone' => $address->phone,
+                        'shipping_zip' => $address->zip,
+                        'shipping_street' => $address->street,
+                        'shipping_number' => $address->number,
+                        'shipping_complement' => $address->complement,
+                        'shipping_neighborhood' => $address->neighborhood,
+                        'shipping_city' => $address->city,
+                        'shipping_state' => $address->state,
+                    ] : $this->entregaAindaSemDados($user)),
+                    // Teste A/B do checkout pagamento primeiro (CheckoutVariante).
+                    'checkout_variante' => $pagamentoPrimeiro ? CheckoutVariante::PAGAMENTO_PRIMEIRO : CheckoutVariante::daSessao($request),
+                    'aguardando_dados_entrega_desde' => $pagamentoPrimeiro ? now() : null,
+                    'conta_nova_pagamento_primeiro' => $pagamentoPrimeiro && ! $request->user() && $user->wasRecentlyCreated,
                     ...$this->localizacaoDoVisitante($request),
                     // Para o Purchase da API de Conversões da Meta quando o
                     // pagamento aprovar (2026-10-18): só com o OK de cookies.
@@ -1096,7 +1136,8 @@ class CheckoutController extends Controller
                 // Transportadora do Melhor Envio fica escolhida no pedido e a
                 // etiqueta sai com ela (pedido do Lira em 2026-11-03).
                 // Entrega em mãos não tem frete para cotar.
-                if (! $emMaos) {
+                // Pagamento primeiro: sem CEP ainda, cota quando o endereço chegar.
+                if (! $emMaos && ! $pagamentoPrimeiro) {
                     CotarFreteDoPedidoJob::dispatch($order->id)->afterCommit();
                 }
 
@@ -1143,7 +1184,7 @@ class CheckoutController extends Controller
 
                 if ($useMercadoPago) {
                     $mpOrder = $this->mercadoPago->createOrder(
-                        AntifraudeMercadoPago::aplicar($this->mercadoPagoOrderPayload($primaryAmount, $user, $data, ! $isSplit, "order-{$order->id}-payment-1"), $order, $primaryAmount),
+                        AntifraudeMercadoPago::aplicar($this->mercadoPagoOrderPayload($primaryAmount, $user, $data, ! $isSplit, "order-{$order->id}-payment-1", $pagamentoPrimeiro ? ($order->buyer_document ?: null) : null), $order, $primaryAmount),
                         "order:{$order->id}:payment:1",
                     );
                     $mpOrderPayment = $mpOrder['transactions']['payments'][0] ?? [];
@@ -1185,13 +1226,13 @@ class CheckoutController extends Controller
             });
         } catch (LeveJuntoMudouException $exception) {
             // Estoque do "Leve junto" acabou entre a tela e o pagamento: rollback, nada cobrado.
-            return redirect()->route('finalizacao.pagamento')->withErrors(['payment' => $exception->getMessage()]);
+            return redirect()->route($this->rotaDeVolta($request, 'finalizacao.pagamento'))->withErrors(['payment' => $exception->getMessage()]);
         } catch (CupomEsgotadoException $exception) {
             // Rollback: nenhum pedido nem cobrança criados.
             unset($draft['coupon_code']);
             $request->session()->put(self::SESSION_KEY, $draft);
 
-            return redirect()->route($this->usesCheckoutV2($request) ? 'finalizacao.entrega' : 'finalizacao.pagamento')
+            return redirect()->route($this->rotaDeVolta($request, $this->usesCheckoutV2($request) ? 'finalizacao.entrega' : 'finalizacao.pagamento'))
                 ->withErrors(['code' => $exception->getMessage().' O desconto foi removido — confira o total e finalize de novo.']);
         } catch (CartStockChangedException $exception) {
             // BUG REAL 2026-09-29: transação já fez rollback — nenhum
@@ -1205,7 +1246,7 @@ class CheckoutController extends Controller
             // abas ao mesmo tempo): nada foi gravado, volta com o aviso.
             $emUso = $visitante && isset($draft['guest']) ? $this->dadosEmUso($draft['guest']) : [];
 
-            return redirect()->route('finalizacao.entrega')->withErrors($emUso ?: ['guest.email' => 'Este CPF ou e-mail já estão em uso. Entre na sua conta para continuar.']);
+            return redirect()->route($this->rotaDeVolta($request, 'finalizacao.entrega'))->withErrors($emUso ?: ['guest.email' => 'Este CPF ou e-mail já estão em uso. Entre na sua conta para continuar.']);
         } catch (ApiErrorException $exception) {
             // Erro real da API do Stripe (ex: método de pagamento não
             // ativado no dashboard, credencial inválida, instabilidade) —
@@ -1216,7 +1257,7 @@ class CheckoutController extends Controller
                 'message' => $exception->getMessage(),
             ]);
 
-            return redirect()->route('finalizacao.pagamento')->withErrors(['payment' => 'Não foi possível iniciar o pagamento agora. Tente novamente em instantes ou escolha outra forma de pagamento.']);
+            return redirect()->route($this->rotaDeVolta($request, 'finalizacao.pagamento'))->withErrors(['payment' => 'Não foi possível iniciar o pagamento agora. Tente novamente em instantes ou escolha outra forma de pagamento.']);
         } catch (MercadoPagoException $exception) {
             // Cartão recusado: o pedido foi desfeito, a tentativa fica guardada
             // para o motivo aparecer no pedido que o cliente fizer depois.
@@ -1241,7 +1282,7 @@ class CheckoutController extends Controller
             // cliente agora.
             // CPF recusado pelo Mercado Pago (código 2067): diz o motivo.
             if (str_contains(strtolower($exception->getMessage()), 'identification')) {
-                return redirect()->route('finalizacao.entrega')->withErrors(['cpf' => 'O Mercado Pago recusou o CPF informado. Confira o CPF e tente de novo.']);
+                return redirect()->route($this->rotaDeVolta($request, 'finalizacao.entrega'))->withErrors(['cpf' => 'O Mercado Pago recusou o CPF informado. Confira o CPF e tente de novo.']);
             }
 
             // Cartão recusado (2026-11-10): a frase genérica fazia o cliente
@@ -1249,10 +1290,10 @@ class CheckoutController extends Controller
             // cartão e oferece o Pix, que não passa por esse antifraude.
             // Desde 2026-11-24 diz o motivo (CVV, validade, limite...).
             if ($exception instanceof PagamentoRecusadoException) {
-                return redirect()->route('finalizacao.pagamento')->withErrors(['payment' => $exception->mensagemCliente()]);
+                return redirect()->route($this->rotaDeVolta($request, 'finalizacao.pagamento'))->withErrors(['payment' => $exception->mensagemCliente()]);
             }
 
-            return redirect()->route('finalizacao.pagamento')->withErrors(['payment' => 'Não foi possível iniciar o pagamento agora. Tente novamente em instantes ou escolha outra forma de pagamento.']);
+            return redirect()->route($this->rotaDeVolta($request, 'finalizacao.pagamento'))->withErrors(['payment' => 'Não foi possível iniciar o pagamento agora. Tente novamente em instantes ou escolha outra forma de pagamento.']);
         }
 
         if ($visitante) {
@@ -1436,7 +1477,8 @@ class CheckoutController extends Controller
 
         return response()->json([
             'status' => $order->status,
-            'redirect' => $pago ? route('finalizacao.confirmacao', $order) : null,
+            // Checkout pagamento primeiro (V2): pago sem endereço vai para "Seus dados e entrega".
+            'redirect' => $pago ? ($order->aguardandoDadosDeEntrega() ? route('finalizacao.v2.dados', $order) : route('finalizacao.confirmacao', $order)) : null,
             // Purchase do Pixel no modal de pagamento aprovado (2026-10-18), com o
             // mesmo event_id do servidor (EnviarPurchaseMetaJob).
             'meta_purchase' => $pago && ConversoesMeta::pedidoDaLoja($order) ? [
@@ -1448,9 +1490,14 @@ class CheckoutController extends Controller
         ]);
     }
 
-    public function confirmation(Request $request, Order $order): Response
+    public function confirmation(Request $request, Order $order): Response|RedirectResponse
     {
         abort_unless($this->podeAcompanhar($request, $order), 403);
+
+        // Checkout pagamento primeiro (V2): sem os dados de entrega, a "confirmação" é o formulário deles.
+        if ($order->aguardandoDadosDeEntrega() && $order->status === Order::STATUS_PAID) {
+            return redirect()->route('finalizacao.v2.dados', $order);
+        }
 
         $pago = $order->status === Order::STATUS_PAID && ConversoesMeta::pedidoDaLoja($order);
 
@@ -1876,9 +1923,18 @@ class CheckoutController extends Controller
      *
      * @return array<string, mixed>
      */
-    private function mercadoPagoPayer(User $user, ?Order $pix = null): array
+    private function mercadoPagoPayer(User $user, ?Order $pix = null, ?string $cpf = null): array
     {
-        $cpf = preg_replace('/\D/', '', $user->cpf ?? '');
+        // $cpf: CPF do titular do cartão digitado na V2 quando a compra caiu
+        // numa conta com outro CPF (orders.buyer_document).
+        $cpf = preg_replace('/\D/', '', $cpf ?: ($user->cpf ?? ''));
+        // Conta do Pix da V2 ainda sem nome: o Mercado Pago não recebe o provisório.
+        if (self::ehNomeProvisorio($user->name)) {
+            return array_filter([
+                'email' => $pix ? str_replace('{pedido}', (string) $pix->id, (string) config('loja.email_pagador_pix')) : $user->email,
+                'identification' => $cpf ? ['type' => 'CPF', 'number' => $cpf] : null,
+            ]);
+        }
         $nameParts = preg_split('/\s+/', trim($user->name), 2);
 
         // Pix: e-mail nosso, para o Mercado Pago não escrever ao cliente
@@ -1909,7 +1965,7 @@ class CheckoutController extends Controller
      * API de Orders rejeita esse type nessa conta especificamente, então
      * essa função nunca mais recebe $method = pix na prática.
      */
-    private function mercadoPagoOrderPayload(float $amount, User $user, array $data, bool $capture, string $externalReference): array
+    private function mercadoPagoOrderPayload(float $amount, User $user, array $data, bool $capture, string $externalReference, ?string $cpfDoTitular = null): array
     {
         // Valor em texto com duas casas ("607.20"), como no exemplo da API de
         // Orders; (string) 607.2 virava "607.2".
@@ -1921,7 +1977,7 @@ class CheckoutController extends Controller
             'capture_mode' => $capture ? 'automatic' : 'manual',
             'external_reference' => $externalReference,
             'total_amount' => $valor,
-            'payer' => $this->mercadoPagoPayer($user),
+            'payer' => $this->mercadoPagoPayer($user, cpf: $cpfDoTitular),
             'transactions' => [
                 'payments' => [[
                     'amount' => $valor,
@@ -2254,7 +2310,7 @@ class CheckoutController extends Controller
         return $digitado !== '' && $digitado !== preg_replace('/\D/', '', (string) $user->cpf) ? $digitado : null;
     }
 
-    private function createGuestAccount(array $guest): User
+    private function createGuestAccount(array $guest, bool $boasVindasAgora = true): User
     {
         if ($this->dadosEmUso($guest)) {
             throw new GuestEmailAlreadyExistsException();
@@ -2309,6 +2365,12 @@ class CheckoutController extends Controller
 
         // Só depois do commit: se a cobrança falhar, a transação desfaz a
         // conta e nenhum e-mail com senha de conta inexistente sai.
+        // Checkout pagamento primeiro (V2): a senha temporária sai com os dados
+        // de entrega (CompletarDadosDeEntrega gera outra e manda o e-mail).
+        if (! $boasVindasAgora) {
+            return $user;
+        }
+
         DB::afterCommit(function () use ($user, $senhaTemporaria) {
             rescue(fn () => Mail::to($user->email)->send(new WelcomeEmail($user, $senhaTemporaria)));
             // Aviso no sino: senha temporária enviada (2026-10-11).
@@ -2402,12 +2464,20 @@ class CheckoutController extends Controller
 
     private function paymentComponent(): string
     {
+        if ($this->ehPagamentoPrimeiro(request())) {
+            return 'Checkout/PagamentoPrimeiro';
+        }
+
         return $this->usesCheckoutV2(request()) ? 'Checkout/CheckoutV2' : 'Checkout/Payment';
     }
 
     /** Props do pagamento já com as do v2 quando ele está ativo. */
     private function paymentPropsFor(array $draft): array
     {
+        if ($this->ehPagamentoPrimeiro(request())) {
+            return $this->pagamentoPrimeiroProps(request());
+        }
+
         return $this->usesCheckoutV2(request()) ? $this->checkoutV2Props(request()) : $this->paymentProps($draft);
     }
 
@@ -2631,6 +2701,350 @@ class CheckoutController extends Controller
         }
 
         return response()->json(['ok' => $response instanceof RedirectResponse]);
+    }
+
+    // ---------------------------------------------------------------------
+    // Checkout "pagamento primeiro" (V2 experimental, pedido do Lira 15/12/2026)
+    // Passo 1: pagamento (Pix com CPF + e-mail; cartão no formulário do Mercado
+    // Pago + e-mail). Passo 2: nome, WhatsApp, e-mail e endereço numa tela só.
+    // O preço é o da página do produto (sem CEP, frete grátis padrão); a
+    // diferença que o CEP daria fica no pedido só para relatório.
+    // Ver docs/checkout-pagamento-primeiro.md.
+    // ---------------------------------------------------------------------
+
+    /** GET /finalizacao/v2 (e seguro.<loja>/pagamento/v2). */
+    public function pagamentoPrimeiro(Request $request): RedirectResponse|Response
+    {
+        // Só com o Mercado Pago (Brick do cartão e Pix dele), como o checkout atual.
+        if (PaymentGateway::active() !== PaymentGateway::MERCADOPAGO) {
+            return redirect()->route('finalizacao.entrega');
+        }
+
+        if ($this->cart->items()->isEmpty()) {
+            return redirect()->route('carrinho.ver');
+        }
+
+        CheckoutVariante::abriuPagamentoPrimeiro($request);
+        $this->rascunhoSemEndereco($request);
+        $this->marcarPagamentoPrimeiro($request);
+
+        return Inertia::render('Checkout/PagamentoPrimeiro', $this->pagamentoPrimeiroProps($request));
+    }
+
+    /**
+     * POST /finalizacao/v2/pagamento: confere CPF e e-mail, monta o rascunho
+     * sem endereço e segue pelo mesmo storePayment() do checkout atual (mesma
+     * chave de tentativa, mesmo preço, cupom, Pix, "Leve junto" e antifraude).
+     */
+    public function storePagamentoPrimeiro(Request $request): RedirectResponse|Response
+    {
+        $this->marcarPagamentoPrimeiro($request);
+
+        if (PaymentGateway::active() !== PaymentGateway::MERCADOPAGO) {
+            return redirect()->route('finalizacao.entrega');
+        }
+
+        if ($this->cart->items()->isEmpty()) {
+            return redirect()->route('carrinho.ver')->withErrors(['cart' => 'Seu carrinho está vazio.']);
+        }
+
+        $user = $request->user();
+        $precisaCpf = ! $user || ! CpfValido::valido((string) $user->cpf);
+        if (is_string($request->input('email'))) {
+            $request->merge(['email' => mb_strtolower(trim($request->input('email')))]);
+        }
+
+        $validator = Validator::make($request->all(), [
+            'payment_method' => ['required', 'in:card,pix'],
+            'email' => [Rule::requiredIf(! $user), 'nullable', 'email', 'max:255', function ($atributo, $valor, $falhar) {
+                if (filled($valor) && ! \App\Support\DadosReais::email($valor)) {
+                    $falhar('Confira seu e-mail: é nele que chegam o comprovante e a nota.');
+                }
+            }],
+            'cpf' => [Rule::requiredIf($precisaCpf), 'nullable', 'string', 'max:14', new CpfValido],
+            // Nome impresso no cartão (Brick): só para pré-preencher o passo 2.
+            'nome_cartao' => ['nullable', 'string', 'max:255'],
+        ], [
+            'email.required' => 'Digite seu e-mail para receber o comprovante.',
+            'cpf.required' => 'Digite seu CPF.',
+        ], ['email' => 'e-mail', 'cpf' => 'CPF']);
+
+        if ($validator->fails()) {
+            return redirect()->route('finalizacao.v2')->withErrors($validator)->withInput();
+        }
+
+        $dados = $validator->validated();
+        $cpf = filled($dados['cpf'] ?? null) ? preg_replace('/\D/', '', $dados['cpf']) : null;
+
+        if ($user && $precisaCpf) {
+            if (User::cpfEmUso($cpf, $user->id)) {
+                return redirect()->route('finalizacao.v2')->withErrors(['cpf' => self::MSG_CPF_EM_USO]);
+            }
+            $user->forceFill(['cpf' => $cpf])->save();
+        }
+
+        $draft = $this->rascunhoSemEndereco($request);
+        $draft['shipping_method_id'] = ShippingMethod::freteGratis()->id;
+        $draft['turbo'] = false;
+        $draft['motoboy'] = false;
+
+        if (! $user) {
+            $guest = [
+                'name' => $this->nomeDoCartao($dados['nome_cartao'] ?? null) ?? self::NOME_PROVISORIO,
+                'email' => $dados['email'],
+                'cpf' => $cpf,
+                'phone' => null,
+            ];
+            if ($emUso = $this->dadosEmUso($guest)) {
+                return redirect()->route('finalizacao.v2')->withErrors(collect($emUso)->mapWithKeys(fn ($msg, $campo) => [str_replace('guest.', '', $campo) => $msg])->all());
+            }
+            $draft['guest'] = $guest;
+        }
+        $request->session()->put(self::SESSION_KEY, $draft);
+
+        if (! $user && ! empty($dados['email'])) {
+            rescue(fn () => $this->cart->lembrarEmail($dados['email']), null, false);
+        }
+        app(LeadsDoCheckout::class)->registrar($request, [
+            'nome' => self::ehNomeProvisorio($draft['guest']['name'] ?? null) ? null : ($draft['guest']['name'] ?? null),
+            'email' => $dados['email'] ?? null,
+            'cpf' => $cpf,
+        ], \App\Modules\Checkout\Models\LeadCheckout::ETAPA_PAGAMENTO);
+
+        return $this->storePayment($request);
+    }
+
+    /** GET /finalizacao/v2/{order}/dados: "Seus dados e entrega" (também pelo link assinado dos lembretes). */
+    public function dadosDeEntrega(Request $request, Order $order): RedirectResponse|Response
+    {
+        if ($resposta = $this->acessoAosDados($request, $order)) {
+            return $resposta;
+        }
+
+        $user = $order->user;
+        $nome = $user && ! self::ehNomeProvisorio($user->name) ? $user->name : '';
+        $order->loadMissing('items', 'payments');
+        $metodo = optional($order->payments->firstWhere('status', Payment::STATUS_CAPTURED))->method_type;
+
+        return Inertia::render('Checkout/PagamentoPrimeiroDados', [
+            'order' => [
+                'id' => $order->id,
+                'numero' => $order->numero,
+                'total' => (float) $order->total,
+                'metodo' => $metodo,
+                'itens' => $order->items->map(fn ($item) => [
+                    'nome' => $item->product_name,
+                    'quantidade' => (int) $item->quantity,
+                ])->values(),
+            ],
+            'prefill' => [
+                'nome' => $nome,
+                'email' => $order->shipping_email ?: ($user?->email ?? ''),
+                'telefone' => $order->shipping_phone ?: ($user?->phone ?? ''),
+            ],
+            'salvarUrl' => $request->hasValidSignature()
+                ? \Illuminate\Support\Facades\URL::temporarySignedRoute('finalizacao.v2.dados.salvar', now()->addHours(6), ['order' => $order->id])
+                : route('finalizacao.v2.dados.salvar', $order),
+            'suporteWhatsapp' => CompletarDadosDeEntrega::linkDoSuporte($order),
+        ]);
+    }
+
+    /** POST /finalizacao/v2/{order}/dados: grava tudo e libera NF-e, etiqueta e separação. */
+    public function salvarDadosDeEntrega(Request $request, Order $order, CompletarDadosDeEntrega $completar): RedirectResponse|Response
+    {
+        if ($resposta = $this->acessoAosDados($request, $order)) {
+            return $resposta;
+        }
+
+        // Rua/bairro/cidade/UF vazios: completa pelo CEP antes de validar.
+        $endereco = app(CompletarEnderecoPeloCep::class)->completar([
+            'zip' => (string) $request->input('cep'),
+            'street' => (string) $request->input('rua'),
+            'neighborhood' => (string) $request->input('bairro'),
+            'city' => (string) $request->input('cidade'),
+            'state' => (string) $request->input('uf'),
+        ]);
+        $request->merge([
+            'nome' => trim((string) $request->input('nome')),
+            'email' => mb_strtolower(trim((string) $request->input('email'))),
+            'telefone' => filled($request->input('telefone')) ? \App\Modules\Checkout\Support\CelularDoCheckout::formatar((string) $request->input('telefone')) : null,
+            'rua' => $endereco['street'] ?? null,
+            'bairro' => $endereco['neighborhood'] ?? null,
+            'cidade' => $endereco['city'] ?? null,
+            'uf' => isset($endereco['state']) ? mb_strtoupper((string) $endereco['state']) : null,
+        ]);
+
+        $dados = $request->validate([
+            'nome' => ['required', 'string', 'min:5', 'max:255', function ($atributo, $valor, $falhar) {
+                if (! \App\Support\DadosReais::nome($valor)) {
+                    $falhar('Digite seu nome e sobrenome de verdade, só com letras.');
+                }
+            }],
+            'telefone' => ['required', 'string', 'max:20', function ($atributo, $valor, $falhar) {
+                if ($erro = \App\Modules\Checkout\Support\CelularDoCheckout::erro((string) $valor)) {
+                    $falhar($erro);
+                }
+            }],
+            'email' => ['required', 'email', 'max:255', function ($atributo, $valor, $falhar) {
+                if (! \App\Support\DadosReais::email($valor)) {
+                    $falhar('Confira seu e-mail: é nele que chegam a nota e o rastreio.');
+                }
+            }],
+            'cep' => ['required', 'string', 'max:9', function ($atributo, $valor, $falhar) {
+                if (strlen(preg_replace('/\D/', '', (string) $valor)) !== 8) {
+                    $falhar('Digite o CEP com 8 números.');
+                }
+            }],
+            'numero' => ['required', 'string', 'max:20'],
+            'complemento' => ['nullable', 'string', 'max:255'],
+            'rua' => ['required', 'string', 'max:255'],
+            'bairro' => ['required', 'string', 'max:255'],
+            'cidade' => ['required', 'string', 'max:255'],
+            'uf' => ['required', 'string', 'size:2'],
+        ], [
+            'nome.required' => 'Digite seu nome completo.',
+            'telefone.required' => 'Digite seu WhatsApp com DDD.',
+            'email.required' => 'Digite seu e-mail.',
+            'cep.required' => 'Digite o CEP.',
+            'numero.required' => 'Digite o número (ou "S/N").',
+            'rua.required' => 'Não achamos a rua por esse CEP: digite a rua.',
+            'bairro.required' => 'Digite o bairro.',
+            'cidade.required' => 'Digite a cidade.',
+            'uf.required' => 'Digite a UF.',
+            'uf.size' => 'A UF tem 2 letras (ex.: SP).',
+        ]);
+
+        $order = $completar->completar($order, $dados);
+
+        // Guarda o CEP para a próxima compra sair com o preço do CEP certo.
+        $this->guardarCep($request, preg_replace('/\D/', '', $dados['cep']));
+        $this->lembrarPedidoDoConvidado($request, $order);
+
+        return redirect()->route('finalizacao.confirmacao', $order);
+    }
+
+    /** Quem pode ver/salvar os dados (dono, convidado deste navegador ou link assinado) e se ainda faltam. */
+    private function acessoAosDados(Request $request, Order $order): ?RedirectResponse
+    {
+        $assinado = $request->hasValidSignature();
+        abort_unless($assinado || $this->podeAcompanhar($request, $order), 403);
+
+        if ($assinado && ! $request->user()) {
+            $this->lembrarPedidoDoConvidado($request, $order);
+        }
+
+        if (! $order->aguardandoDadosDeEntrega()) {
+            return $this->podeAcompanhar($request, $order)
+                ? redirect()->route('finalizacao.confirmacao', $order)
+                : redirect()->route('catalogo.inicio');
+        }
+
+        // Pix ainda não pago (ou cartão recusado): volta para o pagamento.
+        if ($order->status !== Order::STATUS_PAID) {
+            return redirect()->route('finalizacao.v2');
+        }
+
+        return null;
+    }
+
+    private function marcarPagamentoPrimeiro(Request $request): void
+    {
+        $request->attributes->set(self::ATRIBUTO_PAGAMENTO_PRIMEIRO, true);
+    }
+
+    private function ehPagamentoPrimeiro(Request $request): bool
+    {
+        return (bool) $request->attributes->get(self::ATRIBUTO_PAGAMENTO_PRIMEIRO);
+    }
+
+    /** Erro no pagamento da V2 volta para a V2; no checkout atual, para a rota de sempre. */
+    private function rotaDeVolta(Request $request, string $rota): string
+    {
+        return $this->ehPagamentoPrimeiro($request) ? 'finalizacao.v2' : $rota;
+    }
+
+    /** /finalizacao/v2 no endereço em que a pessoa está (no seguro.* o caminho é /pagamento/v2). */
+    private function enderecoDaV2(Request $request): string
+    {
+        $query = $request->query();
+        unset($query['v'], $query['dados_primeiro']);
+        $caminho = \App\Support\CheckoutSeguro::noSeguro($request) ? '/'.\App\Support\CheckoutSeguro::CAMINHO.'/v2' : route('finalizacao.v2', [], false);
+
+        return $caminho.($query ? '?'.http_build_query($query) : '');
+    }
+
+    /**
+     * Rascunho da V2: sem endereço, sem frete escolhido e sem TURBO/motoboy
+     * (a V2 só tem o frete grátis). Cupom e marcas da Black Friday ficam.
+     */
+    private function rascunhoSemEndereco(Request $request): array
+    {
+        $draft = (array) $request->session()->get(self::SESSION_KEY, []);
+        unset($draft['new_address'], $draft['address_id'], $draft['shipping_quote'], $draft['turbo'], $draft['motoboy']);
+        $request->session()->put(self::SESSION_KEY, $draft);
+
+        return $draft;
+    }
+
+    /** Campos de entrega do pedido que nasce na V2, antes de o cliente informar o endereço. */
+    private function entregaAindaSemDados(User $user): array
+    {
+        $nome = self::ehNomeProvisorio($user->name) ? '' : (string) $user->name;
+
+        return [
+            'shipping_name' => $nome,
+            'shipping_phone' => (string) ($user->phone ?? ''),
+            'shipping_email' => $user->email,
+            'shipping_zip' => '',
+            'shipping_street' => '',
+            'shipping_number' => '',
+            'shipping_complement' => null,
+            'shipping_neighborhood' => '',
+            'shipping_city' => '',
+            'shipping_state' => '',
+        ];
+    }
+
+    /** "JOSE R LIRA" do cartão vira "Jose R Lira"; nome que não passa em DadosReais fica de fora. */
+    private function nomeDoCartao(?string $nome): ?string
+    {
+        $nome = trim(preg_replace('/\s+/u', ' ', (string) $nome));
+        if ($nome === '') {
+            return null;
+        }
+        $nome = mb_convert_case(mb_strtolower($nome), MB_CASE_TITLE, 'UTF-8');
+
+        return \App\Support\DadosReais::nome($nome) ? $nome : null;
+    }
+
+    /** @return array<string, mixed> */
+    private function pagamentoPrimeiroProps(Request $request): array
+    {
+        $props = $this->checkoutV2Props($request);
+        $cartItems = $this->cart->items();
+        $frete = app(FreteEmbutido::class);
+
+        return [
+            'items' => $props['items'],
+            'avaliacaoItens' => $props['avaliacaoItens'],
+            'subtotal' => $props['subtotal'],
+            'productsDiscount' => $props['productsDiscount'],
+            'couponCode' => $props['couponCode'],
+            'discountAmount' => $props['discountAmount'],
+            'couponPixDepois' => $props['couponPixDepois'],
+            'pixDiscountPercentage' => $props['pixDiscountPercentage'],
+            // Desconto de vários itens numa caixa só (frete embutido), o mesmo do processarPagamento().
+            'descontoPlataforma' => $frete->ligado() ? (float) ($frete->entregaDoCarrinho($cartItems)['desconto_plataforma'] ?? 0) : 0.0,
+            'livrosBrinde' => $props['livrosBrinde'],
+            'leveDoisOferta' => $props['leveDoisOferta'],
+            'orderBump' => $props['orderBump'],
+            'customer' => $props['customer'],
+            'mercadoPagoPublicKey' => $props['mercadoPagoPublicKey'],
+            'cupomFaixa' => $props['cupomFaixa'],
+            'metaInitiateCheckout' => $props['metaInitiateCheckout'],
+            // Link discreto "prefere preencher os dados primeiro?" para o checkout atual.
+            'checkoutAtualUrl' => route('finalizacao.entrega', ['dados_primeiro' => 1], false),
+        ];
     }
 
     private function sortMethodsSafely(array $methods): array

@@ -30,6 +30,13 @@ class ChannelShippingService
 
     public function confirm(Order $order): ChannelShipment
     {
+        // Checkout pagamento primeiro (V2, 15/12/2026): pedido pago sem
+        // endereço nunca gera etiqueta (Correios, Melhor Envio, J3) nem entra
+        // na fila de envio. Vale para os jobs e para os botões do admin.
+        if ($order->aguardandoDadosDeEntrega()) {
+            throw new \RuntimeException("Pedido #{$order->id} aguardando os dados de entrega do cliente (checkout pagamento primeiro): a etiqueta sai quando o endereço for preenchido.");
+        }
+
         $shipment = ChannelShipment::query()->firstOrCreate(
             ['order_id' => $order->id, 'channel' => $order->origin],
             ['status' => ChannelShipment::STATUS_PENDING],

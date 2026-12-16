@@ -82,6 +82,18 @@ const direitos = [
                     </ul>
                 </LegalCard>
 
+                <!-- Checkout "pagamento primeiro" (V2, 15/12/2026): detalhe em docs/checkout-pagamento-primeiro.md. -->
+                <LegalCard id="pagamento-primeiro" title="Checkout com pagamento primeiro" class="scroll-mt-28">
+                    <p>
+                        Nesse checkout pedimos no pagamento só o e-mail (para o comprovante) e o CPF (exigido pelo Pix, pelo cartão e pela nota fiscal).
+                        Depois do pagamento, nome, WhatsApp, e-mail e endereço completos são obrigatórios: o pedido só é preparado e enviado depois que você
+                        informar nome, contato e endereço completos; se tiver qualquer dificuldade, nosso suporte humano no WhatsApp ajuda você a concluir.
+                        Usamos esses dados para emitir a nota fiscal, entregar o pedido e falar com você sobre ele, inclusive com lembretes por e-mail e
+                        WhatsApp enquanto os dados não chegam (LGPD, art. 7º, V, execução de contrato). O e-mail e o WhatsApp ficam gravados assim que
+                        digitados, para podermos ajudar caso a compra pare no meio.
+                    </p>
+                </LegalCard>
+
                 <!-- Histórico da conta (pedido do Lira 2026-11-26): admin > Clientes dos sites > linha do tempo.
                      Detalhe técnico: docs/privacidade-e-cookies.md, "Histórico do cliente". -->
                 <LegalCard id="historico-da-conta" title="Histórico da sua conta" class="scroll-mt-28">

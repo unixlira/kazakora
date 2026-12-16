@@ -71,6 +71,12 @@ class LojaShippingDriver implements MarketplaceChannelDriver
 
     public function confirmShipping(Order $order): array
     {
+        // Checkout pagamento primeiro (V2, 15/12/2026): sem endereço não cria
+        // pedido na J3, pré-postagem nos Correios nem etiqueta no Melhor Envio.
+        if ($order->aguardandoDadosDeEntrega()) {
+            throw new \RuntimeException("Pedido #{$order->id} aguardando os dados de entrega do cliente: a etiqueta sai quando o endereço for preenchido.");
+        }
+
         $j3 = app(J3FlexLabel::class);
 
         // Já está na J3 (tentativa anterior OU pedido avulso feito à mão no

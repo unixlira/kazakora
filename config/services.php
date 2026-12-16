@@ -547,6 +547,12 @@ return [
             // Pacote parado na agência dos Correios (loja:avisar-retirada, 2026-11-20).
             'pedido_retirada' => env('WHATSAPP_TEMPLATE_PEDIDO_RETIRADA', 'pedido_aguardando_retirada_kazakora'),
             'pedido_retirada_idioma' => env('WHATSAPP_TEMPLATE_PEDIDO_RETIRADA_IDIOMA', 'pt_BR'),
+            // Checkout pagamento primeiro (15/12/2026): pedido pago sem os dados de
+            // entrega. Modelo genérico (UTILIDADE) com corpo {{1}} primeiro nome,
+            // {{2}} número do pedido e botão URL dinâmico com o resto do link
+            // assinado. Vazio = só o e-mail sai. Ver docs/checkout-pagamento-primeiro.md.
+            'completar_entrega' => env('WHATSAPP_TEMPLATE_COMPLETAR_ENTREGA'),
+            'completar_entrega_idioma' => env('WHATSAPP_TEMPLATE_COMPLETAR_ENTREGA_IDIOMA', 'pt_BR'),
             // Sequência de carrinho abandonado (2026-11-21, sem desconto,
             // docs/carrinho-abandonado.md). Vazio = o WhatsApp não sai, só o
             // e-mail. Lembrete (1º disparo): corpo {{1}} primeiro nome,

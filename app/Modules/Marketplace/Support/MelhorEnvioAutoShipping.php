@@ -46,6 +46,11 @@ class MelhorEnvioAutoShipping
 
     public function confirm(Order $order): MelhorEnvioEnvio
     {
+        // Checkout pagamento primeiro (V2, 15/12/2026): sem endereço não compra etiqueta.
+        if ($order->aguardandoDadosDeEntrega()) {
+            throw new \RuntimeException("Pedido #{$order->id} aguardando os dados de entrega do cliente: a etiqueta sai quando o endereço for preenchido.");
+        }
+
         return Cache::lock("melhorenvio:auto:{$order->id}", 120)->block(30, fn () => $this->confirmarSemConcorrencia($order));
     }
 
@@ -102,6 +107,11 @@ class MelhorEnvioAutoShipping
      */
     public function escolherNoPedido(Order $order): ?MelhorEnvioEnvio
     {
+        // Sem CEP ainda (checkout pagamento primeiro): cota quando o endereço chegar.
+        if ($order->aguardandoDadosDeEntrega()) {
+            return null;
+        }
+
         if (FreteProvedor::doPedido($order->site_origem) !== FreteProvedor::MELHOR_ENVIO || $this->doPedido($order)) {
             return null;
         }

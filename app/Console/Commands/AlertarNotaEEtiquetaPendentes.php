@@ -37,6 +37,8 @@ class AlertarNotaEEtiquetaPendentes extends Command
             ->with(['items:id,order_id,product_name,quantity', 'invoice:id,order_id,status,motivo_rejeicao'])
             ->vendaEfetiva()
             ->where('status', Order::STATUS_PAID)
+            // Pedido pago esperando os dados de entrega (V2) tem lembrete e alerta próprios.
+            ->comDadosDeEntrega()
             ->whereBetween('created_at', [now()->subDays(7)->startOfDay(), now()->subMinutes(30)])
             ->whereNull('packed_at')
             ->whereDoesntHave('invoice', fn ($q) => $q->whereIn('status', [Invoice::STATUS_AUTHORIZED, Invoice::STATUS_EXTERNAL]))

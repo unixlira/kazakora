@@ -130,6 +130,16 @@ const regioes = computed(() => {
                     </ul>
                 </LegalCard>
 
+                <!-- Checkout "pagamento primeiro" (V2, pedido do Lira 15/12/2026). Sem prazo de cancelamento. -->
+                <LegalCard id="pagamento-primeiro" title="Pagou antes de informar a entrega?" class="scroll-mt-28">
+                    <p>
+                        No checkout com pagamento primeiro, você paga antes e informa depois o nome, o contato (WhatsApp e e-mail) e o endereço de entrega completos; esses dados são obrigatórios. O pedido só é preparado e enviado depois que você informar nome, contato e endereço completos; se tiver qualquer dificuldade, nosso suporte humano no WhatsApp ajuda você a concluir. Enquanto os dados não chegam, mandamos lembretes por e-mail e WhatsApp com o link para completar.
+                    </p>
+                    <p>
+                        Nesse checkout a entrega é a grátis padrão, pelo mesmo preço da página do produto, sem Entrega Expressa.
+                    </p>
+                </LegalCard>
+
                 <LegalCard title="Acompanhar o pedido">
                     <p>
                         Assim que o pedido é despachado, o código de rastreio aparece em

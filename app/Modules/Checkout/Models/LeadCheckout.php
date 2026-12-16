@@ -44,6 +44,8 @@ class LeadCheckout extends Model
         'utm_source',
         'utm_medium',
         'utm_campaign',
+        // Teste A/B do checkout pagamento primeiro (15/12/2026): CheckoutVariante.
+        'checkout_variante',
         'ip',
         'user_agent',
         'convertido_em',

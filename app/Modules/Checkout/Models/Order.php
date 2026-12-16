@@ -366,6 +366,23 @@ class Order extends Model
         return $numero;
     }
 
+    /**
+     * Checkout pagamento primeiro (V2, 15/12/2026): pedido pago que ainda não
+     * tem nome, contato e endereço. Enquanto for verdade, nada de NF-e,
+     * etiqueta (Correios, Melhor Envio, J3), separação no KoraSync nem
+     * WhatsApp de confirmação: tudo isso espera CompletarDadosDeEntrega.
+     */
+    public function aguardandoDadosDeEntrega(): bool
+    {
+        return $this->aguardando_dados_entrega_desde !== null;
+    }
+
+    /** Só pedidos com os dados de entrega completos (todo pedido fora da V2 entra). */
+    public function scopeComDadosDeEntrega($query)
+    {
+        return $query->whereNull($query->getModel()->getTable().'.aguardando_dados_entrega_desde');
+    }
+
     public function shouldAutoGenerateInvoice(): bool
     {
         return $this->origin !== self::ORIGIN_TIKTOK_SHOP;
@@ -440,6 +457,14 @@ class Order extends Model
         'utm_term',
         'fbclid',
         'utm_capturado_em',
+        // Checkout pagamento primeiro (V2, 15/12/2026).
+        'checkout_variante',
+        'aguardando_dados_entrega_desde',
+        'dados_entrega_completos_em',
+        'lembretes_dados_entrega',
+        'ultimo_lembrete_dados_em',
+        'diferenca_frete_absorvida',
+        'conta_nova_pagamento_primeiro',
     ];
 
     // IP, navegador e cookies da Meta (2026-10-18): nunca vão para a tela
@@ -489,6 +514,12 @@ class Order extends Model
             'collected_at' => 'datetime',
             'waiting_for_product_at' => 'datetime',
             'waiting_for_product_until' => 'datetime',
+            'aguardando_dados_entrega_desde' => 'datetime',
+            'dados_entrega_completos_em' => 'datetime',
+            'ultimo_lembrete_dados_em' => 'datetime',
+            'lembretes_dados_entrega' => 'integer',
+            'diferenca_frete_absorvida' => 'decimal:2',
+            'conta_nova_pagamento_primeiro' => 'boolean',
         ];
     }
 

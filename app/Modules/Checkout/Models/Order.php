@@ -205,6 +205,8 @@ class Order extends Model
 
     public const ORIGIN_SHEIN = MarketplaceAccount::CHANNEL_SHEIN;
 
+    public const ORIGIN_MAGALU = MarketplaceAccount::CHANNEL_MAGALU;
+
     /**
      * Filtro "Marketplace" da lista de pedidos do admin (pedido do Lira
      * 2026-10-16): fonte única das opções, na chave de canal de métrica de
@@ -218,6 +220,7 @@ class Order extends Model
         self::ORIGIN_MERCADO_LIVRE => 'Mercado Livre',
         self::ORIGIN_TIKTOK_SHOP => 'TikTok Shop',
         self::ORIGIN_AMAZON => 'Amazon',
+        self::ORIGIN_MAGALU => 'Magalu',
         self::SITE_FERRAKORA => 'FerraKora',
         self::SITE_BEAUTYKORA => 'Beauty Kora',
         // Origem real no banco (nota emitida à mão em Notas fiscais > Emitir):

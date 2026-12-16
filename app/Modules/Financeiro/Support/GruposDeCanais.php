@@ -31,6 +31,7 @@ final class GruposDeCanais
             Order::ORIGIN_SHOPEE,
             Order::ORIGIN_TIKTOK_SHOP,
             Order::ORIGIN_AMAZON,
+            Order::ORIGIN_MAGALU,
             Order::ORIGIN_SHEIN,
         ],
         self::ECOMMERCES => [

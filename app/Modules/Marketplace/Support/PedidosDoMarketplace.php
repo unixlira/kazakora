@@ -45,6 +45,7 @@ class PedidosDoMarketplace
         'mercado-livre' => Order::ORIGIN_MERCADO_LIVRE,
         'tiktok-shop' => Order::ORIGIN_TIKTOK_SHOP,
         'amazon' => Order::ORIGIN_AMAZON,
+        'magalu' => Order::ORIGIN_MAGALU,
         'shein' => Order::ORIGIN_SHEIN,
     ];
 
@@ -53,6 +54,7 @@ class PedidosDoMarketplace
         Order::ORIGIN_MERCADO_LIVRE => 'Mercado Livre',
         Order::ORIGIN_TIKTOK_SHOP => 'TikTok Shop',
         Order::ORIGIN_AMAZON => 'Amazon',
+        Order::ORIGIN_MAGALU => 'Magalu',
         Order::ORIGIN_SHEIN => 'Shein',
     ];
 

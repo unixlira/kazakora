@@ -16,6 +16,7 @@ class MarketplaceDriverManager
         MarketplaceAccount::CHANNEL_SHOPEE => ShopeeDriver::class,
         MarketplaceAccount::CHANNEL_TIKTOK_SHOP => TikTokShopDriver::class,
         MarketplaceAccount::CHANNEL_AMAZON => AmazonDriver::class,
+        MarketplaceAccount::CHANNEL_MAGALU => MagaluDriver::class,
     ];
 
     /**

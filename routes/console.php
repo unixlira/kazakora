@@ -31,6 +31,9 @@ Schedule::command('mercadopago:conferir-boletos')->everyThirtyMinutes()->without
 // das 9h às 20h, nunca 2 no mesmo dia, sem desconto. --previa mostra o que falta.
 // Ver docs/carrinho-abandonado.md. Conferir antes com --simular.
 Schedule::command('loja:carrinho-abandonado-sequencia')->everyTenMinutes()->withoutOverlapping(10);
+// Checkout pagamento primeiro (V2, 15/12/2026): pago sem endereço recebe
+// lembrete (e-mail + WhatsApp) aos 15 min, 2 h e 24 h e abre alerta no sino.
+Schedule::command('checkout:lembrar-dados-entrega')->everyFiveMinutes()->withoutOverlapping(10);
 // Pedido do site: rastreio dos Correios (sem webhook) marca enviado/entregue
 // e manda o WhatsApp "saiu para entrega" e "foi entregue" (AcompanharRastreioLoja).
 // Rastreio internacional (dropshipping, 17TRACK, 28/11/2026): reserva do webhook 2x/dia; sem chave não faz nada.

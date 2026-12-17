@@ -968,6 +968,9 @@ class LabelProcessingService
      * imprimiu a folha toda encolhida. Aqui sai só a 1ª página, com o canto
      * de cima à esquerda da folha no canto da página 10x15, sem
      * redimensionar. PDF que não é A4 sai igual.
+     *
+     * 17/12/2026: o código de barras (imagem com máscara) é trocado por
+     * barras vetoriais no grid da térmica 203 dpi; ver trocarBarrasMagalu().
      */
     public function recortarEtiquetaMagaluA4(string $pdfBytes): string
     {
@@ -995,6 +998,7 @@ class LabelProcessingService
 
             $final->AddPage('P', [101.6, 152.4]);
             $final->useTemplate($modelo, 0, 0, $tamanho['width'], $tamanho['height']);
+            $this->trocarBarrasMagalu($final, $pdfBytes);
 
             return $final->Output('S');
         } catch (\Throwable $exception) {
@@ -1004,6 +1008,33 @@ class LabelProcessingService
             return $pdfBytes;
         } finally {
             @unlink($arquivo);
+        }
+    }
+
+    /**
+     * Motivo real (17/12/2026): o código de barras da Magalu vem como imagem
+     * preta com máscara alfa; na térmica de 203 dpi as barras engordam,
+     * grudam e o leitor do galpão não lê. Cobre a imagem de branco e
+     * redesenha o mesmo código (lido do texto da etiqueta) em barras
+     * vetoriais no grid da térmica. Sem achar código ou caixa com certeza,
+     * a etiqueta segue como veio.
+     */
+    private function trocarBarrasMagalu(Fpdi $final, string $pdfBytes): void
+    {
+        try {
+            $achado = CodigoBarrasMagaluPdf::localizar($pdfBytes);
+
+            if (! $achado || ! Code39Termica::codificavel($achado['codigo'])) {
+                \Illuminate\Support\Facades\Log::info('magalu.etiqueta.barras_mantidas', ['motivo' => 'código ou caixa não encontrados']);
+
+                return;
+            }
+
+            if (! Code39Termica::desenharVertical($final, $achado['caixa'], $achado['codigo'])) {
+                \Illuminate\Support\Facades\Log::info('magalu.etiqueta.barras_mantidas', ['motivo' => 'código não cabe', 'codigo' => $achado['codigo']]);
+            }
+        } catch (\Throwable $exception) {
+            \Illuminate\Support\Facades\Log::warning('magalu.etiqueta.barras_falhou', ['message' => $exception->getMessage()]);
         }
     }
 

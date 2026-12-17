@@ -142,6 +142,8 @@ Schedule::command('orders:sync-shopee')->hourlyAt(5);
 Schedule::command('shopee:chat-sync')->everyTwoMinutes()->withoutOverlapping(5);
 // Vigia das notas que a Shopee recusou na alta demanda ("cannot accept invoices yet"): reenvia até aceitar.
 Schedule::command('shopee:vigia-notas')->everyFifteenMinutes()->withoutOverlapping(14);
+// Vigia das notas do Mercado Livre (16/12): envio liberado em invoice_pending sem a nota reenviada deixava o pedido sem etiqueta.
+Schedule::command('mercadolivre:vigia-notas')->everyFifteenMinutes()->withoutOverlapping(14);
 // Vigia de etiquetas (regra do Lira 15/12): etiqueta pronta e nunca impressa (ou com impressão falha) vai para a impressora.
 Schedule::command('etiquetas:vigia')->everyTenMinutes()->withoutOverlapping(9);
 // Recuperação de pedido Shopee aguardando pagamento (1 mensagem por pedido; regras no serviço).

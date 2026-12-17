@@ -29,6 +29,12 @@ class MagaluClient
         return $this->send('post', $path, $body, $services);
     }
 
+    /** @param  array<string, mixed>  $body */
+    public function patch(string $path, array $body = []): array
+    {
+        return $this->send('patch', $path, $body, false);
+    }
+
     /** @param  array<string, mixed>  $data */
     private function send(string $method, string $path, array $data, bool $services): array
     {
@@ -54,6 +60,10 @@ class MagaluClient
         $token = $this->auth->ensureValidToken()->access_token;
         $http = Http::baseUrl(rtrim($base, '/'))->withToken($token)->acceptJson()->timeout(30);
 
-        return $method === 'get' ? $http->get(ltrim($path, '/'), $data) : $http->asJson()->post(ltrim($path, '/'), $data);
+        return match ($method) {
+            'get' => $http->get(ltrim($path, '/'), $data),
+            'patch' => $http->asJson()->patch(ltrim($path, '/'), $data),
+            default => $http->asJson()->post(ltrim($path, '/'), $data),
+        };
     }
 }

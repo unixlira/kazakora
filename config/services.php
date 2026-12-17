@@ -346,6 +346,16 @@ return [
         // MAGALU_SCOPES, ele precisa listar os de catálogo também.
         'scopes' => env('MAGALU_SCOPES', 'open:order-order-seller:read open:order-delivery-seller:read open:order-delivery-seller:write open:order-invoice-seller:read open:order-logistics-seller:read open:order-logistics-seller:write services:conversations-seller:read services:conversations-seller:write open:portfolio-skus-seller:read open:portfolio-skus-seller:write open:portfolio-prices-seller:read open:portfolio-prices-seller:write open:portfolio-stocks-seller:read open:portfolio-stocks-seller:write'),
         // Escopos sem os quais o card de Integrações pede "Reautorizar".
+        // Canal do portfólio (estoque/preço por SKU): o id que a própria API
+        // devolve em GET /seller/v1/portfolios/stocks/{sku}.
+        'portfolio_channel_id' => env('MAGALU_PORTFOLIO_CHANNEL_ID', '9fe0d853-732b-4e4a-a0b0-cff988ed043d'),
+        // Estoque KZ -> Magalu (17/12/2026). Desligado (padrão): só protege,
+        // zerou no KZ zera na Magalu e voltou do zero manda o estoque de
+        // novo; o resto do número anunciado na Magalu fica como está.
+        // Ligado: todo SKU recebe o estoque real do KZ.
+        'sync_estoque_real' => (bool) env('MAGALU_SYNC_ESTOQUE_REAL', false),
+        // Pausa entre chamadas de estoque (rate limit da API).
+        'pausa_ms' => (int) env('MAGALU_PAUSA_MS', 250),
         'product_scopes' => ['open:portfolio-skus-seller:read', 'open:portfolio-skus-seller:write', 'open:portfolio-prices-seller:read', 'open:portfolio-prices-seller:write', 'open:portfolio-stocks-seller:read', 'open:portfolio-stocks-seller:write'],
     ],
 

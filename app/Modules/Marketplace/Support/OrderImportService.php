@@ -23,6 +23,7 @@ use App\Modules\Marketplace\Models\ChannelShipment;
 use App\Modules\Marketplace\Models\MarketplaceAccount;
 use App\Modules\Marketplace\Models\MarketplaceClaim;
 use App\Modules\Marketplace\Models\OrderChannelFee;
+use App\Modules\Marketplace\Models\MarketplaceSkuAlias;
 use App\Modules\Marketplace\Models\ProductChannelListing;
 use App\Notifications\CancelledOrderWithAuthorizedInvoiceNotification;
 use App\Notifications\ProductAutoImportedNotification;
@@ -299,7 +300,8 @@ class OrderImportService
             // mesmo: a rotina marketplace:relink-unmapped-items (a cada
             // 30min) já existe exatamente pra vincular isso depois, e o
             // nome vem do próprio payload do canal.
-            $product = $listing?->product;
+            $product = $listing?->product
+                ?? MarketplaceSkuAlias::produto($channel, $item['external_id']);
 
             $order->items()->create([
                 'product_id' => $product?->id,
@@ -463,7 +465,11 @@ class OrderImportService
                     $listing = (clone $listingQuery)->whereNull('external_model_id')->first();
                 }
 
-                $product = $listing?->product;
+                // SKU de variação cadastrado à parte (MarketplaceSkuAlias,
+                // 17/12/2026): resolve antes do auto-import, sem aviso de
+                // "produto novo".
+                $product = $listing?->product
+                    ?? MarketplaceSkuAlias::produto($channel, $item['external_id']);
                 $autoImported = false;
 
                 // Item de um anúncio que nunca foi trazido pro catálogo

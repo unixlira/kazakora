@@ -5,10 +5,13 @@ namespace App\Modules\Inventory\Support;
 use App\Models\User;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Inventory\Models\StockMovement;
+use App\Modules\Marketplace\Jobs\SyncMagaluStockJob;
+use App\Modules\Marketplace\Support\MagaluEstoqueSync;
 use App\Notifications\OversellDetectedNotification;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Notification;
 
 class StockManager
@@ -67,6 +70,18 @@ class StockManager
         // pelo estoque real, na hora. Removido de propósito — o estoque
         // LOCAL continua sendo debitado normalmente (é isso que este método
         // faz acima), só não empurra mais pra fora pra nenhum canal.
+
+        // Exceção, 17/12/2026: a Magalu recebe estoque, mas só o que protege
+        // (zerou no KZ zera lá; voltou do zero manda de novo) enquanto
+        // services.magalu.sync_estoque_real estiver desligado — ver
+        // MagaluEstoqueSync. Nunca derruba o ajuste local.
+        try {
+            if (MagaluEstoqueSync::deveAvisar($availableBefore, (int) $product->stock) && MagaluEstoqueSync::configurado()) {
+                SyncMagaluStockJob::dispatch($product->id, (int) $availableBefore, (int) $product->stock)->afterCommit();
+            }
+        } catch (\Throwable $exception) {
+            Log::warning('magalu.estoque_disparo_falhou', ['product_id' => $product->id, 'message' => $exception->getMessage()]);
+        }
 
         // Concorrência entre canais (duas vendas quase simultâneas em canais
         // diferentes pro mesmo produto) pode pedir mais do que existe —

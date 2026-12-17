@@ -7,8 +7,10 @@ use App\Modules\Checkout\Models\Order;
 use App\Modules\Fiscal\Models\Invoice;
 use App\Modules\Marketplace\Models\ChannelShipment;
 use App\Modules\Marketplace\Models\MarketplaceAccount;
+use App\Modules\Marketplace\Models\MarketplaceSkuAlias;
 use App\Modules\Marketplace\Models\ProductChannelListing;
 use App\Modules\Marketplace\Support\LabelProcessingService;
+use App\Modules\Marketplace\Support\MagaluEstoqueSync;
 use App\Services\Magalu\Exceptions\MagaluException;
 use App\Services\Magalu\MagaluClient;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -46,9 +48,16 @@ class MagaluDriver extends AbstractMarketplaceDriver
         throw new RuntimeException('Publicação de produto na Magalu ainda não implementada.');
     }
 
+    /** Estoque real do KZ no SKU do anúncio (MagaluEstoqueSync). */
     public function updateStock(Product $product, ProductChannelListing $listing): void
     {
-        throw new RuntimeException('Estoque na Magalu ainda não implementado.');
+        $this->ensureConfigured();
+
+        if (! $listing->external_id) {
+            throw new RuntimeException('Anúncio Magalu sem SKU para atualizar estoque.');
+        }
+
+        app(MagaluEstoqueSync::class)->enviar($listing->external_id, max(0, (int) $product->stock));
     }
 
     public function unpublishProduct(ProductChannelListing $listing): void
@@ -63,6 +72,11 @@ class MagaluDriver extends AbstractMarketplaceDriver
 
         if ($listing) {
             return $listing->product;
+        }
+
+        // SKU de variação cadastrado à parte (ex.: TUYA-INTER-B-3 -> #200).
+        if ($alias = MarketplaceSkuAlias::produto($this->channel(), $externalId)) {
+            return $alias;
         }
 
         $product = Product::query()->whereRaw('UPPER(TRIM(sku)) = ?', [mb_strtoupper(trim($externalId))])->first();

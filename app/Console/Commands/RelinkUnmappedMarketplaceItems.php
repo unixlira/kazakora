@@ -8,6 +8,7 @@ use App\Modules\Marketplace\Support\OrderImportService;
 use App\Modules\Checkout\Models\OrderItem;
 use App\Modules\Fiscal\Jobs\GenerateInvoiceJob;
 use App\Modules\Marketplace\Drivers\MarketplaceDriverManager;
+use App\Modules\Marketplace\Models\MarketplaceSkuAlias;
 use App\Modules\Marketplace\Models\ProductChannelListing;
 use App\Modules\Marketplace\Support\CrossChannelProductImporter;
 use Illuminate\Console\Command;
@@ -97,7 +98,7 @@ class RelinkUnmappedMarketplaceItems extends Command
                 ? (clone $listingQuery)->where('external_model_id', $externalModelId)->first()
                 : (clone $listingQuery)->whereNull('external_model_id')->first();
 
-            $product = $listing?->product;
+            $product = $listing?->product ?? MarketplaceSkuAlias::produto($channel, $externalId);
 
             if (! $product && ! $externalModelId && (clone $listingQuery)->whereNotNull('external_model_id')->exists()) {
                 $this->warn("AMBÍGUO — {$channel}/{$externalId} tem variação e este item não sabe qual (pedido antigo, sem model_id salvo): {$orderRefs}");

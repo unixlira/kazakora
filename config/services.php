@@ -341,8 +341,12 @@ return [
         'id_base_url' => env('MAGALU_ID_BASE_URL', 'https://id.magalu.com'),
         'api_base_url' => env('MAGALU_API_BASE_URL', 'https://api.magalu.com'),
         'services_base_url' => env('MAGALU_SERVICES_BASE_URL', 'https://services.magalu.com'),
-        // Pedidos, entregas, NF-e, etiqueta e chat com o cliente.
-        'scopes' => env('MAGALU_SCOPES', 'open:order-order-seller:read open:order-delivery-seller:read open:order-delivery-seller:write open:order-invoice-seller:read open:order-logistics-seller:read open:order-logistics-seller:write services:conversations-seller:read services:conversations-seller:write'),
+        // Pedidos, entregas, NF-e, etiqueta e chat com o cliente; desde
+        // 17/12/2026 também catálogo (SKU, preço e estoque). Se o .env tiver
+        // MAGALU_SCOPES, ele precisa listar os de catálogo também.
+        'scopes' => env('MAGALU_SCOPES', 'open:order-order-seller:read open:order-delivery-seller:read open:order-delivery-seller:write open:order-invoice-seller:read open:order-logistics-seller:read open:order-logistics-seller:write services:conversations-seller:read services:conversations-seller:write open:portfolio-skus-seller:read open:portfolio-skus-seller:write open:portfolio-prices-seller:read open:portfolio-prices-seller:write open:portfolio-stocks-seller:read open:portfolio-stocks-seller:write'),
+        // Escopos sem os quais o card de Integrações pede "Reautorizar".
+        'product_scopes' => ['open:portfolio-skus-seller:read', 'open:portfolio-skus-seller:write', 'open:portfolio-prices-seller:read', 'open:portfolio-prices-seller:write', 'open:portfolio-stocks-seller:read', 'open:portfolio-stocks-seller:write'],
     ],
 
     // API de Afiliados da Shopee (2026-10-12): única fonte oficial com as

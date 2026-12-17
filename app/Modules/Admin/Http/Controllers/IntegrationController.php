@@ -58,6 +58,16 @@ class IntegrationController extends Controller
             'connectHref' => '/api/amazon/auth',
             'available' => true,
         ],
+        // API direta da Magalu (PRs #1963–#1969, card em 17/12/2026: a
+        // integração existia mas não aparecia aqui). Sem 'Desconectar': o
+        // canal não é tratado em disconnect(); o botão é "Reautorizar".
+        MarketplaceAccount::CHANNEL_MAGALU => [
+            'name' => 'Magalu',
+            'description' => 'API direta da Magalu: pedidos, NF-e, etiqueta e chat com o cliente; com os escopos de catálogo, também produtos, preços e estoque.',
+            'icon' => 'fas fa-cart-shopping',
+            'connectHref' => '/api/magalu/auth',
+            'available' => true,
+        ],
         // Não é um canal de venda — é a ponte pro TikTok Shop (pedido
         // explícito 2026-08-31, ver TikTokShopDriver/BlingAuthService): o
         // vendedor conecta o TikTok Shop uma vez DENTRO do painel do Bling,
@@ -92,6 +102,12 @@ class IntegrationController extends Controller
         $accounts = MarketplaceAccount::query()->get()->keyBy('channel');
         $mercadoLivreToken = $this->mercadoLivreAuth->currentToken();
 
+        // Volta do OAuth da Magalu em kazakora.com (ver MagaluController::voltar):
+        // o flash não atravessa de domínio, o aviso vem pela URL.
+        if ($request->query('magalu') === 'conectada') {
+            $request->session()->now('success', 'Magalu conectada pela API direta.');
+        }
+
         $integrations = collect(self::CATALOG)->map(function (array $meta, string $channel) use ($accounts, $mercadoLivreToken) {
             $account = $accounts->get($channel);
 
@@ -101,6 +117,7 @@ class IntegrationController extends Controller
                 'connected' => $account?->isConnected() ?? false,
                 'connectedAt' => $account?->connected_at,
                 'accountLabel' => $channel === MarketplaceAccount::CHANNEL_MERCADO_LIVRE ? $mercadoLivreToken?->ml_nickname : $account?->seller_id,
+                ...($channel === MarketplaceAccount::CHANNEL_MAGALU ? ['magalu' => $this->magaluDetails($account)] : []),
             ];
         })->values();
 
@@ -108,6 +125,26 @@ class IntegrationController extends Controller
             'integrations' => $integrations,
             'blingTiktokLojaId' => $accounts->get(MarketplaceAccount::CHANNEL_BLING)?->metadata['tiktok_loja_id'] ?? null,
         ]);
+    }
+
+    /**
+     * Detalhes do card da Magalu, lidos da conta salva pelo
+     * MagaluAuthService (marketplace_accounts, channel=magalu).
+     *
+     * @return array<string, mixed>
+     */
+    private function magaluDetails(?MarketplaceAccount $account): array
+    {
+        $granted = preg_split('/[\s,]+/', trim((string) ($account?->metadata['scope'] ?? '')), -1, PREG_SPLIT_NO_EMPTY) ?: [];
+        $missing = array_values(array_diff((array) config('services.magalu.product_scopes', []), $granted));
+
+        return [
+            'tokenExpiresAt' => $account?->token_expires_at?->toIso8601String(),
+            'tokenExpired' => (bool) $account?->token_expires_at?->isPast(),
+            'hasRefreshToken' => filled($account?->refresh_token),
+            'scopes' => $granted,
+            'missingProductScopes' => $account?->isConnected() ? $missing : [],
+        ];
     }
 
     public function disconnect(string $channel): RedirectResponse

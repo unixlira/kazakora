@@ -106,8 +106,12 @@ Route::prefix('mercadolivre')->name('api.mercadolivre.')->group(function () {
 });
 
 // API direta da Magalu (16/12/2026): OAuth do ID Magalu no navegador do admin.
-Route::prefix('magalu')->name('api.magalu.')->middleware(['web', 'auth', 'admin'])->group(function () {
-    Route::get('/auth', [\App\Http\Controllers\Api\MagaluController::class, 'redirectToAuth'])->name('auth');
+Route::prefix('magalu')->name('api.magalu.')->middleware(['web'])->group(function () {
+    Route::get('/auth', [\App\Http\Controllers\Api\MagaluController::class, 'redirectToAuth'])->middleware(['auth', 'admin'])->name('auth');
+    // Volta em kazakora.com (redirect_uri cadastrado), onde o admin logado no
+    // painel.kazakora.com não tem sessão (SESSION_DOMAIN=null): sem login,
+    // como o Melhor Envio. Quem protege é o state de uso único gerado por
+    // /auth (cache, 15 min); sem state válido, recusa.
     Route::get('/callback', [\App\Http\Controllers\Api\MagaluController::class, 'callback'])->name('callback');
 });
 

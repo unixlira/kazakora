@@ -40,6 +40,8 @@ const importShopeeProducts = () => {
     });
 };
 
+const formatDateTime = (iso) => (iso ? new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) : '—');
+
 const disconnect = async (integration) => {
     if (await confirmDelete({
         title: `Desconectar ${integration.name}?`,
@@ -133,8 +135,34 @@ const disconnect = async (integration) => {
                     </p>
                 </div>
 
+                <div v-if="integration.channel === 'magalu' && integration.magalu" class="mt-3 space-y-2 text-xs" data-testid="magalu-detalhes">
+                    <p v-if="integration.connected" class="text-slate-400">
+                        Token {{ integration.magalu.tokenExpired ? 'venceu em' : 'vale até' }} {{ formatDateTime(integration.magalu.tokenExpiresAt) }}
+                        <span v-if="integration.magalu.hasRefreshToken">(renova sozinho antes de cada chamada)</span>
+                        <span v-else class="text-error">(sem refresh token: clique em Reautorizar)</span>
+                    </p>
+                    <div v-if="integration.connected">
+                        <p class="mb-1 font-medium text-slate-500 dark:text-slate-400">Escopos autorizados</p>
+                        <div v-if="integration.magalu.scopes.length" class="flex flex-wrap gap-1">
+                            <span v-for="scope in integration.magalu.scopes" :key="scope"
+                                class="rounded bg-lightprimary px-1.5 py-0.5 font-mono text-[11px] text-primary">{{ scope }}</span>
+                        </div>
+                        <p v-else class="text-slate-400">A Magalu não informou os escopos deste token.</p>
+                    </div>
+                    <div v-if="integration.magalu.missingProductScopes.length"
+                        class="rounded-lg border border-warning bg-warning/10 p-2.5 text-warning" data-testid="magalu-aviso-escopos">
+                        <p class="font-medium">Para cadastrar produtos, preços e estoque, clique em Reautorizar.</p>
+                        <p class="mt-1">Faltam: {{ integration.magalu.missingProductScopes.join(', ') }}</p>
+                    </div>
+                </div>
+
                 <div class="mt-4">
-                    <a v-if="!integration.connected && integration.available" :href="integration.connectHref"
+                    <a v-if="integration.channel === 'magalu' && integration.available" :href="integration.connectHref"
+                        :class="integration.connected ? 'border border-primary text-primary hover:bg-lightprimary' : 'bg-primary text-white hover:bg-primary-emphasis'"
+                        class="inline-flex w-full items-center justify-center rounded-lg px-4 py-2 text-sm font-medium">
+                        {{ integration.connected ? 'Reautorizar' : 'Conectar' }}
+                    </a>
+                    <a v-else-if="!integration.connected && integration.available" :href="integration.connectHref"
                         class="inline-flex w-full items-center justify-center rounded-lg bg-primary px-4 py-2 text-sm font-medium text-white hover:bg-primary-emphasis">
                         Conectar
                     </a>

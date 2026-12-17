@@ -41,6 +41,11 @@ export const MARKETPLACES = [
     },
     {
         key: 'mercado_livre',
+        // Clássico e Premium são o mesmo card, uma aba por tipo de anúncio
+        // (pedido do Lira em 17/12/2026).
+        group: 'mercado_livre',
+        groupLabel: 'Mercado Livre',
+        tab: 'Clássico',
         label: 'Mercado Livre Clássico',
         sublabel: 'Sem parcelamento sem juros',
         // A marca real do Mercado Livre é justamente um aperto de mãos
@@ -67,6 +72,9 @@ export const MARKETPLACES = [
     },
     {
         key: 'mercado_livre_premium',
+        group: 'mercado_livre',
+        groupLabel: 'Mercado Livre',
+        tab: 'Premium',
         label: 'Mercado Livre Premium',
         sublabel: 'Parcelamento sem juros · maioria dos anúncios da loja',
         icon: 'fas fa-handshake',
@@ -184,7 +192,9 @@ export const MARKETPLACES = [
  * preço final, que é justamente o que estamos calculando — poucas
  * iterações bastam pois a função é monótona e limitada.
  */
-export function computePricing(marketplace, { cost, marginPct, taxPct = 0, freight = 0, commissionPctOverride = null }) {
+export function computePricing(marketplace, { cost: productCost, marginPct, taxPct = 0, freight = 0, packaging = 0, commissionPctOverride = null }) {
+    // Embalagem entra como custo do produto.
+    const cost = productCost + packaging;
     const margin = marginPct / 100;
     const tax = taxPct / 100;
 
@@ -220,6 +230,7 @@ export function computePricing(marketplace, { cost, marginPct, taxPct = 0, freig
     return {
         invalid: false,
         price,
+        cost,
         pct,
         fixed,
         commissionValue,

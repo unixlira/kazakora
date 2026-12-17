@@ -1,9 +1,16 @@
 /**
  * Precificação da Magalu (pedido do Lira em 16 e 17/12/2026).
  *
- * Regra do Lira: o preço sugerido garante 25% de lucro líquido depois de
- * todas as taxas da Magalu, do imposto e do custo; o preço "de" fica no
- * máximo 55% acima do sugerido, para dar desconto depois sem exagero.
+ * Regra do Lira: o preço sugerido garante a margem-alvo depois de todas as
+ * taxas da Magalu e do custo; o preço "de" fica no máximo 55% acima do
+ * sugerido, para dar desconto depois sem exagero.
+ *
+ * Margem por estágio (17/12/2026): "começar ganhando menos, rankear o
+ * anúncio e depois aumentar". O padrão é o Lançamento (18%) com o imposto
+ * DENTRO da margem: dos 18% que sobram saem o DAS e o lucro, então
+ *   preço = (custo + tarifa + frete) / (1 - comissão - margem)
+ * e o lucro final é margem - DAS. Com `impostoDentroDaMargem: false` vale a
+ * conta antiga: a margem é lucro líquido depois do DAS.
  *
  * Fontes (conferidas em 17/12/2026):
  * - Comissão: 18% é a referência da própria Magalu ("a taxa de comissão caiu
@@ -27,7 +34,11 @@
  * duas abas do card são essas.
  */
 
+// Meta antiga (lucro líquido depois do DAS); hoje é o estágio "Maduro".
 export const MAGALU_META_LUCRO_PCT = 25;
+// Padrão da Magalu desde 17/12/2026: estágio Lançamento, imposto dentro da margem.
+export const MAGALU_MARGEM_PADRAO_PCT = 18;
+export const MAGALU_IMPOSTO_DENTRO_PADRAO = true;
 export const MAGALU_TETO_PRECO_DE_PCT = 55;
 export const MAGALU_COMISSAO_PADRAO_PCT = 18;
 export const MAGALU_TARIFA_PADRAO = 5;
@@ -125,13 +136,18 @@ export function vendaMagalu(preco, {
     pesoKg = 0,
     modalidade = 'coleta',
     descontoNivelServico = false,
-    metaPct = MAGALU_META_LUCRO_PCT,
+    metaPct = MAGALU_MARGEM_PADRAO_PCT,
+    impostoDentroDaMargem = MAGALU_IMPOSTO_DENTRO_PADRAO,
 } = {}) {
     const comissao = centavos(preco * (comissaoPct / 100));
     const frete = freteMagalu(preco, { pesoKg, modalidade, descontoNivelServico });
     const imposto = centavos(preco * (impostoPct / 100));
     const lucro = centavos(preco - comissao - tarifa - frete - imposto - custo - embalagem);
     const lucroPct = preco > 0 ? (lucro / preco) * 100 : 0;
+    // O que sobra para o Lira: com o imposto dentro, DAS + lucro; senão, só o lucro.
+    const margem = impostoDentroDaMargem ? centavos(lucro + imposto) : lucro;
+    const margemPct = preco > 0 ? (margem / preco) * 100 : 0;
+    const porcento = (valor) => (preco > 0 ? (valor / preco) * 100 : 0);
 
     return {
         preco: centavos(preco),
@@ -141,20 +157,37 @@ export function vendaMagalu(preco, {
         tarifa,
         frete,
         imposto,
+        impostoPct,
         custo: centavos(custo + embalagem),
         lucro,
         lucroPct,
-        abaixoDaMeta: lucroPct < metaPct - 1e-9,
+        margem,
+        margemPct,
+        metaPct,
+        impostoDentroDaMargem,
+        // Cada parcela em % do preço, para a decomposição na tela.
+        pcts: {
+            custo: porcento(custo + embalagem),
+            comissao: porcento(comissao),
+            tarifa: porcento(tarifa),
+            frete: porcento(frete),
+            imposto: porcento(imposto),
+            lucro: lucroPct,
+        },
+        abaixoDaMeta: margemPct < metaPct - 1e-9,
     };
 }
 
 /**
- * Preço sugerido: o menor preço (em centavos) que deixa `metaPct` de lucro
- * líquido. Resolve faixa por faixa — o frete muda de regra em R$ 79 e em
- * R$ 199, então a conta só vale se o preço achado cair na própria faixa.
+ * Preço sugerido: o menor preço (em centavos) que deixa `metaPct` de margem.
+ * Resolve faixa por faixa — o frete muda de regra em R$ 79 e em R$ 199,
+ * então a conta só vale se o preço achado cair na própria faixa.
  *
  *   faixa 1: P = (custo + embalagem + tarifa) / (1 - comissão - imposto - frete% - meta)
  *   faixas 2 e 3: P = (custo + embalagem + tarifa + frete da tabela) / (1 - comissão - imposto - meta)
+ *
+ * Com o imposto dentro da margem (padrão), o "imposto" sai do denominador:
+ * ele é pago de dentro da meta.
  *
  * Preço "de" = sugerido x (1 + 55%), arredondado para baixo no centavo.
  */
@@ -165,15 +198,17 @@ export function precificarMagalu(opcoes = {}) {
         impostoPct = 0,
         comissaoPct = MAGALU_COMISSAO_PADRAO_PCT,
         tarifa = MAGALU_TARIFA_PADRAO,
-        metaPct = MAGALU_META_LUCRO_PCT,
+        metaPct = MAGALU_MARGEM_PADRAO_PCT,
+        impostoDentroDaMargem = MAGALU_IMPOSTO_DENTRO_PADRAO,
         tetoPrecoDePct = MAGALU_TETO_PRECO_DE_PCT,
     } = opcoes;
 
     const base = custo + embalagem + tarifa;
+    const impostoNoDenominador = impostoDentroDaMargem ? 0 : impostoPct;
 
     for (const faixa of [1, 2, 3]) {
         const regra = regraDeFrete(faixa, opcoes);
-        const denominador = 1 - (comissaoPct + impostoPct + regra.pct + metaPct) / 100;
+        const denominador = 1 - (comissaoPct + impostoNoDenominador + regra.pct + metaPct) / 100;
 
         if (denominador <= 0.01) continue;
 

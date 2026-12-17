@@ -37,4 +37,21 @@ class MagaluPrecificacaoFrenteTest extends TestCase
         $this->assertStringContainsString('precificarMagalu(opcoes.value)', $card);
         $this->assertSame(2, substr_count($taxas, "group: 'mercado_livre'"));
     }
+
+    public function test_margem_por_estagio_e_imposto_dentro_na_tela(): void
+    {
+        $tela = file_get_contents(resource_path('js/Modules/Admin/PricingCalculator/Index.vue'));
+        $card = file_get_contents(resource_path('js/Modules/Admin/PricingCalculator/MagaluCard.vue'));
+
+        // Magalu: margem livre com atalhos de estágio e imposto dentro ligado por padrão.
+        $this->assertStringContainsString('v-for="estagio in MARGIN_STAGES"', $card);
+        $this->assertStringContainsString('const impostoDentro = ref(MAGALU_IMPOSTO_DENTRO_PADRAO);', $card);
+        $this->assertStringContainsString('impostoDentroDaMargem: impostoDentro.value', $card);
+        $this->assertStringContainsString('data-magalu="decomposicao"', $card);
+
+        // Demais canais: mesmos estágios, mas o imposto dentro começa desligado.
+        $this->assertStringContainsString('v-for="stage in MARGIN_STAGES"', $tela);
+        $this->assertStringContainsString('const taxInsideMargin = ref(false);', $tela);
+        $this->assertStringContainsString('const marginPct = ref(30);', $tela);
+    }
 }

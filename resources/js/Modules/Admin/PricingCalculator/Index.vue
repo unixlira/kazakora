@@ -3,7 +3,7 @@ import AdminLayout from '@/Shared/Layouts/AdminLayout.vue';
 import FieldTooltip from '@/Shared/Components/FieldTooltip.vue';
 import { Head } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
-import { MARKETPLACES, computePricing } from '@/Shared/marketplaceFees';
+import { MARGIN_STAGES, MARKETPLACES, computePricing } from '@/Shared/marketplaceFees';
 import MagaluCard from './MagaluCard.vue';
 
 const props = defineProps({
@@ -31,6 +31,9 @@ const overrides = ref({});
 const expandedKey = ref(null);
 
 const marginPresets = [15, 20, 30, 40, 50];
+// Imposto dentro da margem (regra do Lira, 17/12/2026): desligado por padrão
+// nos demais canais; a Magalu tem o próprio controle no card, ligado.
+const taxInsideMargin = ref(false);
 
 const productQuery = ref('');
 const showSuggestions = ref(false);
@@ -72,6 +75,7 @@ const results = computed(() =>
             freight: freightNum.value,
             packaging: packagingNum.value,
             commissionPctOverride: overrides.value[marketplace.key] ?? null,
+            taxInsideMargin: taxInsideMargin.value,
         }),
     })),
 );
@@ -215,6 +219,26 @@ const setOverride = (key, value) => {
                             {{ preset }}%
                         </button>
                     </div>
+                    <!-- Estágios: começar ganhando menos para rankear e subir depois -->
+                    <div class="mt-2 flex flex-wrap items-center gap-2">
+                        <span class="text-[11px] font-medium uppercase text-slate-400">Estágio</span>
+                        <button
+                            v-for="stage in MARGIN_STAGES"
+                            :key="stage.key"
+                            type="button"
+                            class="rounded-full border px-3 py-1 text-xs font-medium transition-colors"
+                            :class="Number(marginPct) === stage.pct
+                                ? 'border-primary bg-primary text-white'
+                                : 'border-slate-300 text-slate-500 hover:border-primary hover:text-primary dark:border-slate-600'"
+                            @click="marginPct = stage.pct"
+                        >
+                            {{ stage.label }} {{ stage.pct }}%
+                        </button>
+                    </div>
+                    <label class="mt-2 flex items-center gap-2 text-xs text-slate-500">
+                        <input v-model="taxInsideMargin" type="checkbox" class="rounded">
+                        Imposto dentro da margem (o imposto sai da margem; lucro = margem − imposto)
+                    </label>
                 </div>
             </div>
 
@@ -358,7 +382,7 @@ const setOverride = (key, value) => {
                         </div>
 
                         <div class="mt-3 flex items-center justify-between border-t pt-3" :style="{ borderColor: marketplace.theme.chipBg }">
-                            <span class="text-xs font-medium opacity-80">Lucro líquido</span>
+                            <span class="text-xs font-medium opacity-80">Lucro líquido{{ taxInsideMargin && taxNum > 0 ? ' (depois do imposto)' : '' }}</span>
                             <span class="text-lg font-bold" :style="{ color: marketplace.theme.accent }">
                                 {{ formatPrice(result.profit) }}
                             </span>

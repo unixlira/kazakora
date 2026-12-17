@@ -19,6 +19,17 @@
 const STRIPE_PCT = 3.99;
 const STRIPE_FIXED = 0.39;
 
+/**
+ * Estágios de margem (pedido do Lira em 17/12/2026): começar ganhando menos
+ * para o anúncio rankear e depois subir. Os botões só preenchem o campo de
+ * margem, que continua aceitando qualquer porcentagem.
+ */
+export const MARGIN_STAGES = [
+    { key: 'lancamento', label: 'Lançamento', pct: 18 },
+    { key: 'crescimento', label: 'Crescimento', pct: 22 },
+    { key: 'maduro', label: 'Maduro', pct: 25 },
+];
+
 export const MARKETPLACES = [
     {
         key: 'site',
@@ -187,26 +198,33 @@ export const MARKETPLACES = [
  *
  * Fórmula: P = (custo + taxa_fixa + frete) / (1 - comissão% - imposto% - margem%)
  *
+ * Com `taxInsideMargin` (imposto dentro da margem, regra do Lira de
+ * 17/12/2026) o imposto sai do denominador — ele é pago de dentro da margem:
+ *   P = (custo + taxa_fixa + frete) / (1 - comissão% - margem%)
+ * e o lucro final fica margem - imposto. Desligado (padrão) nada muda.
+ *
  * Para marketplaces com taxa por faixa de preço (Mercado Livre, Shopee,
  * TikTok Shop) o resultado é resolvido por ponto fixo: a faixa depende do
  * preço final, que é justamente o que estamos calculando — poucas
  * iterações bastam pois a função é monótona e limitada.
  */
-export function computePricing(marketplace, { cost: productCost, marginPct, taxPct = 0, freight = 0, packaging = 0, commissionPctOverride = null }) {
+export function computePricing(marketplace, { cost: productCost, marginPct, taxPct = 0, freight = 0, packaging = 0, commissionPctOverride = null, taxInsideMargin = false }) {
     // Embalagem entra como custo do produto.
     const cost = productCost + packaging;
     const margin = marginPct / 100;
     const tax = taxPct / 100;
+    // Parcela do imposto que entra no denominador (zero quando é paga de dentro da margem).
+    const taxInDenominator = taxInsideMargin ? 0 : tax;
 
     let pct = commissionPctOverride ?? marketplace.defaultCommissionPct;
     let fixed = marketplace.defaultFixedFee;
-    let price = (cost + fixed + freight) / Math.max(0.01, 1 - pct / 100 - tax - margin);
+    let price = (cost + fixed + freight) / Math.max(0.01, 1 - pct / 100 - taxInDenominator - margin);
 
     for (let i = 0; i < 6; i++) {
         const resolved = marketplace.resolveFee(price, commissionPctOverride ?? marketplace.defaultCommissionPct);
         const nextPct = commissionPctOverride ?? resolved.pct;
         const nextFixed = resolved.fixed;
-        const denominator = 1 - nextPct / 100 - tax - margin;
+        const denominator = 1 - nextPct / 100 - taxInDenominator - margin;
 
         if (denominator <= 0.01) {
             return { invalid: true, pct: nextPct, fixed: nextFixed };
@@ -238,5 +256,6 @@ export function computePricing(marketplace, { cost: productCost, marginPct, taxP
         netReceived,
         profit,
         realMarginPct: price > 0 ? (profit / price) * 100 : 0,
+        taxInsideMargin,
     };
 }

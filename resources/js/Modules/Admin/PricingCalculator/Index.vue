@@ -4,19 +4,29 @@ import FieldTooltip from '@/Shared/Components/FieldTooltip.vue';
 import { Head } from '@inertiajs/vue3';
 import { computed, ref } from 'vue';
 import { MARKETPLACES, computePricing } from '@/Shared/marketplaceFees';
+import MagaluCard from './MagaluCard.vue';
 
 const props = defineProps({
     products: {
         type: Array,
         default: () => [],
     },
+    // DAS do Simples da loja (config loja.simples.aliquota), já vem preenchido.
+    aliquotaImposto: {
+        type: Number,
+        default: 0,
+    },
 });
 
 const cost = ref('');
 const marginPct = ref(30);
 const showAdvanced = ref(false);
-const taxPct = ref(0);
+const taxPct = ref(props.aliquotaImposto);
 const freight = ref(0);
+const packaging = ref(0);
+const selectedProduct = ref(null);
+// Aba ativa dos cards com mais de um tipo de anúncio (Mercado Livre).
+const activeTab = ref({});
 const overrides = ref({});
 const expandedKey = ref(null);
 
@@ -40,6 +50,7 @@ const pickProduct = (product) => {
     if (product.cost_price != null) {
         cost.value = product.cost_price;
     }
+    selectedProduct.value = product;
     productQuery.value = `${product.name} — ${product.sku}`;
     showSuggestions.value = false;
 };
@@ -48,6 +59,7 @@ const costNum = computed(() => Number(cost.value) || 0);
 const marginNum = computed(() => Number(marginPct.value) || 0);
 const taxNum = computed(() => Number(taxPct.value) || 0);
 const freightNum = computed(() => Number(freight.value) || 0);
+const packagingNum = computed(() => Number(packaging.value) || 0);
 const hasCost = computed(() => costNum.value > 0);
 
 const results = computed(() =>
@@ -58,10 +70,38 @@ const results = computed(() =>
             marginPct: marginNum.value,
             taxPct: taxNum.value,
             freight: freightNum.value,
+            packaging: packagingNum.value,
             commissionPctOverride: overrides.value[marketplace.key] ?? null,
         }),
     })),
 );
+
+// Clássico e Premium do Mercado Livre viram um card só, com uma aba por tipo
+// de anúncio (pedido do Lira em 17/12/2026). Os demais canais seguem um card cada.
+const cards = computed(() => {
+    const list = [];
+    const byGroup = {};
+    for (const item of results.value) {
+        const group = item.marketplace.group;
+        if (!group) {
+            list.push({ key: item.marketplace.key, entries: [item] });
+            continue;
+        }
+        if (!byGroup[group]) {
+            byGroup[group] = { key: group, label: item.marketplace.groupLabel, entries: [] };
+            list.push(byGroup[group]);
+        }
+        byGroup[group].entries.push(item);
+    }
+    return list;
+});
+
+const currentEntry = (card) =>
+    card.entries.find((e) => e.marketplace.key === activeTab.value[card.key]) ?? card.entries[0];
+
+const setTab = (card, key) => {
+    activeTab.value = { ...activeTab.value, [card.key]: key };
+};
 
 const bestKey = computed(() => {
     if (!hasCost.value) return null;
@@ -184,10 +224,10 @@ const setOverride = (key, value) => {
                 @click="showAdvanced = !showAdvanced"
             >
                 <i class="fas" :class="showAdvanced ? 'fa-chevron-up' : 'fa-chevron-down'"></i>
-                Mais opções (frete e imposto)
+                Mais opções (frete, embalagem e imposto)
             </button>
 
-            <div v-if="showAdvanced" class="mt-3 grid grid-cols-1 gap-4 border-t border-slate-100 pt-4 sm:grid-cols-2 dark:border-slate-700">
+            <div v-if="showAdvanced" class="mt-3 grid grid-cols-1 gap-4 border-t border-slate-100 pt-4 sm:grid-cols-3 dark:border-slate-700">
                 <div>
                     <label for="freight" class="block text-xs font-medium uppercase text-slate-400">Frete que você paga (R$)</label>
                     <input
@@ -196,9 +236,16 @@ const setOverride = (key, value) => {
                     >
                 </div>
                 <div>
+                    <label for="packaging" class="block text-xs font-medium uppercase text-slate-400">Embalagem por venda (R$)</label>
+                    <input
+                        id="packaging" v-model="packaging" type="number" step="0.01" min="0" placeholder="0,00"
+                        class="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 dark:border-slate-600 dark:bg-slate-900"
+                    >
+                </div>
+                <div>
                     <label for="tax" class="block text-xs font-medium uppercase text-slate-400">
                         Imposto sobre a venda (%)
-                        <FieldTooltip text="Ex.: alíquota efetiva do Simples Nacional. Deixe em 0 se não quiser considerar imposto no cálculo." />
+                        <FieldTooltip text="Já vem com a alíquota do DAS da loja (Simples Nacional). Deixe em 0 se não quiser considerar imposto no cálculo." />
                     </label>
                     <input
                         id="tax" v-model="taxPct" type="number" step="0.01" min="0" max="50" placeholder="0"
@@ -214,8 +261,9 @@ const setOverride = (key, value) => {
 
         <!-- Cards por marketplace -->
         <div class="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3">
+            <template v-for="card in cards" :key="card.key">
             <div
-                v-for="{ marketplace, result } in results"
+                v-for="{ marketplace, result } in [currentEntry(card)]"
                 :key="marketplace.key"
                 class="relative flex flex-col overflow-hidden rounded-2xl shadow-lg transition-transform hover:-translate-y-0.5"
                 :style="{ background: marketplace.theme.cardBg, color: marketplace.theme.fg }"
@@ -240,9 +288,30 @@ const setOverride = (key, value) => {
                             <i v-else :class="marketplace.icon"></i>
                         </span>
                         <div class="min-w-0">
-                            <p class="truncate text-sm font-bold">{{ marketplace.label }}</p>
+                            <p class="truncate text-sm font-bold">{{ card.label ?? marketplace.label }}</p>
                             <p class="truncate text-[11px] opacity-70">{{ marketplace.sublabel }}</p>
                         </div>
+                    </div>
+
+                    <!-- Uma aba por tipo de anúncio -->
+                    <div
+                        v-if="card.entries.length > 1"
+                        class="mt-3 flex rounded-lg p-0.5 text-[11px] font-semibold"
+                        :style="{ background: marketplace.theme.chipBg }"
+                        role="tablist"
+                    >
+                        <button
+                            v-for="entry in card.entries"
+                            :key="entry.marketplace.key"
+                            type="button"
+                            role="tab"
+                            :aria-selected="entry.marketplace.key === marketplace.key"
+                            class="flex-1 rounded-md px-2 py-1 transition-colors"
+                            :class="entry.marketplace.key === marketplace.key ? 'bg-white shadow' : 'opacity-70 hover:opacity-100'"
+                            @click="setTab(card, entry.marketplace.key)"
+                        >
+                            {{ entry.marketplace.tab }}
+                        </button>
                     </div>
 
                     <span
@@ -332,6 +401,16 @@ const setOverride = (key, value) => {
                     </p>
                 </div>
             </div>
+
+            <!-- Magalu logo depois do Mercado Livre -->
+            <MagaluCard
+                v-if="card.key === 'mercado_livre'"
+                :cost="costNum"
+                :packaging="packagingNum"
+                :tax-pct="taxNum"
+                :product="selectedProduct"
+            />
+            </template>
         </div>
     </AdminLayout>
 </template>

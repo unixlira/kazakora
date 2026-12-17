@@ -13,6 +13,7 @@ use App\Modules\Marketplace\Models\MarketplaceSkuAlias;
 use App\Modules\Marketplace\Models\ProductChannelListing;
 use App\Modules\Marketplace\Support\MagaluEstoqueSync;
 use App\Modules\Marketplace\Support\OrderImportService;
+use App\Services\Magalu\Exceptions\MagaluException;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Request;
 use Illuminate\Support\Facades\Http;
@@ -183,5 +184,20 @@ class MagaluEstoqueEVariacoesTest extends TestCase
         app(MagaluEstoqueSync::class)->enviar('TUYA-INTER-B-3', 7);
 
         Http::assertSent(fn (Request $r) => $r->method() === 'PATCH' && $r['quantity'] === 7);
+    }
+
+    public function test_patch_409_com_a_mesma_quantidade_nao_e_erro(): void
+    {
+        $this->conectar();
+        Http::preventStrayRequests();
+        Http::fake(fn (Request $r) => match ($r->method()) {
+            'GET' => Http::response(['results' => [['type' => 'AVAILABLE', 'quantity' => 0]]]),
+            default => Http::response(['message' => 'Stock cannot be saved because it already exists'], 409),
+        });
+
+        app(MagaluEstoqueSync::class)->enviar('TUYA-INTER-B-3', 0);
+
+        $this->expectException(MagaluException::class);
+        app(MagaluEstoqueSync::class)->enviar('TUYA-INTER-B-3', 5);
     }
 }

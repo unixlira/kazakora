@@ -147,7 +147,17 @@ class MagaluEstoqueSync
                 throw $e;
             }
 
-            $this->chamar(fn () => $this->client->patch($caminho, $corpo));
+            try {
+                $this->chamar(fn () => $this->client->patch($caminho, $corpo));
+            } catch (MagaluException $e) {
+                // Conferido em produção 17/12: PATCH com a MESMA quantidade
+                // que já está lá volta 409 ("already exists"). Nada a fazer.
+                if ($e->getCode() !== 409 || $this->quantidadeNaMagalu($sku) !== max(0, $quantidade)) {
+                    throw $e;
+                }
+
+                return;
+            }
         }
 
         Log::info('magalu.estoque_enviado', ['sku' => $sku, 'quantidade' => $quantidade]);

@@ -56,7 +56,9 @@ class NoticiaDoProduto
         $assunto = self::assunto($numero);
         $nome = self::nomeCurto($produto);
 
-        if ($produto && $this->gemini->isConfigured()) {
+        // 20/12/2026 (Lira): Gemini desligado na sequência do carrinho para economizar a API;
+        // vai direto para o texto de reserva. Para religar: CARRINHO_NOTICIA_GEMINI=true.
+        if ($produto && config('services.gemini.carrinho_noticia') && $this->gemini->isConfigured()) {
             try {
                 $texto = $this->gemini->generate(
                     (string) config('services.gemini.chat_model'),

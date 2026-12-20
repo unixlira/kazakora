@@ -314,7 +314,7 @@ class SequenciaCarrinhoAbandonadoTest extends TestCase
         }
 
         // Gemini respondeu com desconto: descarta e usa a reserva.
-        config(['services.gemini.api_key' => 'chave-teste']);
+        config(['services.gemini.api_key' => 'chave-teste', 'services.gemini.carrinho_noticia' => true]);
         Http::fake(['generativelanguage.googleapis.com/*' => Http::sequence()
             ->push(['candidates' => [['content' => ['parts' => [['text' => 'Aproveite 10% de desconto com o cupom VOLTA!']]]]]])
             ->push(['candidates' => [['content' => ['parts' => [['text' => "Separe os itens por tipo antes de\nguardar: fica mais fácil achar tudo."]]]]]]),

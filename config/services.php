@@ -638,6 +638,8 @@ return [
         'fallback_models' => array_filter(array_map('trim', explode(',', (string) env('GEMINI_FALLBACK_MODELS', 'gemini-flash-latest,gemini-flash-lite-latest')))),
         'retry_delay_ms' => (int) env('GEMINI_RETRY_DELAY_MS', 1500),
         'timeout' => (int) env('GEMINI_TIMEOUT', 30),
+        // 20/12/2026 (Lira): notícia do produto no e-mail de carrinho sem Gemini (economia).
+        'carrinho_noticia' => (bool) env('CARRINHO_NOTICIA_GEMINI', false),
     ],
 
     // Pra quem manda o e-mail de fechamento quinzenal do Mercado Envios

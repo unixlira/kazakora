@@ -404,7 +404,8 @@ Schedule::command('invoices:sync-bling --dias=60 --so-nao-autorizadas')->dailyAt
 // Conteúdo do anúncio da página do produto (pedido 2026-10-09): benefícios e
 // descrição em blocos gerados pelo Gemini (regra própria se ele falhar), só
 // pra produto ativo novo ou que mudou — lote pequeno pra não estourar cota.
-Schedule::command('produtos:gerar-conteudo-anuncio --limite=10')->cron('7,21,37,51 * * * *')->withoutOverlapping(30);
+// DESLIGADO 20/12/2026 (Lira): economia da API do Gemini; o conteúdo já gerado continua na página.
+// Schedule::command('produtos:gerar-conteudo-anuncio --limite=10')->cron('7,21,37,51 * * * *')->withoutOverlapping(30);
 
 // Métricas do Horizon (gráficos de vazão e tempo das filas), 2026-10-11.
 Schedule::command('horizon:snapshot')->everyFiveMinutes();
@@ -444,7 +445,8 @@ Schedule::command('loja:vigiar-coletas')->hourlyAt(47)->withoutOverlapping(10);
 // Beauty Kora (2026-10-12): pedido pago no checkout da Hostinger vira
 // "pago" aqui. Sem token configurado o comando só avisa e sai.
 Schedule::command('beautykora:conciliar-pagamentos')->everyFiveMinutes()->withoutOverlapping(10);
-Schedule::command('beautykora:gerar-conteudo')->hourlyAt(27)->withoutOverlapping(30);
+// DESLIGADO 20/12/2026 (Lira): economia da API do Gemini.
+// Schedule::command('beautykora:gerar-conteudo')->hourlyAt(27)->withoutOverlapping(30);
 
 // Diagnóstico do Cauê (Shopee) e do Diego (Mercado Livre) no dashboard
 // (2026-10-11): só leitura das APIs, a cada 3 h.

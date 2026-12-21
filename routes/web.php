@@ -22,6 +22,7 @@ use App\Modules\Admin\Http\Controllers\DigitalMarketingController;
 use App\Modules\Admin\Http\Controllers\PdfEscolhidoController;
 use App\Modules\Admin\Http\Controllers\OportunidadesKazakoraController;
 use App\Modules\Admin\Http\Controllers\PdfOpportunityController;
+use App\Modules\Admin\Http\Controllers\LowTicketOfertaController;
 use App\Modules\Admin\Http\Controllers\FinancialDashboardController;
 use App\Http\Controllers\Api\DashboardAgentController;
 use App\Modules\Admin\Http\Controllers\IntegrationController;
@@ -919,6 +920,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
             ->middleware('throttle:4,1')
             ->name('paginas-de-conversao.atualizar');
         Route::get('pdf-oportunidades', [PdfOpportunityController::class, 'index'])->name('pdf-oportunidades');
+        // Montar oferta low ticket (2026-12-21): checklist da página, funil do korachekout e campanha de teste.
+        Route::get('pdf-oportunidades/montar-oferta', [LowTicketOfertaController::class, 'montar'])->middleware('throttle:30,1')->name('pdf-oportunidades.montar');
         Route::get('pdf-oportunidades/{oferta}', [PdfOpportunityController::class, 'show'])->whereNumber('oferta')->name('pdf-oportunidades.ver');
         // PDFs Escolhidos (2026-11-18): o botão Clonar copia a oferta, os criativos, o plano de ação e o prompt do entregável.
         Route::post('pdf-oportunidades/{oferta}/clonar', [PdfEscolhidoController::class, 'clonar'])->whereNumber('oferta')->middleware('throttle:30,1')->name('pdf-oportunidades.clonar');

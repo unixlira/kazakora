@@ -861,4 +861,13 @@ return [
         'readonly_password' => env('BUNNY_STORAGE_READONLY_PASSWORD'),
     ],
 
+
+    // Montar oferta low ticket (2026-12-21): o admin lê o catálogo do korachekout (só leitura, outro
+    // sistema no mesmo servidor) e confere páginas de vendas nossas. Só estes domínios são baixados.
+    'korachekout' => [
+        'caminho' => env('KORACHEKOUT_PATH', '/var/www/korachekout'),
+        'paginas_permitidas' => array_filter(array_map('trim', explode(',', (string) env('RADAR_PAGINAS_PERMITIDAS', 'digitalmktseller.com,korachekout.com,kazakora.com')))),
+        // Cotação usada só para mostrar o corte da campanha em reais (3 × preço de entrada).
+        'cotacao_usd_brl' => (float) env('RADAR_COTACAO_USD_BRL', 5.6),
+    ],
 ];

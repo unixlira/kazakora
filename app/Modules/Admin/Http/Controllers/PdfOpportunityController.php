@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Modules\Admin\Models\PdfEscolhido;
 use App\Modules\Admin\Models\PdfOferta;
 use App\Modules\Admin\Models\PdfOfertaAnuncio;
+use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -16,22 +17,43 @@ use Inertia\Response;
  * (coletor do Homer + `pdf-oportunidades:importar`). Antes a tela era um
  * ranking por "sinais públicos e proxy" (PdfOpportunityResearchService, que
  * continua alimentando o Mkt Digital).
+ *
+ * Desde 2026-12-21 são duas listas (?radar=): "Low ticket Latam" (padrão;
+ * infoproduto de US$ 1–30 em espanhol, ordenado pela pontuação de escala de
+ * PdfOferta::pontuacaoEscala) e "PDF no mundo" (coleta de 17/11). Oferta
+ * marcada "não copiar" vai para o fim e nunca fica em destaque.
  */
 class PdfOpportunityController extends Controller
 {
-    public function index(): Response
+    public function index(Request $request): Response
     {
-        $ofertas = PdfOferta::query()
+        $contagem = PdfOferta::query()->where('ativa', true)->selectRaw('radar, count(*) as total')->groupBy('radar')->pluck('total', 'radar');
+        $radar = (string) $request->query('radar', '');
+        if (! array_key_exists($radar, PdfOferta::RADARES)) {
+            $radar = ($contagem[PdfOferta::RADAR_LOW_TICKET] ?? 0) > 0 ? PdfOferta::RADAR_LOW_TICKET : PdfOferta::RADAR_PDF_MUNDO;
+        }
+
+        $consulta = PdfOferta::query()
             ->with('escolhido:id,pdf_oferta_id')
             ->where('ativa', true)
-            ->orderByRaw('posicao is null')->orderBy('posicao')->orderByDesc('pontuacao')
-            ->limit(100)
-            ->get()
-            ->map(fn (PdfOferta $o): array => $this->resumo($o));
+            ->where('radar', $radar)
+            ->orderByRaw('nao_copiar is not null');
+        $radar === PdfOferta::RADAR_LOW_TICKET
+            ? $consulta->orderByDesc('pontuacao')
+            : $consulta->orderByRaw('posicao is null')->orderBy('posicao')->orderByDesc('pontuacao');
+
+        $ofertas = $consulta->limit(200)->get()->map(fn (PdfOferta $o): array => $this->resumo($o));
 
         return Inertia::render('Admin/PdfOpportunities/Index', [
             'ofertas' => $ofertas,
-            'coletadoEm' => PdfOferta::query()->where('ativa', true)->max('coletado_em'),
+            'radar' => $radar,
+            'radares' => collect(PdfOferta::RADARES)->map(fn (string $nome, string $chave): array => [
+                'chave' => $chave, 'nome' => $nome, 'total' => (int) ($contagem[$chave] ?? 0),
+            ])->values(),
+            'formatos' => PdfOferta::FORMATOS,
+            'destinos' => PdfOferta::DESTINOS,
+            'latam' => PdfOferta::LATAM,
+            'coletadoEm' => PdfOferta::query()->where('ativa', true)->where('radar', $radar)->max('coletado_em'),
             'totalEscolhidos' => PdfEscolhido::query()->count(),
         ]);
     }
@@ -57,6 +79,9 @@ class PdfOpportunityController extends Controller
                 'iniciadoEm' => $a->iniciado_em?->format('d/m/Y'),
                 'diasRodando' => $a->iniciado_em ? (int) $a->iniciado_em->diffInDays(now()) : null,
                 'variacoes' => $a->variacoes,
+                'formato' => $a->formato ? (PdfOferta::FORMATOS[$a->formato] ?? $a->formato) : null,
+                'duracao' => $a->duracao_s,
+                'destino' => $a->destino ? (PdfOferta::DESTINOS[$a->destino] ?? $a->destino) : null,
                 'plataformas' => $a->plataformas ?? [],
                 'midias' => collect($a->midias ?? [])->map(fn (array $m): array => [
                     'tipo' => $m['tipo'] ?? 'imagem',
@@ -86,6 +111,17 @@ class PdfOpportunityController extends Controller
             'diasRodando' => $o->dias_rodando,
             'inicioMaisAntigo' => $o->inicio_mais_antigo?->format('d/m/Y'),
             'pontuacao' => (float) $o->pontuacao,
+            'radar' => $o->radar,
+            'precoUsd' => $o->preco_usd !== null ? (float) $o->preco_usd : null,
+            'faixaPreco' => PdfOferta::faixaPreco($o->preco_usd !== null ? (float) $o->preco_usd : null),
+            'formato' => $o->formato,
+            'formatoNome' => $o->formato ? (PdfOferta::FORMATOS[$o->formato] ?? $o->formato) : null,
+            'destino' => $o->destino,
+            'destinoNome' => $o->destino ? (PdfOferta::DESTINOS[$o->destino] ?? $o->destino) : null,
+            'anunciantes' => $o->anunciantes,
+            'melhorPosicao' => $o->melhor_posicao,
+            'naoCopiar' => $o->nao_copiar,
+            'concorrenteZman' => $o->concorrente_zman,
             'miniatura' => $this->url($o->miniatura),
             'escolhidoId' => $o->escolhido?->id,
         ];

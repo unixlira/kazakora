@@ -213,4 +213,94 @@ class PdfOportunidadesTest extends TestCase
         $this->actingAs($assinante)->post('/admin/pdf-oportunidades/'.PdfOferta::firstOrFail()->id.'/clonar')->assertForbidden();
         $this->assertSame(0, PdfEscolhido::count());
     }
+
+    private function lowTicketJson(): string
+    {
+        $arquivo = $this->pasta.'/low-ticket.json';
+        file_put_contents($arquivo, json_encode([
+            'gerado_em' => '2026-12-21T13:00:00Z',
+            'radar' => 'low-ticket-latam',
+            'ofertas' => [
+                [
+                    'chave' => 'whatsapp:1290117070861783', 'posicao' => 1, 'nome' => 'Inteligencia Social', 'nicho' => 'Comunicação e autoconfiança masculina',
+                    'idioma' => 'es', 'anunciante' => 'Lobo en crecimiento', 'pagina_id' => '1290117070861783', 'url_destino' => 'https://api.whatsapp.com/send',
+                    'preco_usd' => 5.9, 'paises' => ['MX', 'CO'], 'anuncios_ativos' => 208, 'variacoes' => 16, 'anunciantes' => 1, 'melhor_posicao' => 14,
+                    'dias_rodando' => 6, 'pontuacao' => 1, 'formato' => 'minidrama_ia', 'destino' => 'whatsapp', 'concorrente_zman' => true,
+                    'anuncios' => [['id' => '945278305241586', 'texto' => 'GRATIS HOY', 'variacoes' => 208, 'formato' => 'minidrama_ia', 'duracao_s' => 253, 'destino' => 'whatsapp', 'midias' => []]],
+                ],
+                [
+                    'chave' => 'ganafacil.com', 'posicao' => 2, 'nome' => 'Gana 500 al día', 'nicho' => 'Renda extra e IA', 'idioma' => 'es',
+                    'anuncios_ativos' => 400, 'dias_rodando' => 90, 'nao_copiar' => 'Dinheiro fácil/golpe', 'formato' => 'formato-inventado',
+                    'anuncios' => [['id' => '777', 'texto' => 'gana 500 dólares al día', 'midias' => []]],
+                ],
+            ],
+        ]));
+
+        return $arquivo;
+    }
+
+    public function test_pontuacao_de_escala_segue_a_regua_do_relatorio_zman(): void
+    {
+        // Criativo nº 1 do relatório (ranking.csv): 208 versões, 6 dias, 14º por impressões, 1 anunciante = 30,24.
+        $this->assertSame(30.24, PdfOferta::pontuacaoEscala(208, 6, 14, 1));
+        $this->assertEqualsWithDelta(PdfOferta::pontuacaoEscala(208, 6, 14, 1) + 1.5, PdfOferta::pontuacaoEscala(208, 6, 3, 1), 0.001);
+        $this->assertEqualsWithDelta(PdfOferta::pontuacaoEscala(1, 1, null, 1) + 2.0, PdfOferta::pontuacaoEscala(1, 1, null, 2), 0.001);
+        $this->assertSame(PdfOferta::pontuacaoEscala(1, 365, null, 1), PdfOferta::pontuacaoEscala(1, 900, null, 1));
+        $this->assertSame('ate5', PdfOferta::faixaPreco(2.5));
+        $this->assertSame('10a30', PdfOferta::faixaPreco(15.0));
+        $this->assertNull(PdfOferta::faixaPreco(null));
+    }
+
+    public function test_low_ticket_importa_sinais_recalcula_pontuacao_e_nao_mexe_no_radar_de_pdf(): void
+    {
+        $this->artisan('pdf-oportunidades:importar', ['arquivo' => $this->ofertasJson()])->assertSuccessful();
+        $this->artisan('pdf-oportunidades:importar', ['arquivo' => $this->lowTicketJson()])->assertSuccessful();
+
+        $this->assertTrue(PdfOferta::where('chave', 'pay.hotmart.com/X123')->first()->ativa, 'importar o low ticket não pode inativar o radar de PDF');
+        $this->assertSame('pdf-mundo', PdfOferta::where('chave', 'pay.hotmart.com/X123')->first()->radar);
+
+        $lobo = PdfOferta::where('chave', 'whatsapp:1290117070861783')->firstOrFail();
+        $this->assertSame('low-ticket-latam', $lobo->radar);
+        $this->assertSame(30.24, (float) $lobo->pontuacao);
+        $this->assertSame('5.90', $lobo->preco_usd);
+        $this->assertSame('minidrama_ia', $lobo->formato);
+        $this->assertSame('whatsapp', $lobo->destino);
+        $this->assertTrue($lobo->concorrente_zman);
+        $this->assertSame(253, $lobo->anuncios()->first()->duracao_s);
+
+        $golpe = PdfOferta::where('chave', 'ganafacil.com')->firstOrFail();
+        $this->assertSame('Dinheiro fácil/golpe', $golpe->nao_copiar);
+        $this->assertNull($golpe->formato, 'formato fora da lista é descartado');
+
+        // reimportar o low ticket sem uma oferta só inativa a do low ticket
+        $this->artisan('pdf-oportunidades:importar', ['arquivo' => $this->ofertasJson()])->assertSuccessful();
+        $this->assertTrue($lobo->fresh()->ativa);
+    }
+
+    public function test_tela_low_ticket_e_padrao_e_nao_copiar_vai_para_o_fim_e_nao_clona(): void
+    {
+        $this->artisan('pdf-oportunidades:importar', ['arquivo' => $this->ofertasJson()])->assertSuccessful();
+        $this->artisan('pdf-oportunidades:importar', ['arquivo' => $this->lowTicketJson()])->assertSuccessful();
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+
+        $this->actingAs($admin)->get('/admin/pdf-oportunidades')
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page->component('Admin/PdfOpportunities/Index', false)
+                ->where('radar', 'low-ticket-latam')
+                ->has('ofertas', 2)
+                ->where('ofertas.0.nome', 'Inteligencia Social')
+                ->where('ofertas.0.faixaPreco', '5a10')
+                ->where('ofertas.0.formatoNome', 'Minidrama de IA')
+                ->where('ofertas.0.destinoNome', 'WhatsApp')
+                ->where('ofertas.1.naoCopiar', 'Dinheiro fácil/golpe')
+                ->where('radares.0.total', 2)
+                ->where('radares.1.total', 1));
+
+        $this->actingAs($admin)->get('/admin/pdf-oportunidades?radar=pdf-mundo')
+            ->assertInertia(fn (Assert $page) => $page->where('radar', 'pdf-mundo')->has('ofertas', 1));
+
+        $golpe = PdfOferta::where('chave', 'ganafacil.com')->firstOrFail();
+        $this->actingAs($admin)->post('/admin/pdf-oportunidades/'.$golpe->id.'/clonar')->assertRedirect();
+        $this->assertSame(0, PdfEscolhido::count());
+    }
 }

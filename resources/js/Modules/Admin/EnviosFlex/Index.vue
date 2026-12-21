@@ -15,6 +15,10 @@ import { computed, ref, watch } from 'vue';
  * "Entregues do mês", sempre por pedido. A regra de cada alerta
  * mora em FlexControlService (backend); esta tela só mostra e registra a
  * conferência de quem foi olhar a prateleira.
+ *
+ * 21/12: abre em "Atrasados hoje" (só o envio do dia que o Mercado Livre
+ * mostra atrasado) e, com o app KoraFlex desligado (appAtivo = false), não
+ * mostra nada de bipar, justificar ou comprovante de retirada.
  */
 const props = defineProps({
     linhas: { type: Array, default: () => [] },
@@ -25,6 +29,9 @@ const props = defineProps({
     horasAlertaRota: { type: Number, default: 2 },
     justificativas: { type: Array, default: () => [] },
     diasCanceladas: { type: Number, default: 30 },
+    appAtivo: { type: Boolean, default: false },
+    horaLimiteRota: { type: String, default: '17:00' },
+    horaLimiteEntrega: { type: String, default: '21:00' },
 });
 
 const { can } = usePermissions();
@@ -113,6 +120,7 @@ const desfazerJustificativa = () => {
 const podeJustificar = computed(() => justificativaMotivo.value && (justificativaMotivo.value !== 'outro' || justificativaNota.value.trim()));
 
 const abas = computed(() => [
+    { chave: 'atrasados', rotulo: `Atrasados hoje (${props.resumo.atrasadosHoje ?? 0})`, icone: 'fa-clock', ativa: 'bg-error text-white', hover: 'hover:bg-lighterror' },
     { chave: 'entregues', rotulo: 'Entregues do mês', icone: 'fa-circle-check', ativa: 'bg-success text-white', hover: 'hover:bg-lightsuccess' },
     { chave: 'fila', rotulo: `Na fila de entrega (${props.resumo.naFila})`, icone: 'fa-route', ativa: 'bg-warning text-white', hover: 'hover:bg-lightwarning' },
     { chave: 'alertas', rotulo: `Alertas (${props.resumo.alertas})`, icone: 'fa-triangle-exclamation', ativa: 'bg-error text-white', hover: 'hover:bg-lighterror' },
@@ -134,8 +142,10 @@ const passosLoja = (linha) => [
     ['Vendida', linha.linhaDoTempo.vendidaEm],
     ['Etiqueta impressa', linha.linhaDoTempo.etiquetaImpressaEm],
     ['Separada', linha.linhaDoTempo.separadaEm],
-    ['Bipada no KoraFlex', linha.linhaDoTempo.bipadaEm],
-    ['Entregue ao entregador', linha.linhaDoTempo.entregueAoEntregadorEm],
+    ...(props.appAtivo ? [
+        ['Bipada no KoraFlex', linha.linhaDoTempo.bipadaEm],
+        ['Entregue ao entregador', linha.linhaDoTempo.entregueAoEntregadorEm],
+    ] : []),
 ];
 const passosCanal = (linha) => [
     ['Rota iniciada', linha.linhaDoTempo.rotaIniciadaEm],
@@ -172,11 +182,12 @@ const alertasVisiveis = (linha) => linha.alertas.filter((a) => a.nivel !== 'info
                 :stat-note="resumo.naFilaSemBipar ? `${resumo.naFilaSemBipar} sem bipar no KoraFlex` : ''" />
             <CardStats stat-subtitle="ENTREGUES" :stat-title="String(resumo.entregues)" stat-icon-name="fas fa-circle-check" variant="success"
                 :stat-note="resumo.entreguesSemBipar ? `${resumo.entreguesSemBipar} sem bipar no KoraFlex` : ''" />
-            <CardStats stat-subtitle="RETIRADAS COM FOTO" :stat-title="String(resumo.comComprovante)" stat-icon-name="fas fa-camera" variant="secondary" />
-            <button type="button" class="block w-full text-left" title="Ver alertas e canceladas" @click="trocarAba('alertas')">
-                <CardStats stat-subtitle="ALERTAS ABERTOS" :stat-title="String(resumo.alertas)" stat-icon-name="fas fa-triangle-exclamation"
-                    :variant="resumo.alertas || resumo.canceladasRecentes ? 'error' : 'success'"
-                    :stat-note="resumo.canceladasRecentes ? `${resumo.canceladasRecentes} cancelada(s) em ${diasCanceladas} dias` : 'Nenhuma cancelada'" />
+            <CardStats v-if="appAtivo" stat-subtitle="RETIRADAS COM FOTO" :stat-title="String(resumo.comComprovante)" stat-icon-name="fas fa-camera" variant="secondary" />
+            <!-- 21/12: o card de alerta mostra só os atrasados de hoje, como o número do menu. -->
+            <button type="button" class="block w-full text-left" title="Ver os atrasados de hoje" @click="trocarAba('atrasados')">
+                <CardStats stat-subtitle="ATRASADOS HOJE" :stat-title="String(resumo.atrasadosHoje ?? 0)" stat-icon-name="fas fa-clock"
+                    :variant="resumo.atrasadosHoje ? 'error' : 'success'"
+                    :stat-note="resumo.atrasadosHoje ? 'Segundo o Mercado Livre' : 'Nenhum envio atrasado hoje'" />
             </button>
         </div>
 
@@ -204,11 +215,15 @@ const alertasVisiveis = (linha) => linha.alertas.filter((a) => a.nivel !== 'info
                 </div>
             </div>
 
-            <p v-if="filtros.aba === 'alertas' && !filtros.busca" class="border-b border-[var(--surface-border)] px-4 py-2 text-xs text-slate-500 dark:text-slate-400">
+            <p v-if="filtros.aba === 'atrasados' && !filtros.busca" class="border-b border-[var(--surface-border)] px-4 py-2 text-xs text-slate-500 dark:text-slate-400">
+                Envios Flex que o Mercado Livre prometeu entregar hoje e estão atrasados: tentativa sem sucesso, marcados como atrasados pelo ML,
+                sem rota iniciada até {{ horaLimiteRota }} ou em rota e não entregues até {{ horaLimiteEntrega }}. Os de ontem não aparecem aqui.
+            </p>
+            <p v-else-if="filtros.aba === 'alertas' && !filtros.busca" class="border-b border-[var(--surface-border)] px-4 py-2 text-xs text-slate-500 dark:text-slate-400">
                 Pendências abertas de qualquer mês e todas as vendas Flex canceladas nos últimos {{ diasCanceladas }} dias, mesmo as já conferidas.
             </p>
             <p v-else-if="filtros.aba === 'fila' && !filtros.busca" class="border-b border-[var(--surface-border)] px-4 py-2 text-xs text-slate-500 dark:text-slate-400">
-                Saiu daqui (entregue ao entregador ou rota iniciada no Mercado Livre) e ainda não chegou ao comprador. As que não foram bipadas no KoraFlex vêm primeiro.
+                Saiu daqui (entregue ao entregador ou rota iniciada no Mercado Livre) e ainda não chegou ao comprador.<template v-if="appAtivo"> As que não foram bipadas no KoraFlex vêm primeiro.</template>
             </p>
 
             <div v-if="linhas.length" class="overflow-x-auto">
@@ -220,8 +235,8 @@ const alertasVisiveis = (linha) => linha.alertas.filter((a) => a.nivel !== 'info
                             <th class="px-4 py-3 font-medium">Cliente</th>
                             <th class="px-4 py-3 font-medium">Produtos</th>
                             <th class="px-4 py-3 font-medium">Saiu daqui</th>
-                            <th class="px-4 py-3 font-medium">KoraFlex</th>
-                            <th class="px-4 py-3 font-medium">Retirada</th>
+                            <th v-if="appAtivo" class="px-4 py-3 font-medium">KoraFlex</th>
+                            <th v-if="appAtivo" class="px-4 py-3 font-medium">Retirada</th>
                             <th class="px-4 py-3 font-medium">Alertas</th>
                             <th class="px-4 py-3 font-medium"><span class="sr-only">Detalhes</span></th>
                         </tr>
@@ -248,10 +263,13 @@ const alertasVisiveis = (linha) => linha.alertas.filter((a) => a.nivel !== 'info
                                 </span>
                             </td>
                             <td class="whitespace-nowrap px-4 py-3 text-xs">
-                                {{ quando(linha.linhaDoTempo.entregueAoEntregadorEm) ?? '—' }}
-                                <span v-if="linha.linhaDoTempo.rotaIniciadaEm" class="block text-slate-400">rota {{ quando(linha.linhaDoTempo.rotaIniciadaEm) }}</span>
+                                <template v-if="appAtivo">
+                                    {{ quando(linha.linhaDoTempo.entregueAoEntregadorEm) ?? '—' }}
+                                    <span v-if="linha.linhaDoTempo.rotaIniciadaEm" class="block text-slate-400">rota {{ quando(linha.linhaDoTempo.rotaIniciadaEm) }}</span>
+                                </template>
+                                <template v-else>{{ linha.linhaDoTempo.rotaIniciadaEm ? `rota ${quando(linha.linhaDoTempo.rotaIniciadaEm)}` : '—' }}</template>
                             </td>
-                            <td class="whitespace-nowrap px-4 py-3 text-xs">
+                            <td v-if="appAtivo" class="whitespace-nowrap px-4 py-3 text-xs">
                                 <span v-if="linha.koraflex.bipada" class="text-success"><i class="fas fa-qrcode mr-1"></i>Bipada</span>
                                 <span v-else-if="linha.koraflex.justificativa" class="text-slate-500" :title="linha.koraflex.justificativa.nota ?? ''">
                                     <i class="fas fa-clipboard-check mr-1"></i>{{ linha.koraflex.justificativa.rotulo }}
@@ -259,7 +277,7 @@ const alertasVisiveis = (linha) => linha.alertas.filter((a) => a.nivel !== 'info
                                 <span v-else-if="linha.koraflex.precisaJustificar" class="rounded bg-lightwarning px-2 py-0.5 font-medium text-warning">Sem bipar · justificar</span>
                                 <span v-else class="text-error">Não bipada</span>
                             </td>
-                            <td class="px-4 py-3 text-xs">
+                            <td v-if="appAtivo" class="px-4 py-3 text-xs">
                                 <template v-if="linha.recibo">
                                     <i class="fas fa-camera mr-1" :class="linha.recibo.foto ? 'text-success' : 'text-slate-300'" :title="linha.recibo.foto ? 'Com foto' : 'Sem foto'"></i>
                                     <i class="fas fa-signature mr-1" :class="linha.recibo.assinatura ? 'text-success' : 'text-slate-300'" :title="linha.recibo.assinatura ? 'Com assinatura' : 'Sem assinatura'"></i>
@@ -290,6 +308,7 @@ const alertasVisiveis = (linha) => linha.alertas.filter((a) => a.nivel !== 'info
             </div>
             <p v-else class="p-6 text-sm text-slate-400">
                 <template v-if="filtros.busca">Nenhum envio Flex encontrado pra "{{ filtros.busca }}".</template>
+                <template v-else-if="filtros.aba === 'atrasados'">Nenhum envio Flex atrasado hoje.</template>
                 <template v-else-if="filtros.aba === 'alertas'">Nenhum alerta aberto e nenhuma venda cancelada nos últimos {{ diasCanceladas }} dias.</template>
                 <template v-else-if="filtros.aba === 'fila'">Nada na fila: tudo que saiu já chegou ao comprador.</template>
                 <template v-else-if="filtros.aba === 'entregues'">Nenhuma entrega Flex nesse mês.</template>
@@ -437,8 +456,8 @@ const alertasVisiveis = (linha) => linha.alertas.filter((a) => a.nivel !== 'info
                     </div>
                 </div>
 
-                <!-- Comprovante de retirada -->
-                <div class="mb-5 rounded-lg border border-[var(--surface-border)] p-4">
+                <!-- Comprovante de retirada (só com o app KoraFlex ligado, ou se já existe recibo antigo) -->
+                <div v-if="appAtivo || selecionado.recibo" class="mb-5 rounded-lg border border-[var(--surface-border)] p-4">
                     <h4 class="mb-2 text-xs font-bold uppercase tracking-wide text-slate-400">Comprovante de retirada</h4>
                     <template v-if="selecionado.recibo">
                         <p class="text-sm">

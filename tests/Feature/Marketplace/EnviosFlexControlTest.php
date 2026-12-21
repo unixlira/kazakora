@@ -48,6 +48,11 @@ class EnviosFlexControlTest extends TestCase
 
         $this->admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
 
+        // Estes testes são do comportamento com o app KoraFlex LIGADO (bipar,
+        // justificar, comprovante). Desligado (padrão desde 21/12) está em
+        // EnviosFlexAtrasadosHojeTest.
+        config(['services.koraflex.app_ativo' => true]);
+
         Http::fake(function ($request) {
             foreach ($this->respostasMl as $envio => $corpo) {
                 if (str_ends_with($request->url(), "/shipments/{$envio}")) {
@@ -131,7 +136,8 @@ class EnviosFlexControlTest extends TestCase
 
         app(FlexControlService::class)->reavaliar($envio->refresh());
 
-        $this->assertSame(1, $this->admin->notifications()->where('type', FlexShipmentAlertNotification::class)->count(), 'não repete o aviso');
+        // Desde 21/12 só o "Atrasado hoje" toca o sino; este alerta fica só na tela.
+        $this->assertSame(0, $this->admin->notifications()->where('type', FlexShipmentAlertNotification::class)->count(), 'não vai pro sino');
     }
 
     /** Entregador levou e não iniciou a rota: alerta depois da tolerância, some quando a rota começa. */
@@ -218,7 +224,7 @@ class EnviosFlexControlTest extends TestCase
         $this->actingAs($this->admin)
             ->get('/admin/envios-flex')
             ->assertOk()
-            ->assertInertia(fn ($page) => $page->where('filtros.aba', 'entregues'));
+            ->assertInertia(fn ($page) => $page->where('filtros.aba', 'atrasados'));
 
         $this->actingAs($this->admin)
             ->get('/admin/envios-flex?aba=alertas')
@@ -368,7 +374,7 @@ class EnviosFlexControlTest extends TestCase
                 ->where('linhas.0.koraflex.bipada', false));
 
         $this->actingAs($this->admin)
-            ->get('/admin/envios-flex')
+            ->get('/admin/envios-flex?aba=entregues')
             ->assertInertia(fn ($page) => $page
                 ->where('filtros.aba', 'entregues')
                 ->where('filtros.mes', '2026-10')

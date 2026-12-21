@@ -6,10 +6,10 @@ use App\Modules\Checkout\Models\Order;
 use Illuminate\Notifications\Notification;
 
 /**
- * Alerta novo num envio Flex (FlexControlService::reavaliar()): venda
- * cancelada com o produto fora da loja, devolução, entregador que não
- * iniciou a rota. Uma notificação por alerta, uma vez só — o controle de
- * "já avisei" fica em channel_shipments.flex_alerts_notified.
+ * Alerta novo num envio Flex (FlexControlService::reavaliar()). Desde
+ * 21/12 só o "Atrasado hoje" vai pro sino (pedido do Lira); os outros
+ * alertas ficam só na tela Envios Flex. Uma notificação por envio, uma vez
+ * só — o controle de "já avisei" fica em channel_shipments.flex_alerts_notified.
  */
 class FlexShipmentAlertNotification extends Notification
 {
@@ -17,6 +17,7 @@ class FlexShipmentAlertNotification extends Notification
         private readonly Order $order,
         private readonly string $titulo,
         private readonly string $detalhe,
+        private readonly ?string $codigo = null,
     ) {
     }
 
@@ -32,6 +33,9 @@ class FlexShipmentAlertNotification extends Notification
             'message' => "Envio Flex #{$this->order->id}: {$this->titulo}",
             'body' => $this->detalhe,
             'link' => '/admin/envios-flex?busca='.$this->order->id,
+            // Qual alerta gerou o aviso. Desde 21/12 só sai 'atrasado_hoje';
+            // o flex:limpar-sino apaga do sino os avisos sem esse código.
+            'codigo' => $this->codigo,
         ];
     }
 }

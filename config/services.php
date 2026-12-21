@@ -132,6 +132,19 @@ return [
         // ao entregador registrada: 2026-09-11). Envio que saiu antes disso
         // não tinha como ser bipado, então não pede justificativa.
         'inicio' => env('KORAFLEX_INICIO', '2026-09-11'),
+
+        // App KoraFlex (bipar no celular) em uso? Desligado em 21/12 a
+        // pedido do Lira ("app desativado da KoraFlex por enquanto"): sem
+        // ele, nada de "sem bipar", "justificar", "sem comprovante" ou "rota
+        // não iniciada" — tudo isso depende do que só o app registra. true
+        // volta tudo como era.
+        'app_ativo' => (bool) env('KORAFLEX_APP_ATIVO', false),
+
+        // "Atrasado hoje" (FlexControlService::atrasoDeHoje()): envio do dia
+        // sem rota iniciada no ML até rota_ate, ou em rota e não entregue
+        // até entrega_ate. Horários tirados dos envios reais (21/12).
+        'rota_ate' => env('KORAFLEX_ROTA_ATE', '17:00'),
+        'entrega_ate' => env('KORAFLEX_ENTREGA_ATE', '21:00'),
     ],
 
     /**

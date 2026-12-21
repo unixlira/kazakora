@@ -10,6 +10,7 @@ use App\Modules\Marketplace\Models\MarketplaceAccount;
 use App\Modules\Marketplace\Models\MarketplaceClaim;
 use App\Modules\Marketplace\Models\PrintJob;
 use App\Notifications\FlexShipmentAlertNotification;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -46,7 +47,15 @@ class FlexControlService
     /** Informativo: aparece no detalhe, não conta como pendência nem notifica. */
     public const NIVEL_INFO = 'info';
 
-    public const CACHE_CONTAGEM = 'flex.controle.alertas_abertos';
+    /** Prefixo da chave do contador do menu; a chave leva o dia (ver chaveContagem()). */
+    public const CACHE_CONTAGEM = 'flex.controle.atrasados_hoje';
+
+    /**
+     * O único alerta que vai pro sino e pro contador do menu (pedido do Lira
+     * em 21/12: "quero que fique só os que estão atrasados do dia aparecendo
+     * como notificação"). Regra em atrasoDeHoje().
+     */
+    public const ALERTA_ATRASADO_HOJE = 'atrasado_hoje';
 
     /** Liga na carga inicial (flex:acompanhar-envios --sem-notificar): registra sem avisar. */
     public static bool $silenciar = false;
@@ -136,6 +145,12 @@ class FlexControlService
         $alertas = [];
         $resolvidos = $envio->flex_alerts_resolved ?? [];
 
+        // App KoraFlex desligado (21/12): collected_at, ready_for_pickup_at e
+        // o recibo só existem quando alguém bipa no app. Com ele fora, a
+        // falta deles não quer dizer nada — nenhum alerta nasce disso.
+        $app = $this->appAtivo();
+        $coletadoEm = $app ? $pedido->collected_at : null;
+
         $add = function (string $codigo, string $nivel, string $titulo, string $detalhe) use (&$alertas, $resolvidos) {
             $alertas[] = [
                 'codigo' => $codigo,
@@ -151,6 +166,11 @@ class FlexControlService
             ? ' O estoque foi devolvido no sistema em '.$this->hora($pedido->stock_restored_at).', como se o produto estivesse aqui.'
             : '';
 
+        // --- Atrasado hoje, segundo o Mercado Livre ----------------------
+        if ($atraso = $this->atrasoDeHoje($envio)) {
+            $add(self::ALERTA_ATRASADO_HOJE, self::NIVEL_ERRO, 'Atrasado hoje', $atraso);
+        }
+
         // --- Venda cancelada com o produto fora da prateleira -------------
         if ($cancelada && $envio->channel_delivered_at) {
             $add(
@@ -160,8 +180,8 @@ class FlexControlService
                 'O Mercado Livre entregou ao comprador em '.$this->hora($envio->channel_delivered_at)
                 .' e a venda foi cancelada depois. Confirme aqui quando o produto voltar.'.$estoqueDevolvido,
             );
-        } elseif ($cancelada && ($envio->channel_shipped_at || $pedido->collected_at)) {
-            $saiu = $pedido->collected_at ?? $envio->channel_shipped_at;
+        } elseif ($cancelada && ($envio->channel_shipped_at || $coletadoEm)) {
+            $saiu = $coletadoEm ?? $envio->channel_shipped_at;
 
             $add(
                 'cancelada_em_rota',
@@ -171,12 +191,12 @@ class FlexControlService
                 .($envio->channel_cancelled_at ? ' em '.$this->hora($envio->channel_cancelled_at) : '')
                 .'. O produto precisa voltar pra loja.'.$estoqueDevolvido,
             );
-        } elseif ($cancelada && ($pedido->packed_at || $pedido->ready_for_pickup_at || $etiquetaImpressaEm)) {
+        } elseif ($cancelada && ($pedido->packed_at || ($app && $pedido->ready_for_pickup_at) || $etiquetaImpressaEm)) {
             // O caso da bicicleta: separada, etiquetada, cancelada, e o ML
             // sem nenhum registro de saída. Ou ela está na prateleira, ou
             // saiu com um entregador que não iniciou a rota — só quem olha
             // a prateleira sabe.
-            $separada = $pedido->ready_for_pickup_at ?? $pedido->packed_at;
+            $separada = ($app ? $pedido->ready_for_pickup_at : null) ?? $pedido->packed_at;
 
             $add(
                 'cancelada_apos_separar',
@@ -224,7 +244,7 @@ class FlexControlService
         // --- Entregador que não iniciou a rota ----------------------------
         $horasRota = max(1, (int) config('services.koraflex.route_alert_hours', 2));
 
-        if (! $cancelada && $pedido->collected_at && ! $envio->channel_shipped_at && ! $envio->channel_delivered_at
+        if ($app && ! $cancelada && $pedido->collected_at && ! $envio->channel_shipped_at && ! $envio->channel_delivered_at
             && $pedido->collected_at->lte(now()->subHours($horasRota))) {
             $add(
                 'rota_nao_iniciada',
@@ -236,7 +256,7 @@ class FlexControlService
             );
         }
 
-        if (! $cancelada && $pedido->collected_at && $envio->channel_shipped_at
+        if ($app && ! $cancelada && $pedido->collected_at && $envio->channel_shipped_at
             && $envio->channel_shipped_at->gt($pedido->collected_at->copy()->addHours($horasRota))) {
             $add(
                 'rota_tardia',
@@ -248,7 +268,9 @@ class FlexControlService
         }
 
         // --- Caixa que devia ter saído e está aqui ------------------------
-        if (! $cancelada && $pedido->status === Order::STATUS_PAID && ! $pedido->collected_at
+        // Só com o app: "sem entrega ao entregador registrada" é o KoraFlex
+        // que registra. Sem ele, quem cobre isso é o "Atrasado hoje".
+        if ($app && ! $cancelada && $pedido->status === Order::STATUS_PAID && ! $pedido->collected_at
             && ! $envio->channel_shipped_at && ! $envio->channel_delivered_at
             && $pedido->created_at && $pedido->created_at->lt($this->pickup->janela()['de'])) {
             $add(
@@ -273,7 +295,7 @@ class FlexControlService
         }
 
         // --- Retirada sem prova -------------------------------------------
-        if ($pedido->collected_at && ! $pedido->pickupReceipt?->photo_path) {
+        if ($app && $pedido->collected_at && ! $pedido->pickupReceipt?->photo_path) {
             $add(
                 'sem_comprovante',
                 self::NIVEL_INFO,
@@ -324,15 +346,19 @@ class FlexControlService
 
             if ($envio->isDirty()) {
                 $envio->save();
-                Cache::forget(self::CACHE_CONTAGEM);
+                Cache::forget($this->chaveContagem());
             }
 
-            if ($notificar && ! self::$silenciar && $novos && $envio->order) {
+            // Sino só pro atrasado do dia (21/12). Os outros alertas seguem
+            // marcados como avisados e visíveis nas abas, mas não tocam o sino.
+            $paraOSino = array_values(array_filter($novos, fn (array $a) => $a['codigo'] === self::ALERTA_ATRASADO_HOJE));
+
+            if ($notificar && ! self::$silenciar && $paraOSino && $envio->order) {
                 $admins = User::query()->where('role', User::ROLE_ADMIN)->get();
 
-                foreach ($novos as $alerta) {
+                foreach ($paraOSino as $alerta) {
                     if ($admins->isNotEmpty()) {
-                        Notification::send($admins, new FlexShipmentAlertNotification($envio->order, $alerta['titulo'], $alerta['detalhe']));
+                        Notification::send($admins, new FlexShipmentAlertNotification($envio->order, $alerta['titulo'], $alerta['detalhe'], $alerta['codigo']));
                     }
 
                     Log::warning('flex.controle.alerta', [
@@ -347,14 +373,143 @@ class FlexControlService
         }
     }
 
-    /** Contador do menu lateral: envios com pendência aberta. */
+    /**
+     * Contador do menu lateral: só os atrasados de HOJE (21/12). Calculado
+     * na hora em vez de ler flex_alerts: ao virar o dia o atrasado de ontem
+     * sai do número sem esperar a rotina rodar. A chave do cache leva o dia
+     * pelo mesmo motivo.
+     */
     public function contagemDeAlertas(): int
     {
-        return (int) Cache::remember(self::CACHE_CONTAGEM, 300, fn () => ChannelShipment::query()
-            ->where('channel', MarketplaceAccount::CHANNEL_MERCADO_LIVRE)
-            ->where('shipping_method', ChannelShipment::METHOD_FLEX)
-            ->whereNotNull('flex_alerts')
-            ->count());
+        return (int) Cache::remember($this->chaveContagem(), 300, fn () => $this->atrasadosHoje()->count());
+    }
+
+    /**
+     * Os envios atrasados hoje que ninguém deu como conferidos.
+     *
+     * @param  Collection<int, ChannelShipment>|null  $envios  já carregados (a tela); null = busca os candidatos
+     * @return Collection<int, ChannelShipment>
+     */
+    public function atrasadosHoje(?Collection $envios = null): Collection
+    {
+        $envios ??= $this->query()
+            ->where(function (Builder $q) {
+                $q->whereDate('promised_delivery_on', today())
+                    ->orWhere(fn (Builder $semPromessa) => $semPromessa->whereNull('promised_delivery_on')
+                        ->where('channel_shipments.created_at', '>=', now()->subDays(7)));
+            })
+            ->get();
+
+        return $envios
+            ->filter(fn (ChannelShipment $envio) => $this->atrasoDeHoje($envio) !== null
+                && ! in_array(self::ALERTA_ATRASADO_HOJE, $envio->flex_alerts_resolved ?? [], true))
+            ->values();
+    }
+
+    private function chaveContagem(): string
+    {
+        return self::CACHE_CONTAGEM.'.'.today()->toDateString();
+    }
+
+    /** App KoraFlex (celular do galpão) em uso? Desligado desde 21/12 — ver config services.koraflex.app_ativo. */
+    public function appAtivo(): bool
+    {
+        return (bool) config('services.koraflex.app_ativo', false);
+    }
+
+    /**
+     * Dia em que o envio tem que chegar ao comprador: o que o Mercado Livre
+     * prometeu (promised_delivery_on = shipping_option.estimated_delivery_limit,
+     * ver ShipmentService::dataPrometida()). Envio sem promessa gravada (os
+     * antigos, de antes de out/2026) usa o dia de despacho da venda pela
+     * janela do corte (FlexPickupService::janela()): venda até o corte sai
+     * no mesmo dia, depois do corte no dia seguinte.
+     */
+    public function diaDaEntrega(ChannelShipment $envio): ?CarbonImmutable
+    {
+        if ($envio->promised_delivery_on) {
+            return CarbonImmutable::parse($envio->promised_delivery_on->toDateString(), config('app.timezone'))->startOfDay();
+        }
+
+        $vendida = $envio->order?->created_at;
+
+        if (! $vendida) {
+            return null;
+        }
+
+        $vendida = CarbonImmutable::parse($vendida);
+        $corteDoDia = $this->pickup->janela($vendida)['ate'];
+
+        return ($vendida->lte($corteDoDia) ? $vendida : $vendida->addDay())->startOfDay();
+    }
+
+    /**
+     * ATRASADO DO DIA (pedido do Lira em 21/12). Devolve o motivo, ou null.
+     *
+     * Só conta envio Flex do ML que tinha que chegar ao comprador HOJE
+     * (diaDaEntrega()), com a venda de pé, ainda não entregue nem devolvido,
+     * e que o próprio Mercado Livre mostra atrasado:
+     *
+     * 1. o ML registrou tentativa sem sucesso (channel_not_delivered_at /
+     *    channel_status = not_delivered);
+     * 2. o ML marcou o envio como atrasado (channel_substatus com "delayed");
+     * 3. não saiu em rota no ML (channel_shipped_at vazio) até a hora limite
+     *    da rota — config services.koraflex.rota_ate, 17:00. Em produção
+     *    (21/12, 178 envios) a rota começa entre 15h e 16h no dia da
+     *    entrega; depois das 17h só houve 3 casos (17h e 18h);
+     * 4. saiu em rota e não foi entregue até a hora limite da entrega —
+     *    services.koraflex.entrega_ate, 21:00 (as entregas vão até 21h; uma
+     *    só às 23h em 178).
+     *
+     * Ontem não conta: passou da meia-noite, o dia da entrega deixa de ser
+     * hoje e o envio sai da lista, do menu e do sino. Nada aqui usa bipagem
+     * do KoraFlex: vale com o app ligado ou desligado.
+     */
+    public function atrasoDeHoje(ChannelShipment $envio, ?CarbonInterface $agora = null): ?string
+    {
+        $pedido = $envio->order;
+        $agora = CarbonImmutable::parse($agora ?? now());
+
+        if (! $pedido || $pedido->status === Order::STATUS_CANCELLED || $envio->channel_status === 'cancelled'
+            || $envio->channel_cancelled_at || $envio->channel_delivered_at || $envio->channel_returned_at) {
+            return null;
+        }
+
+        $dia = $this->diaDaEntrega($envio);
+
+        if (! $dia || ! $dia->isSameDay($agora)) {
+            return null;
+        }
+
+        if ($envio->channel_not_delivered_at || $envio->channel_status === 'not_delivered') {
+            return 'O Mercado Livre registrou tentativa de entrega sem sucesso'
+                .($envio->channel_not_delivered_at ? ' em '.$this->hora($envio->channel_not_delivered_at) : '')
+                .($envio->channel_substatus ? " ({$envio->channel_substatus})" : '').'. A entrega era pra hoje.';
+        }
+
+        if (str_contains((string) $envio->channel_substatus, 'delayed')) {
+            return 'O Mercado Livre marcou o envio como atrasado ('.$envio->channel_substatus.'). A entrega era pra hoje.';
+        }
+
+        $rotaAte = $this->horaDoDia($agora, (string) config('services.koraflex.rota_ate', '17:00'));
+        $entregaAte = $this->horaDoDia($agora, (string) config('services.koraflex.entrega_ate', '21:00'));
+
+        if (! $envio->channel_shipped_at && $agora->gte($rotaAte)) {
+            return 'A entrega era pra hoje e o Mercado Livre não mostra o pacote em rota até '.$rotaAte->format('H:i').'.';
+        }
+
+        if ($envio->channel_shipped_at && $agora->gte($entregaAte)) {
+            return 'Em rota desde '.$this->hora($envio->channel_shipped_at).' e ainda não entregue às '.$entregaAte->format('H:i').'. A entrega era pra hoje.';
+        }
+
+        return null;
+    }
+
+    private function horaDoDia(CarbonImmutable $dia, string $hhmm): CarbonImmutable
+    {
+        [$h, $m] = array_map('intval', explode(':', $hhmm.':0'));
+
+        return $dia->setTime($h, $m);
     }
 
     /**
@@ -386,6 +541,10 @@ class FlexControlService
     /** A caixa passou pelo KoraFlex: bipada como pronta ou entregue ao entregador por ele. */
     public function bipada(?Order $pedido): bool
     {
+        if (! $this->appAtivo()) {
+            return false;
+        }
+
         return $pedido?->ready_for_pickup_at !== null || $pedido?->collected_at !== null;
     }
 
@@ -395,7 +554,8 @@ class FlexControlService
      */
     public function precisaJustificar(ChannelShipment $envio): bool
     {
-        if (! $envio->channel_delivered_at || $envio->koraflex_justification || $this->bipada($envio->order)) {
+        // App desligado (21/12): não bipado fica quieto, ninguém justifica.
+        if (! $this->appAtivo() || ! $envio->channel_delivered_at || $envio->koraflex_justification || $this->bipada($envio->order)) {
             return false;
         }
 
@@ -408,7 +568,7 @@ class FlexControlService
     public function naFila(ChannelShipment $envio): bool
     {
         return $envio->order?->status !== Order::STATUS_CANCELLED
-            && ($envio->order?->collected_at || $envio->channel_shipped_at)
+            && (($this->appAtivo() && $envio->order?->collected_at) || $envio->channel_shipped_at)
             && ! $envio->channel_delivered_at
             && ! $envio->channel_returned_at;
     }
@@ -476,8 +636,8 @@ class FlexControlService
             $envio->channel_delivered_at !== null => ['codigo' => 'entregue', 'rotulo' => 'Entregue ao comprador'],
             $envio->channel_not_delivered_at !== null || $envio->channel_status === 'not_delivered' => ['codigo' => 'nao_entregue', 'rotulo' => 'Não entregue'],
             $envio->channel_shipped_at !== null => ['codigo' => 'em_rota', 'rotulo' => 'Em rota'],
-            $pedido?->collected_at !== null => ['codigo' => 'com_entregador', 'rotulo' => 'Com o entregador, sem rota'],
-            $pedido?->ready_for_pickup_at !== null => ['codigo' => 'pronta', 'rotulo' => 'Pronta, esperando coleta'],
+            $this->appAtivo() && $pedido?->collected_at !== null => ['codigo' => 'com_entregador', 'rotulo' => 'Com o entregador, sem rota'],
+            $this->appAtivo() && $pedido?->ready_for_pickup_at !== null => ['codigo' => 'pronta', 'rotulo' => 'Pronta, esperando coleta'],
             default => ['codigo' => 'na_loja', 'rotulo' => 'Na loja'],
         };
     }
@@ -538,6 +698,7 @@ class FlexControlService
             ],
             'recibo' => $recibo ? $this->recibo($recibo) : null,
             'alertas' => $alertas,
+            'atrasadoHoje' => in_array(self::ALERTA_ATRASADO_HOJE, array_column(array_filter($alertas, fn ($a) => ! $a['resolvido']), 'codigo'), true),
             'alertasAbertos' => count(array_filter($alertas, fn ($a) => $a['nivel'] !== self::NIVEL_INFO && ! $a['resolvido'])),
             'resolucao' => $envio->return_resolution ? [
                 'tipo' => $envio->return_resolution,

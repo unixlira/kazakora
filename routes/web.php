@@ -909,6 +909,8 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
         Route::get('conta-fornecedor', [\App\Modules\Admin\Http\Controllers\ContaFornecedorController::class, 'index'])->name('conta-fornecedor.ver');
         Route::post('conta-fornecedor/pagar', [\App\Modules\Admin\Http\Controllers\ContaFornecedorController::class, 'pagarVarios'])
             ->middleware('permission:financeiro.edit')->name('conta-fornecedor.pagar');
+        Route::post('conta-fornecedor/pagamento', [\App\Modules\Admin\Http\Controllers\ContaFornecedorController::class, 'pagamento'])
+            ->middleware('permission:financeiro.edit')->name('conta-fornecedor.pagamento');
         Route::post('conta-fornecedor/zion', [\App\Modules\Admin\Http\Controllers\ContaFornecedorController::class, 'zion'])
             ->middleware('permission:financeiro.edit')->name('conta-fornecedor.zion');
         Route::post('conta-fornecedor/{conta}/acao', [\App\Modules\Admin\Http\Controllers\ContaFornecedorController::class, 'acao'])

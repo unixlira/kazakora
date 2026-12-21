@@ -24,7 +24,7 @@ class ContaFornecedor extends Model
         'order_id', 'canal', 'external_order_id', 'vendido_em', 'retirado_em', 'custo', 'itens',
         'repasse_em', 'repasse_valor', 'repasse_fonte', 'avisado_em', 'pago_fornecedor_em', 'observacao',
         'fornecedor', 'origem', 'descricao', 'vence_em', 'espera_motivo', 'decisao', 'decidido_em',
-        'devolvido_fornecedor_em', 'perda_extra', 'perda_motivo',
+        'devolvido_fornecedor_em', 'perda_extra', 'perda_motivo', 'fornecedor_pagamento_id', 'reembolso_c6_em',
     ];
 
     /** Lira decidiu pagar mesmo com devolução/cancelamento (o produto ficou com ele). */
@@ -50,7 +50,13 @@ class ContaFornecedor extends Model
             'decidido_em' => 'datetime',
             'devolvido_fornecedor_em' => 'datetime',
             'perda_extra' => 'decimal:2',
+            'reembolso_c6_em' => 'datetime',
         ];
+    }
+
+    public function pagamento(): BelongsTo
+    {
+        return $this->belongsTo(FornecedorPagamento::class, 'fornecedor_pagamento_id');
     }
 
     public function order(): BelongsTo

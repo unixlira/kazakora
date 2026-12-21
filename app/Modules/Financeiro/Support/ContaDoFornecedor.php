@@ -6,11 +6,13 @@ use App\Models\Setting;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Financeiro\Models\ContaFornecedor;
+use App\Modules\Financeiro\Models\FornecedorPagamento;
 use App\Modules\Financeiro\Models\MercadoPagoPagamento;
 use App\Modules\Marketplace\Models\MarketplaceReturn;
 use App\Modules\Marketplace\Support\ContributionMargin;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Conta com a Kicool (pedido do Lira em 21/12/2026): "toda mercadoria que eu
@@ -25,6 +27,9 @@ use Illuminate\Support\Collection;
  *    devolve à Kicool (some da dívida) ou decide pagar;
  *  - neutro (esperando): retirado, o dinheiro ainda não caiu;
  *  - pago / devolvido: histórico.
+ *  - adiantado (21/12/2026): pago à Kicool com dinheiro do C6 antes da
+ *    plataforma pagar. Fica fora do "pagar na segunda"; quando o repasse cai,
+ *    a parte da Kicool volta para o C6 (reembolso) e DAS/Zion/Cora seguem normal.
  *
  * Embaixo de cada dia, o "valor para depositar" das linhas verdes: o que
  * caiu da plataforma − Kicool − DAS − Zion = lucro para a conta da Cora.
@@ -42,6 +47,9 @@ class ContaDoFornecedor
     public const PAGO = 'pago';
 
     public const DEVOLVIDO = 'devolvido';
+
+    /** Pago à Kicool antes da plataforma pagar a venda (dinheiro do C6). */
+    public const ADIANTADO = 'adiantado';
 
     public const CANAIS = AuditoriaSemanal::CANAIS + [
         Order::ORIGIN_MAGALU => 'Magalu',
@@ -107,7 +115,11 @@ class ContaDoFornecedor
     public function situacao(ContaFornecedor $conta, ?MarketplaceReturn $devolucao = null): array
     {
         if ($conta->pago_fornecedor_em) {
-            return ['situacao' => self::PAGO, 'motivo' => null];
+            if ($conta->order_id && ! $conta->repasse_em && ! $conta->devolvido_fornecedor_em) {
+                return ['situacao' => self::ADIANTADO, 'motivo' => 'Pago à Kicool em '.$conta->pago_fornecedor_em->format('d/m').' com dinheiro do C6: volta para o C6 quando a plataforma pagar.'];
+            }
+
+            return ['situacao' => self::PAGO, 'motivo' => self::devolverAoC6($conta) ? 'Adiantado do C6: a plataforma pagou, a parte da Kicool volta para o C6.' : null];
         }
         if ($conta->devolvido_fornecedor_em) {
             return ['situacao' => self::DEVOLVIDO, 'motivo' => 'Produto devolvido à Kicool: saiu da dívida.'];
@@ -226,12 +238,74 @@ class ContaDoFornecedor
             'espera' => round((float) $linhas->where('situacao', self::ESPERA)->sum('custo'), 2),
             'total' => round((float) $linhas->sum('custo'), 2),
             'sem_custo' => $linhas->where('sem_custo', true)->count(),
-            'deposito' => $this->deposito($verdes, Zion::fixoDoPeriodo($semanaDe, $semanaAte)),
+            'deposito' => $this->deposito($verdes, Zion::fixoDoPeriodo($semanaDe, $semanaAte), $this->voltamAoC6()),
             'pagar_por_dia' => $verdes->groupBy('retirado_em')->sortKeys()
                 ->map(fn (Collection $l, string $dia) => ['dia' => $dia, 'valor' => round((float) $l->sum('custo'), 2), 'linhas' => $l->count()])->values()->all(),
             'espera_linhas' => $linhas->where('situacao', self::ESPERA)->sortBy('retirado_em')->values()->all(),
             'verdes_ids' => $verdes->pluck('id')->values()->all(),
         ];
+    }
+
+    /** Adiantado que a plataforma já pagou e cuja parte da Kicool ainda não voltou para o C6. */
+    public static function devolverAoC6(ContaFornecedor $conta): bool
+    {
+        return $conta->pago_fornecedor_em && $conta->order_id && $conta->repasse_em && ! $conta->reembolso_c6_em
+            && $conta->repasse_em->gt($conta->pago_fornecedor_em);
+    }
+
+    /**
+     * Linhas adiantadas do C6: ainda sem repasse (vão voltar) e já pagas pela
+     * plataforma (a parte da Kicool volta para o C6 na próxima segunda).
+     *
+     * @return array<string, mixed>
+     */
+    public function adiantado(): array
+    {
+        $contas = ContaFornecedor::query()->with('order')->whereNotNull('pago_fornecedor_em')->whereNotNull('order_id')
+            ->whereNull('devolvido_fornecedor_em')->whereNull('reembolso_c6_em')->get()
+            ->filter(fn (ContaFornecedor $c) => ! $c->repasse_em || self::devolverAoC6($c));
+        $linhas = $this->linhas($contas);
+        $esperando = $linhas->where('situacao', self::ADIANTADO);
+        $voltou = $linhas->where('situacao', self::PAGO);
+        $porCanal = fn (Collection $l) => $l->groupBy('canal_nome')->map(fn (Collection $c, string $nome) => ['canal' => $nome, 'valor' => round((float) $c->sum('custo'), 2), 'linhas' => $c->count()])
+            ->sortByDesc('valor')->values()->all();
+
+        return [
+            'valor' => round((float) $esperando->sum('custo'), 2),
+            'canais' => $porCanal($esperando),
+            'linhas' => $esperando->sortBy([['canal', 'asc'], ['pedido', 'asc']])->values()->all(),
+            'volta_c6' => round((float) $voltou->sum('custo'), 2),
+            'volta_c6_ids' => $voltou->pluck('id')->values()->all(),
+        ];
+    }
+
+    /**
+     * Registra um pagamento à Kicool (Pix do C6) e liga as linhas a ele.
+     * Linha sem repasse fica "adiantada"; as que voltam para o C6 (adiantado
+     * que a plataforma já pagou) são acertadas junto.
+     *
+     * @param  array<string, mixed>  $dados  valor, pago_em, transacao_id, autenticacao, destino, observacao, registrado_por
+     * @param  Collection<int, ContaFornecedor>  $contas
+     * @param  list<int>  $acertarReembolso  ids de linhas adiantadas cuja parte voltou para o C6
+     */
+    public function registrarPagamento(array $dados, Collection $contas, array $acertarReembolso = []): FornecedorPagamento
+    {
+        return DB::transaction(function () use ($dados, $contas, $acertarReembolso) {
+            $pagamento = FornecedorPagamento::create($dados);
+            foreach ($contas as $conta) {
+                $conta->forceFill([
+                    'pago_fornecedor_em' => $pagamento->pago_em,
+                    'fornecedor_pagamento_id' => $pagamento->id,
+                    'observacao' => mb_substr(trim(($conta->observacao ? $conta->observacao.' · ' : '').'pago no Pix de '.$pagamento->pago_em->format('d/m H:i')
+                        .($pagamento->transacao_id ? ' ('.$pagamento->transacao_id.')' : '')), -255),
+                ])->save();
+            }
+            if ($acertarReembolso !== []) {
+                ContaFornecedor::query()->whereIn('id', $acertarReembolso)->whereNull('reembolso_c6_em')->update(['reembolso_c6_em' => $pagamento->pago_em]);
+            }
+
+            return $pagamento;
+        });
     }
 
     /**
@@ -280,6 +354,7 @@ class ContaDoFornecedor
             'esperando' => round((float) $linhas->where('situacao', self::ESPERANDO)->sum('custo'), 2),
             'espera' => round((float) $linhas->where('situacao', self::ESPERA)->sum('custo'), 2),
             'verdes_ids' => $verdes->pluck('id')->values()->all(),
+            'adiantado' => $this->adiantado(),
             'atualizado_em' => $atualizado ? Carbon::parse($atualizado)->toIso8601String() : null,
         ];
     }
@@ -295,27 +370,40 @@ class ContaDoFornecedor
      * @param  Collection<int, array<string, mixed>>  $verdes
      * @return array<string, float|int>
      */
-    public function deposito(Collection $verdes, float $zionFixo = 0.0): array
+    public function deposito(Collection $verdes, float $zionFixo = 0.0, ?Collection $voltam = null): array
     {
-        $comVenda = $verdes->whereNotNull('repasse');
+        // Adiantado que a plataforma já pagou: o dinheiro caiu agora, a parte
+        // da Kicool volta para o C6 (já foi paga) e DAS/Zion/Cora seguem normal.
+        $voltam ??= collect();
+        $comVenda = $verdes->whereNotNull('repasse')->concat($voltam);
         $caiu = round((float) $comVenda->sum('repasse'), 2);
         $vendas = round((float) $comVenda->sum('venda'), 2);
         $kicool = round((float) $verdes->sum('custo'), 2);
+        $reembolso = round((float) $voltam->sum('custo'), 2);
         $imposto = round((float) $comVenda->sum('imposto'), 2);
-        $zionPercentual = Zion::percentual($vendas, $caiu, $caiu - $kicool - $imposto);
+        $zionPercentual = Zion::percentual($vendas, $caiu, $caiu - $kicool - $reembolso - $imposto);
         $zion = round($zionFixo + $zionPercentual, 2);
 
         return [
             'caiu' => $caiu,
             'vendas' => $vendas,
             'kicool' => $kicool,
+            'reembolso_c6' => $reembolso,
             'imposto' => $imposto,
             'zion_fixo' => round($zionFixo, 2),
             'zion_percentual' => $zionPercentual,
             'zion' => $zion,
-            'cora' => round($caiu - $kicool - $imposto - $zion, 2),
+            'cora' => round($caiu - $kicool - $reembolso - $imposto - $zion, 2),
             'pedidos' => $comVenda->count(),
         ];
+    }
+
+    /** Linhas (formato da tela) do adiantado que a plataforma já pagou: a parte da Kicool volta para o C6. */
+    public function voltamAoC6(): Collection
+    {
+        return $this->linhas(ContaFornecedor::query()->with('order')->whereNotNull('pago_fornecedor_em')->whereNotNull('repasse_em')
+            ->whereNotNull('order_id')->whereNull('reembolso_c6_em')->whereNull('devolvido_fornecedor_em')->get()
+            ->filter(fn (ContaFornecedor $c) => self::devolverAoC6($c))->values());
     }
 
     /**
@@ -341,6 +429,7 @@ class ContaDoFornecedor
             self::ESPERA => $soma(self::ESPERA),
             self::ESPERANDO => $soma(self::ESPERANDO),
             self::PAGO => $soma(self::PAGO),
+            self::ADIANTADO => $soma(self::ADIANTADO),
             self::DEVOLVIDO => $soma(self::DEVOLVIDO),
             'prejuizo' => round((float) $linhas->sum(fn ($l) => min(0, (float) $l['prejuizo'])), 2),
             'linhas' => $linhas->count(),
@@ -368,7 +457,7 @@ class ContaDoFornecedor
         }
 
         $itens = collect($conta->itens ?? []);
-        $ordem = [self::PAGAR => 0, self::ESPERA => 1, self::ESPERANDO => 2, self::PAGO => 3, self::DEVOLVIDO => 4];
+        $ordem = [self::PAGAR => 0, self::ESPERA => 1, self::ESPERANDO => 2, self::ADIANTADO => 3, self::PAGO => 4, self::DEVOLVIDO => 5];
         $canal = $conta->order_id ? $conta->canal : ContaFornecedor::ORIGEM_PLANILHA;
 
         return [
@@ -401,6 +490,8 @@ class ContaDoFornecedor
             'decisao' => $conta->decisao,
             'espera_manual' => filled($conta->espera_motivo),
             'pago_em' => $conta->pago_fornecedor_em?->toDateString(),
+            'pagamento_id' => $conta->fornecedor_pagamento_id,
+            'volta_c6' => self::devolverAoC6($conta),
             'devolvido_em' => $conta->devolvido_fornecedor_em?->toDateString(),
             'perda_extra' => $perdaExtra ?: null,
             'perda_motivo' => $conta->perda_motivo,

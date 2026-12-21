@@ -2,6 +2,7 @@
 
 namespace App\Modules\Financeiro\Support;
 
+use App\Models\Setting;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Financeiro\Models\ContaFornecedor;
@@ -234,6 +235,59 @@ class ContaDoFornecedor
     }
 
     /**
+     * Card do topo da tela e aviso de segunda (pedido do Lira, 21/12/2026):
+     * quanto pagar na próxima segunda = tudo que a plataforma já liberou e
+     * ainda não foi pago à Kicool (inclui o atrasado). Cada dia desde a última
+     * segunda mostra quanto entrou na soma e de qual marketplace, pelo dia em
+     * que a plataforma liberou o dinheiro. Marcou como pago, sai da soma.
+     *
+     * @return array<string, mixed>
+     */
+    public function segunda(?Carbon $hoje = null): array
+    {
+        $hoje = ($hoje ?? today())->copy()->startOfDay();
+        $alvo = $hoje->isMonday() ? $hoje->copy() : $hoje->copy()->next(Carbon::MONDAY);
+        $desde = $alvo->copy()->subDays(7);
+
+        $linhas = $this->linhas(ContaFornecedor::query()->with('order')
+            ->whereNull('pago_fornecedor_em')->whereNull('devolvido_fornecedor_em')->get());
+        $verdes = $linhas->where('situacao', self::PAGAR)->map(function (array $l) use ($hoje) {
+            // Dia em que entrou na soma: o dia em que a plataforma liberou;
+            // sem venda (prazo vencido, "pagar mesmo assim"), o vencimento ou hoje.
+            $l['entrou_em'] = min($l['repasse_em'] ?? $l['vence_em'] ?? $hoje->toDateString(), $hoje->toDateString());
+
+            return $l;
+        });
+
+        $porCanal = fn (Collection $l) => $l->groupBy('canal_nome')->map(fn (Collection $c, string $nome) => ['canal' => $nome, 'valor' => round((float) $c->sum('custo'), 2), 'linhas' => $c->count()])
+            ->sortByDesc('valor')->values()->all();
+        $antes = $verdes->filter(fn ($l) => $l['entrou_em'] < $desde->toDateString());
+        $dias = [];
+        for ($d = $desde->copy(); $d->lte($hoje); $d->addDay()) {
+            $doDia = $verdes->where('entrou_em', $d->toDateString());
+            $dias[] = ['dia' => $d->toDateString(), 'valor' => round((float) $doDia->sum('custo'), 2), 'linhas' => $doDia->count(), 'canais' => $porCanal($doDia)];
+        }
+
+        $atualizado = Setting::get(self::CHAVE_ATUALIZADO);
+
+        return [
+            'segunda' => $alvo->toDateString(),
+            'desde' => $desde->toDateString(),
+            'pagar' => round((float) $verdes->sum('custo'), 2),
+            'atrasado' => ['valor' => round((float) $antes->sum('custo'), 2), 'linhas' => $antes->count(), 'canais' => $porCanal($antes)],
+            'dias' => $dias,
+            'canais' => $porCanal($verdes),
+            'esperando' => round((float) $linhas->where('situacao', self::ESPERANDO)->sum('custo'), 2),
+            'espera' => round((float) $linhas->where('situacao', self::ESPERA)->sum('custo'), 2),
+            'verdes_ids' => $verdes->pluck('id')->values()->all(),
+            'atualizado_em' => $atualizado ? Carbon::parse($atualizado)->toIso8601String() : null,
+        ];
+    }
+
+    /** Setting com a hora da última conferência dos repasses (tela: "Atualizado em"). */
+    public const CHAVE_ATUALIZADO = 'fornecedor.repasses_conferidos_em';
+
+    /**
      * Quanto vai para cada lugar quando as linhas verdes forem pagas.
      * Linha sem venda (planilha sem pedido, compra com prazo) entra na Kicool
      * mas não tem dinheiro de plataforma: sai do que caiu das outras.
@@ -339,6 +393,7 @@ class ContaDoFornecedor
             'imposto' => $imposto,
             'repasse' => $repasse,
             'repasse_em' => $conta->repasse_em?->toDateString(),
+            'vence_em' => $conta->vence_em?->toDateString(),
             'repasse_fonte' => $conta->repasse_fonte,
             'previsao' => $situacao['situacao'] === self::ESPERANDO && $conta->order_id ? $this->previsao($conta, $liberacoes) : null,
             'situacao' => $situacao['situacao'],

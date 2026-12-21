@@ -20,10 +20,12 @@
         </td></tr>
     </table>
 
-    @if ($aberto['pagar_por_dia'])
+    @php($somaDosDias = \App\Console\Commands\AvisarContaFornecedorSegunda::diasDaSoma($aberto['segunda'] ?? null))
+    @if ($somaDosDias)
+        <p style="margin:0 0 4px;font-size:13px;color:#4b5563;">Quanto entrou na soma em cada dia (dia em que a plataforma liberou):</p>
         <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:0 0 16px;">
-            @foreach ($aberto['pagar_por_dia'] as $dia)
-                <tr><td style="{{ $td }}">Retirada de {{ \Illuminate\Support\Carbon::parse($dia['dia'])->format('d/m') }} ({{ $dia['linhas'] }} {{ $dia['linhas'] === 1 ? 'linha' : 'linhas' }})</td><td style="{{ $td }}text-align:right;"><strong>{{ $brl($dia['valor']) }}</strong></td></tr>
+            @foreach ($somaDosDias as $dia)
+                <tr><td style="{{ $td }}">{{ $dia }}</td></tr>
             @endforeach
         </table>
     @endif

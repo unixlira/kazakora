@@ -41,6 +41,9 @@ class AvisarContaFornecedorSegunda extends Command
         }
 
         $aberto = $conta->aberto(today()->subDays(7), today()->subDay());
+        // O mesmo número do card "Pagar na segunda" da tela, com a soma de cada dia.
+        $aberto['segunda'] = $conta->segunda();
+        $aberto['pagar'] = $aberto['segunda']['pagar'];
         $texto = self::texto($aberto);
         $this->line($texto);
 
@@ -67,10 +70,10 @@ class AvisarContaFornecedorSegunda extends Command
         $linhas = ['💸 *Conta da Kicool — segunda '.today()->format('d/m').'*', ''];
 
         $linhas[] = '✅ *Pague '.$brl($aberto['pagar']).' à Kicool*';
-        foreach ($aberto['pagar_por_dia'] as $dia) {
-            $linhas[] = '• retirada de '.date('d/m', strtotime($dia['dia'])).': '.$brl($dia['valor']);
+        foreach (self::diasDaSoma($aberto['segunda'] ?? null) as $dia) {
+            $linhas[] = '• '.$dia;
         }
-        if ($aberto['pagar_por_dia'] === []) {
+        if ((float) $aberto['pagar'] <= 0) {
             $linhas[] = '• nenhuma plataforma liberou venda desde o último pagamento';
         }
 
@@ -95,6 +98,33 @@ class AvisarContaFornecedorSegunda extends Command
         $linhas[] = 'Detalhes: '.rtrim((string) config('app.url'), '/').'/admin/conta-fornecedor';
 
         return implode("\n", $linhas);
+    }
+
+    /**
+     * "Ter 22/12: +R$ 300,00 (Mercado Livre R$ 200,00 · Shopee R$ 100,00)", só dias com valor.
+     *
+     * @return list<string>
+     */
+    public static function diasDaSoma(?array $segunda): array
+    {
+        if (! $segunda) {
+            return [];
+        }
+        $brl = fn ($v) => 'R$ '.number_format((float) $v, 2, ',', '.');
+        $canais = fn (array $c) => $c ? ' ('.implode(' · ', array_map(fn ($x) => $x['canal'].' '.$brl($x['valor']), $c)).')' : '';
+        $dias = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+        $saida = [];
+        if ($segunda['atrasado']['valor'] > 0) {
+            $saida[] = 'Atrasado (antes de '.date('d/m', strtotime($segunda['desde'])).'): '.$brl($segunda['atrasado']['valor']).$canais($segunda['atrasado']['canais']);
+        }
+        foreach ($segunda['dias'] as $d) {
+            if ($d['valor'] > 0) {
+                $t = strtotime($d['dia']);
+                $saida[] = $dias[(int) date('w', $t)].' '.date('d/m', $t).': +'.$brl($d['valor']).$canais($d['canais']);
+            }
+        }
+
+        return $saida;
     }
 
     /** Pelo mesmo número que já avisa o Lira (alerta de coleta), só dentro da janela de 24 h. */

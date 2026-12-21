@@ -19,6 +19,7 @@ const props = defineProps({
     aliquota: { type: Number, default: 4 },
     zionBases: { type: Object, default: () => ({}) },
     podeEditar: { type: Boolean, default: false },
+    segunda: { type: Object, required: true },
 });
 
 const brl = (v) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(v ?? 0);
@@ -39,6 +40,14 @@ const titulo = computed(() => {
 });
 
 const aberto = computed(() => props.painel.aberto);
+const semana = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb'];
+const diaSemana = (d) => `${semana[new Date(`${d}T12:00:00`).getDay()]} ${dataCurta(d)}`;
+const canaisTexto = (canais) => canais.map((c) => `${c.canal} ${brl(c.valor)}`).join(' · ');
+const atualizadoEm = computed(() => {
+    if (!props.segunda.atualizado_em) return 'ainda não conferido';
+    const d = new Date(props.segunda.atualizado_em);
+    return `Atualizado em ${d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })} às ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`;
+});
 const zion = computed(() => props.painel.zion);
 
 const cores = {
@@ -104,26 +113,41 @@ const salvarZion = () => formZion.post('/admin/conta-fornecedor/zion', { preserv
                 Sem cor = a plataforma ainda não pagou. <b class="text-red-600">Vermelho</b> = prejuízo.
             </p>
 
-            <!-- Segunda-feira: tudo o que está aberto, de qualquer dia -->
+            <!-- Segunda-feira: soma acumulada do que a plataforma já liberou (inclui o atrasado) -->
             <section class="mt-4 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 dark:border-emerald-900 dark:bg-emerald-950/30" data-test="segunda">
-                <div class="flex flex-wrap items-end justify-between gap-3">
+                <div class="flex flex-wrap items-start justify-between gap-3">
                     <div>
-                        <div class="text-xs font-bold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">Pagar na segunda (tudo que já caiu)</div>
-                        <div class="text-3xl font-extrabold">{{ brl(aberto.pagar) }}</div>
-                        <div class="text-xs text-[var(--texto-suave)]">de {{ aberto.pagar_por_dia.length }} {{ aberto.pagar_por_dia.length === 1 ? 'dia de retirada' : 'dias de retirada' }}</div>
+                        <div class="text-sm font-extrabold uppercase tracking-wider text-emerald-800 dark:text-emerald-300">Pagar na segunda {{ dataCurta(segunda.segunda) }}</div>
+                        <div class="text-4xl font-extrabold sm:text-5xl" data-test="pagar-segunda">{{ brl(segunda.pagar) }}</div>
+                        <div class="mt-1 text-xs text-[var(--texto-suave)]">
+                            soma do que as plataformas já liberaram e você ainda não pagou à Kicool · <b>{{ atualizadoEm }}</b>
+                        </div>
                     </div>
-                    <button v-if="podeEditar && aberto.verdes_ids.length" type="button" class="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700"
-                        @click="pagarTudo(aberto.verdes_ids, aberto.pagar, 'de todos os dias')">
-                        <i class="fas fa-check mr-1" /> Paguei tudo isso
+                    <button v-if="podeEditar && segunda.verdes_ids.length" type="button" class="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-bold text-white hover:bg-emerald-700"
+                        @click="pagarTudo(segunda.verdes_ids, segunda.pagar, 'da soma da segunda')">
+                        <i class="fas fa-check mr-1" /> Paguei a Kicool
                     </button>
                 </div>
+
+                <ul class="mt-3 divide-y divide-emerald-200/70 rounded-xl bg-white/70 text-sm dark:divide-emerald-900 dark:bg-slate-800" data-test="soma-dias">
+                    <li v-if="segunda.atrasado.valor > 0" class="flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-2">
+                        <span><b>Atrasado</b> <span class="text-xs text-[var(--texto-suave)]">(liberado antes de {{ dataCurta(segunda.desde) }})</span></span>
+                        <span class="text-right"><b>{{ brl(segunda.atrasado.valor) }}</b> <span class="block text-xs text-[var(--texto-suave)] sm:inline">{{ canaisTexto(segunda.atrasado.canais) }}</span></span>
+                    </li>
+                    <li v-for="d in segunda.dias" :key="d.dia" class="flex flex-wrap items-baseline justify-between gap-x-3 px-3 py-2" :class="d.valor > 0 ? '' : 'text-[var(--texto-suave)]'">
+                        <span class="font-semibold">{{ diaSemana(d.dia) }}</span>
+                        <span class="text-right"><b>{{ d.valor > 0 ? '+' + brl(d.valor) : '—' }}</b> <span v-if="d.canais.length" class="block text-xs text-[var(--texto-suave)] sm:inline">{{ canaisTexto(d.canais) }}</span></span>
+                    </li>
+                </ul>
+
                 <div class="mt-3 grid grid-cols-2 gap-2 text-sm sm:grid-cols-4">
-                    <div class="rounded-xl bg-amber-100 p-2 dark:bg-amber-900/40"><div class="text-xs text-amber-900 dark:text-amber-200">Em espera (não pague)</div><b>{{ brl(aberto.espera) }}</b></div>
-                    <div class="rounded-xl bg-white/70 p-2 dark:bg-slate-800"><div class="text-xs text-[var(--texto-suave)]">Esperando a plataforma</div><b>{{ brl(aberto.esperando) }}</b></div>
+                    <div class="rounded-xl bg-amber-100 p-2 dark:bg-amber-900/40"><div class="text-xs text-amber-900 dark:text-amber-200">Em espera (fora da soma)</div><b>{{ brl(segunda.espera) }}</b></div>
+                    <div class="rounded-xl bg-white/70 p-2 dark:bg-slate-800"><div class="text-xs text-[var(--texto-suave)]">Aguardando a plataforma (fora da soma)</div><b>{{ brl(segunda.esperando) }}</b></div>
                     <div class="rounded-xl bg-white/70 p-2 dark:bg-slate-800"><div class="text-xs text-[var(--texto-suave)]">Dívida aberta total</div><b>{{ brl(aberto.total) }}</b></div>
                     <div class="rounded-xl bg-emerald-600 p-2 text-white"><div class="text-xs">Transferir do C6 para a Cora</div><b>{{ brl(aberto.deposito.cora) }}</b></div>
                 </div>
                 <p class="mt-2 text-xs text-[var(--texto-suave)]">
+                    A tela soma sozinha toda noite às 23h30 (Mercado Livre, Mercado Pago e Shopee; Amazon e TikTok quando o demonstrativo chega). Marcou como pago, a soma zera e começa a semana nova.
                     Do que caiu ({{ brl(aberto.deposito.caiu) }}): Kicool {{ brl(aberto.deposito.kicool) }} · DAS {{ aliquota }}% {{ brl(aberto.deposito.imposto) }} ·
                     Zion {{ brl(aberto.deposito.zion) }} ({{ brl(aberto.deposito.zion_fixo) }} fixo dos últimos 7 dias + {{ brl(aberto.deposito.zion_percentual) }} de {{ zion.percentual }}%).
                     <span v-if="aberto.sem_custo" class="font-bold text-red-600">{{ aberto.sem_custo }} linha(s) sem preço de custo.</span>

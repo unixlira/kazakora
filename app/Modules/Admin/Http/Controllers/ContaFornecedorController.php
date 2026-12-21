@@ -40,6 +40,7 @@ class ContaFornecedorController extends Controller
         return Inertia::render('Admin/Financeiro/ContaFornecedor', [
             'filtro' => ['dia' => $dia->toDateString(), 'ver' => $ver, 'de' => $de->toDateString(), 'ate' => $ate->toDateString(), 'hoje' => today()->toDateString()],
             'painel' => $conta->painel($de, $ate),
+            'segunda' => $conta->segunda(),
             // Dias com retirada, para o seletor pular direto (últimos 120 dias).
             'diasComRetirada' => ContaFornecedor::query()->where('retirado_em', '>=', today()->subDays(120)->toDateString())
                 ->distinct()->orderByDesc('retirado_em')->pluck('retirado_em')->map(fn ($d) => Carbon::parse($d)->toDateString())->values(),

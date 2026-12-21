@@ -431,6 +431,9 @@ Schedule::command('mercadopago:conciliar')->dailyAt('05:40')->withoutOverlapping
 // 07h o que caiu. Desde 21/12/2026 a rodada diária só atualiza a tela Conta do
 // fornecedor; o aviso sai uma vez, na segunda às 08:30 (dia de pagar a Kicool).
 Schedule::command('fornecedor:repasses')->dailyAt('07:00')->withoutOverlapping(30);
+// Toda noite (pedido do Lira, 21/12/2026): busca o que ML/Mercado Pago e Shopee
+// liberaram no dia e soma no card "Pagar na segunda" da tela.
+Schedule::command('fornecedor:atualizar')->dailyAt('23:30')->withoutOverlapping(60);
 Schedule::command('fornecedor:segunda')->weeklyOn(1, '08:30')->withoutOverlapping(30);
 // Pedido embalado no KoraSync entra sozinho na conta da Kicool (21/12/2026).
 Schedule::command('fornecedor:registrar --embalados')->everyFifteenMinutes()->withoutOverlapping(10);

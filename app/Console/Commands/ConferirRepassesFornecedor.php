@@ -2,9 +2,11 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Setting;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Financeiro\Mail\RepasseParaFornecedor;
 use App\Modules\Financeiro\Models\ContaFornecedor;
+use App\Modules\Financeiro\Support\ContaDoFornecedor;
 use App\Modules\Financeiro\Support\RepasseDoPedido;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
@@ -56,6 +58,10 @@ class ConferirRepassesFornecedor extends Command
             if (! $this->option('seco')) {
                 $conta->forceFill(['repasse_em' => $achado['em'], 'repasse_valor' => $achado['valor'], 'repasse_fonte' => $achado['fonte']])->save();
             }
+        }
+
+        if (! $this->option('seco')) {
+            Setting::set(ContaDoFornecedor::CHAVE_ATUALIZADO, now()->toDateTimeString());
         }
 
         $novos = ContaFornecedor::query()->with('order')->whereNotNull('repasse_em')->whereNull('avisado_em')->orderBy('repasse_em')->get();

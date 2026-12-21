@@ -2,6 +2,9 @@
 
 namespace Tests\Feature\Financeiro;
 
+use App\Console\Commands\AtualizarContaFornecedor;
+use App\Console\Commands\AvisarContaFornecedorSegunda;
+use App\Models\Setting;
 use App\Models\User;
 use App\Modules\Catalog\Models\Product;
 use App\Modules\Checkout\Models\Order;
@@ -245,11 +248,57 @@ class ContaDoFornecedorTelaTest extends TestCase
         $this->artisan('fornecedor:segunda')->assertSuccessful();
 
         Mail::assertSent(ContaDoFornecedorDaSegunda::class, fn ($mail) => $mail->aberto['pagar'] === 40.0 && $mail->aberto['espera'] === 40.0);
-        $texto = \App\Console\Commands\AvisarContaFornecedorSegunda::texto(app(ContaDoFornecedor::class)->aberto(today()->subDays(7), today()->subDay()));
+        $texto = AvisarContaFornecedorSegunda::texto(app(ContaDoFornecedor::class)->aberto(today()->subDays(7), today()->subDay()));
         $this->assertStringContainsString('Pague R$ 40,00 à Kicool', $texto);
         $this->assertStringContainsString('Em espera: R$ 40,00', $texto);
         $this->assertStringContainsString('para a Cora', $texto);
         $html = (new ContaDoFornecedorDaSegunda(app(ContaDoFornecedor::class)->aberto()))->render();
         $this->assertStringContainsString('Transfira do C6 para a Cora', $html);
+    }
+
+    public function test_soma_da_segunda_acumula_por_dia_e_zera_quando_paga(): void
+    {
+        Carbon::setTestNow('2026-12-23 23:40:00'); // quarta
+        $p = $this->produto(20);
+        $atrasado = $this->conta($this->pedido(Order::ORIGIN_MERCADO_LIVRE, 'M1', [[$p, 1]]), ['custo' => 50, 'repasse_em' => '2026-12-15', 'repasse_valor' => 90]);
+        $terca = $this->conta($this->pedido(Order::ORIGIN_MERCADO_LIVRE, 'M2', [[$p, 1]]), ['custo' => 30, 'repasse_em' => '2026-12-22', 'repasse_valor' => 80]);
+        $quarta = $this->conta($this->pedido(Order::ORIGIN_SHOPEE, 'S3', [[$p, 1]]), ['custo' => 20, 'repasse_em' => '2026-12-23', 'repasse_valor' => 70]);
+        $this->conta($this->pedido(Order::ORIGIN_SHOPEE, 'S4', [[$p, 1]]), ['custo' => 11]);                                   // aguardando
+        $this->conta($this->pedido(Order::ORIGIN_SHOPEE, 'S5', [[$p, 1]]), ['custo' => 7, 'espera_motivo' => 'Devolução']); // em espera
+        Setting::set(ContaDoFornecedor::CHAVE_ATUALIZADO, '2026-12-23 23:30:00');
+
+        $s = app(ContaDoFornecedor::class)->segunda();
+        $this->assertSame('2026-12-28', $s['segunda']);
+        $this->assertSame('2026-12-21', $s['desde']);
+        $this->assertSame(100.0, $s['pagar']);
+        $this->assertSame(50.0, $s['atrasado']['valor']);
+        $this->assertSame(['2026-12-21', '2026-12-22', '2026-12-23'], array_column($s['dias'], 'dia'));
+        $this->assertSame([0.0, 30.0, 20.0], array_column($s['dias'], 'valor'));
+        $this->assertSame('Shopee', $s['dias'][2]['canais'][0]['canal']);
+        $this->assertSame(11.0, $s['esperando']);
+        $this->assertSame(7.0, $s['espera']);
+        $this->assertNotNull($s['atualizado_em']);
+
+        // O aviso de segunda usa o mesmo número e mostra a soma de cada dia.
+        $texto = AvisarContaFornecedorSegunda::texto(['segunda' => $s] + app(ContaDoFornecedor::class)->aberto() + ['pagar' => $s['pagar']]);
+        $this->assertStringContainsString('Pague R$ 100,00', $texto);
+        $this->assertStringContainsString('Ter 22/12: +R$ 30,00', $texto);
+
+        // Pagou na segunda: a soma zera e a semana nova começa.
+        Carbon::setTestNow('2026-12-28 10:00:00');
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+        $this->actingAs($admin)->get('/admin/conta-fornecedor')->assertOk()
+            ->assertInertia(fn ($page) => $page->where('segunda.pagar', 100)->where('segunda.segunda', '2026-12-28'));
+        $this->actingAs($admin)->post('/admin/conta-fornecedor/pagar', ['ids' => [$atrasado->id, $terca->id, $quarta->id]])->assertRedirect();
+        $this->assertSame(0.0, app(ContaDoFornecedor::class)->segunda()['pagar']);
+        $this->assertSame('2027-01-04', app(ContaDoFornecedor::class)->segunda(Carbon::parse('2026-12-29'))['segunda']);
+    }
+
+    public function test_rodada_da_noite_chama_os_passos_e_grava_a_hora(): void
+    {
+        $this->assertSame(['mercadopago:liberacoes', 'mercadopago:conciliar', 'shopee:conciliar', 'fornecedor:registrar', 'fornecedor:repasses'],
+            array_column(AtualizarContaFornecedor::PASSOS, 0));
+        $this->artisan('fornecedor:repasses')->assertSuccessful();
+        $this->assertSame('2026-12-21 09:00:00', Setting::get(ContaDoFornecedor::CHAVE_ATUALIZADO));
     }
 }

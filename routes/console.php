@@ -53,7 +53,7 @@ Schedule::command('loja:avisar-retirada')->everyThirtyMinutes()->withoutOverlapp
 Schedule::command('privacidade:limpar')->dailyAt('03:50');
 // Carrinho abandonado (lead_checkout): 3 meses desde a última interação (decisão do Lira 2026-10-24).
 Schedule::command('leads:limpar')->dailyAt('03:52')->withoutOverlapping(30);
-// Limpeza do banco (pedido 2026-10-18): failed_jobs e notifications eram
+// Limpeza do banco (pedido 2026-10-18; sino com 7 dias desde 21/12/2026): failed_jobs e notifications eram
 // metade do banco e deixavam o backup horário lento. Jobs falhos ficam 15 dias.
 Schedule::command('queue:prune-failed --hours=360')->dailyAt('03:55');
 // Travas de frete vencidas há mais de 30 dias (pedido 2026-10-24).

@@ -11,12 +11,13 @@ use Illuminate\Notifications\DatabaseNotification;
  * setembro, e deixava o backup horário lento. Lida some com 15 dias; não lida
  * com 30 (aviso de falha com mais de um mês já não é acionável).
  * Apaga em lotes para não segurar a tabela travada.
+ * 21/12/2026: o Lira pediu para não guardar registros: tudo some com 7 dias.
  */
 class LimparNotificacoesAntigas extends Command
 {
-    protected $signature = 'notificacoes:limpar {--dias-lidas=15} {--dias=30} {--lote=5000}';
+    protected $signature = 'notificacoes:limpar {--dias-lidas=7} {--dias=7} {--lote=5000}';
 
-    protected $description = 'Apaga notificações lidas com mais de 15 dias e qualquer notificação com mais de 30 dias';
+    protected $description = 'Apaga do sino qualquer notificação com mais de 7 dias';
 
     public function handle(): int
     {

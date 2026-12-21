@@ -427,9 +427,13 @@ Schedule::command('mercadopago:conciliar')->dailyAt('05:40')->withoutOverlapping
 
 // Pagamento ao fornecedor (30/11/2026): o Lira retira o produto sem pagar e
 // paga quando a plataforma deposita a venda. Depois da conciliação do Mercado
-// Pago (05:40) e do demonstrativo do TikTok (madrugada), manda todo dia às 07h
-// o que caiu e quanto pagar, mesmo quando não há nada (pedido do Lira).
+// Pago (05:40) e do demonstrativo do TikTok (madrugada), confere todo dia às
+// 07h o que caiu. Desde 21/12/2026 a rodada diária só atualiza a tela Conta do
+// fornecedor; o aviso sai uma vez, na segunda às 08:30 (dia de pagar a Kicool).
 Schedule::command('fornecedor:repasses')->dailyAt('07:00')->withoutOverlapping(30);
+Schedule::command('fornecedor:segunda')->weeklyOn(1, '08:30')->withoutOverlapping(30);
+// Pedido embalado no KoraSync entra sozinho na conta da Kicool (21/12/2026).
+Schedule::command('fornecedor:registrar --embalados')->everyFifteenMinutes()->withoutOverlapping(10);
 
 // Coleta financeira do TikTok e da Amazon parada: a Manuela avisa o Lira
 // no WhatsApp com o motivo (2026-10-16). Falha que o próprio agente relata

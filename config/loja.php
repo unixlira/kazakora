@@ -141,6 +141,20 @@ return [
         'desde' => env('LOJA_SIMPLES_DESDE', '2026-09-01'),
     ],
 
+    // Zion = salário do marketing (21/12/2026): fixo do mês + % sobre uma base
+    // (vendas_brutas | repasse | lucro). Editável na tela Conta do fornecedor.
+    'zion' => [
+        'fixo_mensal' => (float) env('ZION_FIXO_MENSAL', 2500),
+        'percentual' => (float) env('ZION_PERCENTUAL', 2),
+        'base' => env('ZION_BASE', 'vendas_brutas'),
+    ],
+
+    // Conta com a Kicool (21/12/2026): pedido embalado a partir deste dia entra
+    // sozinho na conta (o que veio antes entrou pela planilha do Lira).
+    'fornecedor' => [
+        'registrar_desde' => env('FORNECEDOR_REGISTRAR_DESDE', '2026-12-19'),
+    ],
+
     /*
     | Planilha da Zaio (agência de Shopee, ML e TikTok; 27/11/2026): Google
     | Sheets compartilhada por link. O comando zaio:planilha copia as abas

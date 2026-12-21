@@ -10,6 +10,7 @@ use App\Modules\Catalog\Models\Product;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Financeiro\Mail\ContaDoFornecedorDaSegunda;
 use App\Modules\Financeiro\Models\ContaFornecedor;
+use App\Modules\Financeiro\Models\FornecedorPagamento;
 use App\Modules\Financeiro\Support\ContaDoFornecedor;
 use App\Modules\Financeiro\Support\Zion;
 use App\Modules\Marketplace\Models\MarketplaceReturn;
@@ -300,5 +301,78 @@ class ContaDoFornecedorTelaTest extends TestCase
             array_column(AtualizarContaFornecedor::PASSOS, 0));
         $this->artisan('fornecedor:repasses')->assertSuccessful();
         $this->assertSame('2026-12-21 09:00:00', Setting::get(ContaDoFornecedor::CHAVE_ATUALIZADO));
+    }
+
+    public function test_pagamento_registra_o_pix_e_adiantado_volta_para_o_c6(): void
+    {
+        $p = $this->produto(20);
+        $verde = $this->conta($this->pedido(Order::ORIGIN_MERCADO_LIVRE, 'M7', [[$p, 1]], total: 100), ['custo' => 40, 'repasse_em' => '2026-12-18', 'repasse_valor' => 80]);
+        $semRepasse = $this->conta($this->pedido(Order::ORIGIN_TIKTOK_SHOP, 'T7', [[$p, 1]], total: 100), ['custo' => 30]);
+        $espera = $this->conta($this->pedido(Order::ORIGIN_SHOPEE, 'S7', [[$p, 1]]), ['custo' => 9, 'espera_motivo' => 'Devolução']);
+        $admin = User::factory()->create(['role' => User::ROLE_ADMIN]);
+
+        $this->actingAs($admin)->post('/admin/conta-fornecedor/pagamento', [
+            'valor' => 70, 'pago_em' => '2026-12-21 10:23:47', 'transacao_id' => 'E1', 'autenticacao' => 'AUT', 'ids' => [$verde->id, $semRepasse->id, $espera->id],
+        ])->assertRedirect()->assertSessionHas('success');
+
+        $pagamento = FornecedorPagamento::firstOrFail();
+        $this->assertSame('70.00', $pagamento->valor);
+        $this->assertSame(2, $pagamento->contas()->count());                       // em espera não entra
+        $this->assertNull($espera->fresh()->pago_fornecedor_em);
+        $svc = app(ContaDoFornecedor::class);
+        $this->assertSame(ContaDoFornecedor::ADIANTADO, $svc->situacao($semRepasse->fresh()->load('order'))['situacao']);
+        $this->assertSame(ContaDoFornecedor::PAGO, $svc->situacao($verde->fresh()->load('order'))['situacao']);
+        $s = $svc->segunda();
+        $this->assertSame(0.0, $s['pagar']);
+        $this->assertSame(30.0, $s['adiantado']['valor']);
+        $this->assertSame('TikTok Shop', $s['adiantado']['canais'][0]['canal']);
+        $this->assertStringContainsString('Adiantado do C6: R$ 30,00', AvisarContaFornecedorSegunda::texto(['segunda' => $s] + $svc->aberto()));
+
+        // Mesmo ID de transação não entra duas vezes.
+        $this->actingAs($admin)->post('/admin/conta-fornecedor/pagamento', ['valor' => 1, 'pago_em' => '2026-12-21', 'transacao_id' => 'E1', 'ids' => []])
+            ->assertSessionHasErrors('transacao_id');
+
+        // A plataforma pagou depois: a parte da Kicool volta para o C6; DAS/Zion/Cora seguem normal.
+        $semRepasse->forceFill(['repasse_em' => '2026-12-24 08:00:00', 'repasse_valor' => 85])->save();
+        $this->assertSame(0.0, $svc->adiantado()['valor']);
+        $this->assertSame(30.0, $svc->adiantado()['volta_c6']);
+        $dep = $svc->aberto()['deposito'];
+        $this->assertSame(85.0, $dep['caiu']);
+        $this->assertSame(0.0, $dep['kicool']);
+        $this->assertSame(30.0, $dep['reembolso_c6']);
+        $this->assertSame(4.0, $dep['imposto']);
+        $this->assertEqualsWithDelta(85 - 30 - 4 - $dep['zion'], $dep['cora'], 0.001);
+
+        // Na segunda, o pagamento acerta o que voltou para o C6.
+        $this->actingAs($admin)->post('/admin/conta-fornecedor/pagamento', ['valor' => 9, 'pago_em' => '2026-12-28 09:00', 'ids' => [], 'acertar_c6' => true])->assertRedirect();
+        $this->assertNotNull($semRepasse->fresh()->reembolso_c6_em);
+        $this->assertSame(0.0, $svc->adiantado()['volta_c6']);
+        $this->assertSame(0.0, $svc->aberto()['deposito']['reembolso_c6']);
+    }
+
+    public function test_pix_de_21_12_liga_as_linhas_pagas_e_fecha_16508(): void
+    {
+        $p = $this->produto(330);
+        $comRepasse = $this->conta($this->pedido(Order::ORIGIN_MERCADO_LIVRE, 'M8', [[$p, 1]]), ['retirado_em' => '2026-11-30', 'custo' => 8000, 'repasse_em' => '2026-12-05', 'repasse_valor' => 9000, 'pago_fornecedor_em' => '2026-12-21 12:00:00']);
+        $maleta = $this->conta($this->pedido(Order::ORIGIN_TIKTOK_SHOP, 'T8', [[$p, 9]]), ['retirado_em' => '2026-12-07', 'custo' => 2970, 'pago_fornecedor_em' => '2026-12-21 12:00:00']);
+        $aberta = $this->conta($this->pedido(Order::ORIGIN_SHOPEE, 'S8', [[$p, 1]]), ['retirado_em' => '2026-12-07', 'custo' => 330]);
+        $novembro = $this->pedido(Order::ORIGIN_MERCADO_LIVRE, 'M9', [[$p, 2]], embalado: '2026-11-20 10:00:00');
+
+        $this->artisan('fornecedor:pix-21-12', ['--seco' => true])->assertSuccessful();
+        $this->assertSame(0, FornecedorPagamento::count());
+
+        $this->artisan('fornecedor:pix-21-12', ['--ligar' => [$novembro->id]])->assertSuccessful();
+        $pix = FornecedorPagamento::firstOrFail();
+        $this->assertSame('16508.00', $pix->valor);
+        $this->assertEqualsWithDelta(16508, (float) $pix->contas()->sum('custo'), 0.001);
+        $this->assertSame('2026-12-21 10:23:47', $maleta->fresh()->pago_fornecedor_em->toDateTimeString());
+        $this->assertSame('660.00', ContaFornecedor::where('order_id', $novembro->id)->value('custo'));
+        $this->assertEqualsWithDelta(16508 - 8000 - 2970 - 660, (float) ContaFornecedor::whereNull('order_id')->where('fornecedor_pagamento_id', $pix->id)->value('custo'), 0.001);
+        $this->assertNull($aberta->fresh()->pago_fornecedor_em);
+        $svc = app(ContaDoFornecedor::class);
+        $this->assertSame(ContaDoFornecedor::PAGO, $svc->situacao($comRepasse->fresh()->load('order'))['situacao']);
+        $this->assertSame(2970.0 + 660.0, $svc->adiantado()['valor']);            // sem repasse = adiantado
+
+        $this->artisan('fornecedor:pix-21-12')->assertFailed();                    // não registra duas vezes
     }
 }

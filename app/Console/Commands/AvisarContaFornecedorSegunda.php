@@ -86,11 +86,22 @@ class AvisarContaFornecedorSegunda extends Command
             $linhas[] = '• e mais '.(count($aberto['espera_linhas']) - 8).' na tela';
         }
 
+        $adiantado = $aberto['segunda']['adiantado'] ?? null;
+        if ($adiantado && $adiantado['valor'] > 0) {
+            $linhas[] = '';
+            $linhas[] = '🔵 *Adiantado do C6: '.$brl($adiantado['valor']).'* (já pago à Kicool; volta para o C6 quando a plataforma pagar)';
+            foreach ($adiantado['canais'] as $c) {
+                $linhas[] = '• '.$c['canal'].': '.$brl($c['valor']);
+            }
+        }
         $linhas[] = '';
         $linhas[] = '⏳ Esperando a plataforma pagar: '.$brl($aberto['esperando']);
         $linhas[] = '';
         $linhas[] = '🏦 *Separação do que caiu ('.$brl($dep['caiu']).')*';
         $linhas[] = '• Kicool: '.$brl($dep['kicool']);
+        if (($dep['reembolso_c6'] ?? 0) > 0) {
+            $linhas[] = '• Volta para o C6 (adiantado que a plataforma pagou): '.$brl($dep['reembolso_c6']);
+        }
         $linhas[] = '• DAS '.number_format(ContaDoFornecedor::aliquota(), 1, ',', '.').'%: '.$brl($dep['imposto']);
         $linhas[] = '• Zion: '.$brl($dep['zion']).' ('.$brl($dep['zion_fixo']).' fixo da semana + '.$brl($dep['zion_percentual']).' de %)';
         $linhas[] = '👉 *Transfira '.$brl(max(0, $dep['cora'])).' do C6 para a Cora*'.($dep['cora'] < 0 ? ' (a semana fechou no vermelho: '.$brl($dep['cora']).')' : '');

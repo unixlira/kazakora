@@ -448,6 +448,17 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
         ->middlewareFor(['edit', 'update'], 'permission:cadastros.edit')
         ->middlewareFor('destroy', 'permission:cadastros.delete');
 
+    // Produtos › SKU de expedição (pedido do Lira 21/12/2026): o mesmo item
+    // físico com um SKU só na separação, venda de qualquer canal.
+    Route::get('sku-expedicao', [\App\Modules\Admin\Http\Controllers\SkuExpedicaoController::class, 'index'])
+        ->middleware('permission:cadastros.view')->name('sku-expedicao.ver');
+    Route::post('sku-expedicao/{product}/ligar', [\App\Modules\Admin\Http\Controllers\SkuExpedicaoController::class, 'ligar'])
+        ->whereNumber('product')->middleware('permission:cadastros.edit')->name('sku-expedicao.ligar');
+    Route::post('sku-expedicao/{product}/desligar', [\App\Modules\Admin\Http\Controllers\SkuExpedicaoController::class, 'desligar'])
+        ->whereNumber('product')->middleware('permission:cadastros.edit')->name('sku-expedicao.desligar');
+    Route::post('sku-expedicao/{product}/sku', [\App\Modules\Admin\Http\Controllers\SkuExpedicaoController::class, 'skuLegivel'])
+        ->whereNumber('product')->middleware('permission:cadastros.edit')->name('sku-expedicao.sku');
+
     Route::post('produtos/sku-preview', [ProductController::class, 'previewSku'])
         ->name('produtos.sku-preview')
         ->middleware('permission:cadastros.create');

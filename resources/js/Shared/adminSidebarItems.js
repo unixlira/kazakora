@@ -38,6 +38,8 @@ export const sidebarSections = [
         heading: 'Vender',
         items: [
             { label: 'Produtos', href: '/admin/produtos', icon: 'fas fa-boxes-stacked', cor: 'laranja', permission: 'cadastros.view' },
+            // SKU de expedição (Lira 21/12/2026): mesmo item físico, um SKU só na separação.
+            { label: 'SKU de expedição', href: '/admin/sku-expedicao', icon: 'fas fa-barcode', cor: 'laranja', permission: 'cadastros.view' },
             { label: 'Categorias', href: '/admin/categorias', icon: 'fas fa-folder-tree', cor: 'ambar', permission: 'cadastros.view' },
             { label: 'Calculadora de preço', href: '/admin/precificacao', icon: 'fas fa-calculator', cor: 'verde', permission: 'cadastros.view' },
             { label: 'Concorrentes', href: '/admin/concorrencia', icon: 'fas fa-magnifying-glass-chart', cor: 'violeta', permission: 'cadastros.view' },

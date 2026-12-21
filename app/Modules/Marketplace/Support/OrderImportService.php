@@ -18,6 +18,7 @@ use App\Modules\Inventory\Models\StockMovement;
 use App\Modules\Inventory\Support\StockManager;
 use App\Modules\Marketplace\Drivers\MarketplaceDriverManager;
 use App\Modules\Marketplace\Jobs\BuscarPagamentoMercadoPagoJob;
+use App\Modules\Catalog\Support\CanonicoDeExpedicao;
 use App\Modules\Marketplace\Jobs\ConfirmChannelShippingJob;
 use App\Modules\Marketplace\Models\ChannelShipment;
 use App\Modules\Marketplace\Models\MarketplaceAccount;
@@ -568,6 +569,23 @@ class OrderImportService
                                 $product->update(['parent_product_id' => $siblingProduct->id]);
                             } elseif ($siblingProduct?->parent_product_id) {
                                 $product->update(['parent_product_id' => $siblingProduct->parent_product_id]);
+                            }
+
+                            // SKU de expedição (pedido do Lira 21/12/2026): anúncio
+                            // novo de um item que já temos cadastrado (mesmo GTIN,
+                            // mesmo nome, ou título igual ao de vendas de outro
+                            // cadastro) nasce ligado ao canônico, para a fila do
+                            // KoraSync e a etiqueta mostrarem o mesmo SKU de sempre.
+                            // Best-effort: falha aqui não derruba o pedido.
+                            if (! $product->parent_product_id) {
+                                try {
+                                    app(CanonicoDeExpedicao::class)->ligarSeCerto($product, "auto-import {$channel} {$data['external_order_id']}");
+                                } catch (\Throwable $exception) {
+                                    Log::warning('marketplace.order_import.sku_expedicao_falhou', [
+                                        'product_id' => $product->id,
+                                        'message' => $exception->getMessage(),
+                                    ]);
+                                }
                             }
                         }
                     }

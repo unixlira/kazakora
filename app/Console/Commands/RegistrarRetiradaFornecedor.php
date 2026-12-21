@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Modules\Marketplace\Support\ItemDeExpedicao;
 use App\Http\Controllers\Api\DashboardAgentController;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Financeiro\Models\ContaFornecedor;
@@ -114,11 +115,15 @@ class RegistrarRetiradaFornecedor extends Command
     {
         return $order->items
             ->filter(fn ($item) => ContaDoFornecedor::ehDaKicool($item->product))
+            // SKU de expedição (21/12/2026): o mesmo item físico aparece com o
+            // mesmo nome e SKU na conta, venda de qualquer canal. Custo do
+            // próprio cadastro, senão do canônico, senão do pai.
             ->map(fn ($item) => [
                 'product_id' => $item->product_id,
-                'nome' => (string) $item->product_name,
+                'sku' => ItemDeExpedicao::sku($item),
+                'nome' => ItemDeExpedicao::nome($item),
                 'qtd' => (int) $item->quantity,
-                'custo' => round((float) ($item->product?->cost_price ?: $item->product?->parent?->cost_price ?: 0), 2),
+                'custo' => round((float) ($item->product?->cost_price ?: $item->product?->paraExpedicao()->cost_price ?: $item->product?->parent?->cost_price ?: 0), 2),
             ])->values()->all();
     }
 

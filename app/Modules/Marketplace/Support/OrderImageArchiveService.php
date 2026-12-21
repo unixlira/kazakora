@@ -285,6 +285,21 @@ class OrderImageArchiveService
      */
     private function fotoDoProduto(Product $product): ?object
     {
+        // SKU de expedição (21/12/2026): a foto do cadastro canônico, a mesma
+        // em todo canal. Canônico sem foto cai na do próprio cadastro.
+        $canonico = $product->paraExpedicao();
+        if ($canonico->id !== $product->id) {
+            $foto = $this->fotoDoCadastro($canonico);
+            if ($foto !== null) {
+                return $foto;
+            }
+        }
+
+        return $this->fotoDoCadastro($product);
+    }
+
+    private function fotoDoCadastro(Product $product): ?object
+    {
         $product->loadMissing('images');
         $foto = $product->images->firstWhere('is_primary', true) ?? $product->images->first();
 

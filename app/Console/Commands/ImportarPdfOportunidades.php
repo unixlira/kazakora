@@ -17,9 +17,13 @@ use Illuminate\Support\Str;
  * JSON, ou a --midias) são copiadas para o disco public em
  * pdf-oportunidades/<oferta>/, servidas por /storage.
  *
+ * O campo "radar" do JSON escolhe a lista (pdf-mundo, o padrão, ou
+ * low-ticket-latam, do coletor low_ticket.py). No low ticket a pontuação é
+ * recalculada aqui com PdfOferta::pontuacaoEscala.
+ *
  * Idempotente: oferta pela chave, anúncio pelo id da Biblioteca. Reimportar
  * atualiza; anúncio que sumiu da oferta sai; oferta que não veio no arquivo
- * fica inativa (some da tela, mas não é apagada). Mídia já copiada com o
+ * da mesma lista fica inativa (some da tela, mas não é apagada). Mídia já copiada com o
  * mesmo tamanho não é copiada de novo.
  */
 class ImportarPdfOportunidades extends Command
@@ -40,6 +44,13 @@ class ImportarPdfOportunidades extends Command
         $dados = json_decode((string) file_get_contents($arquivo), true);
         if (! is_array($dados) || ! is_array($dados['ofertas'] ?? null)) {
             $this->error('JSON inválido: falta a lista "ofertas".');
+
+            return self::FAILURE;
+        }
+
+        $radar = (string) ($dados['radar'] ?? PdfOferta::RADAR_PDF_MUNDO);
+        if (! array_key_exists($radar, PdfOferta::RADARES)) {
+            $this->error("Radar desconhecido: {$radar}");
 
             return self::FAILURE;
         }
@@ -83,8 +94,28 @@ class ImportarPdfOportunidades extends Command
                 }
             }
 
-            DB::transaction(function () use ($o, $i, $chave, $anuncios, $miniatura, $coletadoEm) {
+            $lowTicket = $radar === PdfOferta::RADAR_LOW_TICKET;
+            $precoUsd = is_numeric($o['preco_usd'] ?? null) ? (float) $o['preco_usd']
+                : (is_numeric($o['preco'] ?? null) && strtoupper((string) ($o['moeda'] ?? '')) === 'USD' ? (float) $o['preco'] : null);
+            $melhorPosicao = is_numeric($o['melhor_posicao'] ?? null) ? (int) $o['melhor_posicao'] : null;
+            $anunciantes = max(1, (int) ($o['anunciantes'] ?? 1));
+            // No low ticket a pontuação é sempre recalculada aqui (PdfOferta::pontuacaoEscala), para a tela e o coletor não divergirem.
+            $pontuacao = $lowTicket
+                ? PdfOferta::pontuacaoEscala((int) ($o['anuncios_ativos'] ?? count($anuncios)), (int) ($o['dias_rodando'] ?? 0), $melhorPosicao, $anunciantes)
+                : (float) ($o['pontuacao'] ?? 0);
+            $formato = array_key_exists((string) ($o['formato'] ?? ''), PdfOferta::FORMATOS) ? $o['formato'] : null;
+            $destino = array_key_exists((string) ($o['destino'] ?? ''), PdfOferta::DESTINOS) ? $o['destino'] : null;
+
+            DB::transaction(function () use ($o, $i, $chave, $anuncios, $miniatura, $coletadoEm, $radar, $precoUsd, $melhorPosicao, $anunciantes, $pontuacao, $formato, $destino) {
                 $oferta = PdfOferta::updateOrCreate(['chave' => $chave], [
+                    'radar' => $radar,
+                    'preco_usd' => $precoUsd,
+                    'formato' => $formato,
+                    'destino' => $destino,
+                    'anunciantes' => $anunciantes,
+                    'melhor_posicao' => $melhorPosicao,
+                    'nao_copiar' => isset($o['nao_copiar']) && $o['nao_copiar'] !== false && $o['nao_copiar'] !== '' ? Str::limit((string) $o['nao_copiar'], 78, '') : null,
+                    'concorrente_zman' => (bool) ($o['concorrente_zman'] ?? false),
                     'posicao' => (int) ($o['posicao'] ?? $i + 1),
                     'ativa' => true,
                     'nome' => Str::limit((string) ($o['nome'] ?? $chave), 250, ''),
@@ -102,7 +133,7 @@ class ImportarPdfOportunidades extends Command
                     'variacoes' => (int) ($o['variacoes'] ?? 0),
                     'inicio_mais_antigo' => $o['inicio_mais_antigo'] ?? null,
                     'dias_rodando' => (int) ($o['dias_rodando'] ?? 0),
-                    'pontuacao' => (float) ($o['pontuacao'] ?? 0),
+                    'pontuacao' => $pontuacao,
                     'miniatura' => $miniatura,
                     'observacao' => $o['observacao'] ?? null,
                     'coletado_em' => $coletadoEm,
@@ -123,6 +154,9 @@ class ImportarPdfOportunidades extends Command
                         'url_destino' => $a['url_destino'] ?? null,
                         'iniciado_em' => $a['iniciado_em'] ?? null,
                         'variacoes' => max(1, (int) ($a['variacoes'] ?? 1)),
+                        'formato' => array_key_exists((string) ($a['formato'] ?? ''), PdfOferta::FORMATOS) ? $a['formato'] : null,
+                        'duracao_s' => is_numeric($a['duracao_s'] ?? null) ? min(65535, (int) $a['duracao_s']) : null,
+                        'destino' => array_key_exists((string) ($a['destino'] ?? ''), PdfOferta::DESTINOS) ? $a['destino'] : null,
                         'plataformas' => array_values(Arr::wrap($a['plataformas'] ?? [])),
                         'midias' => $midias,
                     ]);
@@ -131,9 +165,10 @@ class ImportarPdfOportunidades extends Command
             });
         }
 
-        $inativadas = PdfOferta::query()->whereNotIn('chave', $chaves)->where('ativa', true)->update(['ativa' => false, 'posicao' => null]);
+        // Só inativa ofertas da mesma lista: importar o low ticket não apaga o radar de PDF no mundo.
+        $inativadas = PdfOferta::query()->where('radar', $radar)->whereNotIn('chave', $chaves)->where('ativa', true)->update(['ativa' => false, 'posicao' => null]);
 
-        $this->info(sprintf('%d ofertas importadas, %d mídias copiadas, %d mídias não encontradas, %d ofertas antigas inativadas.', count($chaves), $copiadas, $faltando, $inativadas));
+        $this->info(sprintf('[%s] %d ofertas importadas, %d mídias copiadas, %d mídias não encontradas, %d ofertas antigas inativadas.', $radar, count($chaves), $copiadas, $faltando, $inativadas));
 
         return self::SUCCESS;
     }

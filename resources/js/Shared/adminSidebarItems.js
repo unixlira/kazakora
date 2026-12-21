@@ -154,7 +154,7 @@ export const sidebarSections = [
             { label: 'Banners do site', href: '/admin/banners', icon: 'fas fa-images', cor: 'violeta', permission: 'cadastros.view' },
             { label: 'Notificações promocionais', href: '/admin/notificacoes-promocionais', icon: 'fas fa-bullhorn', cor: 'laranja', permission: 'cadastros.view' },
             { label: 'Disparos de WhatsApp', href: '/admin/whatsapp/disparos', icon: 'fas fa-paper-plane', cor: 'ciano', permission: 'configuracoes.integracoes' },
-            { label: 'Oportunidades em PDF', href: '/admin/pdf-oportunidades', icon: 'fas fa-file-pdf', cor: 'vermelho', permission: 'relatorios.view' },
+            { label: 'Oportunidades de infoproduto', href: '/admin/pdf-oportunidades', icon: 'fas fa-file-pdf', cor: 'vermelho', permission: 'relatorios.view' },
             { label: 'Baixar vídeos', href: '/admin/download-videos', icon: 'fas fa-download', cor: 'azul', permission: 'operacional.create' },
             // Validação de criativos (2026-10-21): vídeos de anúncio esperando o Lira aprovar.
             // Vids (2026-11-20): a Máquina de Criativos (rodando na VPS), com ícone de play.

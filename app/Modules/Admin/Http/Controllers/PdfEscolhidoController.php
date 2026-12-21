@@ -22,6 +22,11 @@ class PdfEscolhidoController extends Controller
 {
     public function clonar(Request $request, PdfOferta $oferta, PdfClonagemService $clonagem): RedirectResponse
     {
+        // Oferta sexual, de remédio ou de dinheiro fácil fica na lista só para estudo (2026-12-21).
+        if ($oferta->nao_copiar) {
+            return redirect()->back()->with('error', "\"{$oferta->nome}\" está marcada como não copiar ({$oferta->nao_copiar}).");
+        }
+
         $jaExistia = $oferta->escolhido()->exists();
         $escolhido = $clonagem->clonar($oferta, $request->user());
 

@@ -151,6 +151,8 @@ class HandleInertiaRequests extends Middleware
                     // Item Perguntas MK Place do menu: perguntas pra você + chats não lidos
                     // (Shopee, Amazon e TikTok Shop).
                     'atendimentoMkplace' => $perguntasMkplace + $shopeeChatNaoLidas + array_sum(\App\Modules\Admin\Http\Controllers\MarketplaceChatController::naoLidasPorAba()),
+                    // Produtos › SKU de expedição: pendências da auditoria (21/12/2026).
+                    'skuExpedicao' => rescue(fn () => \App\Modules\Catalog\Support\AuditoriaSkuExpedicao::totalDoMenu(), 0, false),
                     'whatsappNaoLidas' => rescue(fn () => \App\Modules\WhatsApp\Models\WhatsAppConversation::query()->where('unread_count', '>', 0)->count(), 0, false),
                 ]
                 : [],

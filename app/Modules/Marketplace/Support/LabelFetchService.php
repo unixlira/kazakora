@@ -287,7 +287,9 @@ class LabelFetchService
         if ($isPdf && ! $isMercadoLivreFlex && (in_array($shipment->channel, self::CHANNELS_WITH_DECLARATION, true) || $isScheduled)) {
             try {
                 $declarationTokens = $this->itensDoEnvio($shipment)
-                    ->groupBy(fn ($item) => $item->product?->sku ?: $item->product_name)
+                    // SKU de expedição (21/12/2026): o legível do cadastro canônico; SKU
+                    // automático de anúncio ("ML-MLB…") sai como CONFERIR + nome (#6111).
+                    ->groupBy(fn ($item) => ItemDeExpedicao::rotuloEtiqueta($item))
                     ->map(function ($itens, $sku) {
                         $quantity = str_pad((string) $itens->sum('quantity'), 2, '0', STR_PAD_LEFT);
 

@@ -26,8 +26,10 @@ class Product extends Model
     protected $fillable = [
         'category_id',
         'parent_product_id',
+        'expedicao_produto_id',
         'categoria_frete',
         'sku',
+        'sku_expedicao',
         'sku_anterior',
         'name',
         'nome_interno',
@@ -92,6 +94,7 @@ class Product extends Model
     {
         return [
             'parent_product_id' => 'integer',
+            'expedicao_produto_id' => 'integer',
             'brinde_fisico' => 'array',
             'especificacoes' => 'array',
             'regra_preco_anterior' => 'boolean',
@@ -376,6 +379,102 @@ class Product extends Model
     public function nomeParaPedido(): string
     {
         return filled($this->nome_interno) ? trim((string) $this->nome_interno) : (string) $this->name;
+    }
+
+    /**
+     * Cadastro canônico do mesmo item físico (SKU de expedição, 21/12/2026).
+     * Só a ida: quem aponta para cá está em duplicadosDeExpedicao().
+     */
+    public function produtoExpedicao(): BelongsTo
+    {
+        return $this->belongsTo(Product::class, 'expedicao_produto_id');
+    }
+
+    public function duplicadosDeExpedicao(): HasMany
+    {
+        return $this->hasMany(Product::class, 'expedicao_produto_id');
+    }
+
+    /** Resolvido uma vez por instância: a fila pede várias vezes por item. */
+    private ?Product $paraExpedicaoResolvido = null;
+
+    /**
+     * O produto que a expedição enxerga: o canônico quando este cadastro é
+     * duplicata de outro (anúncio de outro canal), senão ele mesmo. Segue
+     * no máximo 3 saltos e ignora ciclo ou canônico excluído, para nunca
+     * deixar a fila sem produto.
+     */
+    public function paraExpedicao(): Product
+    {
+        if ($this->paraExpedicaoResolvido) {
+            return $this->paraExpedicaoResolvido;
+        }
+
+        $atual = $this;
+        $vistos = [(int) $this->id => true];
+        for ($salto = 0; $salto < 3; $salto++) {
+            $id = (int) ($atual->getAttributes()['expedicao_produto_id'] ?? 0);
+            if ($id === 0 || isset($vistos[$id])) {
+                break;
+            }
+            $proximo = $atual->relationLoaded('produtoExpedicao') ? $atual->produtoExpedicao : $atual->produtoExpedicao()->first();
+            if (! $proximo) {
+                break;
+            }
+            $vistos[$id] = true;
+            $atual = $proximo;
+        }
+
+        return $this->paraExpedicaoResolvido = $atual;
+    }
+
+    /**
+     * SKU que a separação lê: o legível do canônico (sku_expedicao) ou o SKU
+     * dele. Pode ainda ser o automático do anúncio ("ML-MLB…"): ver
+     * skuProvisorio().
+     */
+    public function skuDeExpedicao(): ?string
+    {
+        $canonico = $this->paraExpedicao();
+
+        return $canonico->sku_expedicao ?: ($canonico->sku ?: $this->sku);
+    }
+
+    /**
+     * SKU automático de anúncio ainda sem canônico legível (pedido #6111,
+     * 21/12/2026: dois "ML-MLB…" quase iguais e o ring light saiu como
+     * máquina de algodão doce). A expedição avisa para conferir pela foto e
+     * pelo nome, e o admin lista como pendência.
+     */
+    public function skuProvisorio(): bool
+    {
+        return \App\Modules\Catalog\Support\SkuDeExpedicao::automatico($this->skuDeExpedicao());
+    }
+
+    /**
+     * Nome curto que a separação lê, igual em todo canal: nome interno do
+     * canônico; variação sem nome interno usa o do pai (o name da variação
+     * costuma ser só a cor); por último o name sem o gancho de vitrine
+     * ("Rosto Bem Iluminado: Ring Light 10..." vira "Ring Light 10...").
+     * A cor/voltagem/tamanho continua vindo à parte (VariacaoDoItem).
+     */
+    public function nomeDeExpedicao(): string
+    {
+        $produto = $this->paraExpedicao();
+        $pai = $produto->parent_product_id ? $produto->parent : null;
+
+        foreach ([$produto->nome_interno, $pai?->nome_interno] as $nome) {
+            if (filled($nome)) {
+                return trim((string) $nome);
+            }
+        }
+
+        $nome = trim((string) ($pai?->name ?: $produto->name));
+        if (preg_match('/^[^:]{6,80}:\s+(.{8,})$/u', $nome, $m)) {
+            $nome = trim($m[1]);
+        }
+
+        return $nome !== '' ? $nome : (string) $this->name;
     }
 
     public function children(): HasMany

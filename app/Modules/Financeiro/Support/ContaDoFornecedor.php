@@ -70,7 +70,7 @@ class ContaDoFornecedor
         if (! $produto) {
             return false;
         }
-        $fornecedor = trim((string) ($produto->fornecedor ?: $produto->parent?->fornecedor));
+        $fornecedor = trim((string) ($produto->fornecedor ?: $produto->paraExpedicao()->fornecedor ?: $produto->parent?->fornecedor));
 
         return $fornecedor === '' || preg_match('/ki[ck]ool|c\s*&\s*t\b/i', $fornecedor) === 1;
     }
@@ -383,6 +383,7 @@ class ContaDoFornecedor
             'vendido_em' => $conta->vendido_em?->toDateString(),
             'itens' => $itens->map(fn ($i) => [
                 'nome' => $i['nome'] ?? '',
+                'sku' => $i['sku'] ?? null,
                 'planilha' => $i['planilha'] ?? null,
                 'qtd' => (int) ($i['qtd'] ?? 0),
                 'custo' => round((float) ($i['custo'] ?? 0), 2),

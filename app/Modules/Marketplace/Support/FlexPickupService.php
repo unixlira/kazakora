@@ -585,7 +585,7 @@ class FlexPickupService
                 $query->where('channel', MarketplaceAccount::CHANNEL_MERCADO_LIVRE)
                     ->where('shipping_method', ChannelShipment::METHOD_FLEX);
             })
-            ->with(['items:id,order_id,product_id,product_name,quantity', 'items.product:id,sku', 'channelShipment'])
+            ->with(['items:id,order_id,product_id,product_name,quantity', 'items.product:id,name,sku,nome_interno,parent_product_id,sku_expedicao,expedicao_produto_id', 'items.product.produtoExpedicao:'.ItemDeExpedicao::COLUNAS_PRODUTO, 'channelShipment'])
             ->orderBy('orders.created_at');
     }
 
@@ -604,8 +604,9 @@ class FlexPickupService
             'bairro' => $order->shipping_neighborhood,
             'vendida_em' => $order->created_at?->format('d/m H:i'),
             'itens' => $order->items->map(fn ($item) => [
-                'sku' => $item->product?->sku,
-                'nome' => $item->product_name,
+                // SKU de expedição (21/12/2026): o do cadastro canônico.
+                'sku' => ItemDeExpedicao::skuParaSeparacao($item),
+                'nome' => ItemDeExpedicao::nome($item),
                 'qtd' => (int) $item->quantity,
             ])->values()->all(),
             'pecas' => (int) $order->items->sum('quantity'),

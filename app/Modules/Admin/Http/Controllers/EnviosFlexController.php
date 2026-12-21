@@ -2,6 +2,7 @@
 
 namespace App\Modules\Admin\Http\Controllers;
 
+use App\Modules\Marketplace\Support\ItemDeExpedicao;
 use App\Http\Controllers\Controller;
 use App\Models\User;
 use App\Modules\Audit\Models\AuditLog;
@@ -271,7 +272,7 @@ class EnviosFlexController extends Controller
 
         $pedidos = Order::query()
             ->whereIn('id', $recibo->order_ids ?? [])
-            ->with(['items:id,order_id,product_id,product_name,quantity', 'items.product:id,sku', 'channelShipment'])
+            ->with(['items:id,order_id,product_id,product_name,quantity', 'items.product:id,name,sku,nome_interno,parent_product_id,sku_expedicao,expedicao_produto_id', 'items.product.produtoExpedicao:'.ItemDeExpedicao::COLUNAS_PRODUTO, 'channelShipment'])
             ->get();
 
         $integridade = fn (?string $caminho, ?string $hash) => [
@@ -300,7 +301,7 @@ class EnviosFlexController extends Controller
                 'envio' => $pedido->channelShipment?->external_shipment_id,
                 'cliente' => trim((string) ($pedido->shipping_recipient_name ?: $pedido->shipping_name)) ?: null,
                 'cidade' => trim(($pedido->shipping_city ?: '').($pedido->shipping_state ? '/'.$pedido->shipping_state : '')),
-                'itens' => $pedido->items->map(fn ($item) => ['nome' => $item->product_name, 'sku' => $item->product?->sku, 'qtd' => (int) $item->quantity])->values(),
+                'itens' => $pedido->items->map(fn ($item) => ['nome' => ItemDeExpedicao::nome($item), 'sku' => ItemDeExpedicao::skuParaSeparacao($item), 'qtd' => (int) $item->quantity])->values(),
             ])->values(),
             'emitidoEm' => now()->toIso8601String(),
             'emitidoPor' => $request->user()?->name,

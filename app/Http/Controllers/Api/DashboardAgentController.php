@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api;
 
 use App\Modules\Catalog\Support\ComposicaoKit;
+use App\Modules\Marketplace\Support\ItemDeExpedicao;
 use App\Modules\Marketplace\Support\VariacaoDoItem;
 use Illuminate\Support\Facades\DB;
 use App\Modules\Financeiro\Support\GruposDeCanais;
@@ -555,7 +556,7 @@ class DashboardAgentController extends Controller
             // de pedido — não deve aparecer nessa lista, mesmo filtro já
             // usado na listagem de Etiquetas Manuais.
             ->where('is_thank_you', false)
-            ->with(['order:id,external_order_id,origin', 'order.items:id,order_id,product_id,product_name,quantity', 'order.items.product:id,sku'])
+            ->with(['order:id,external_order_id,origin', 'order.items:id,order_id,product_id,product_name,quantity', 'order.items.product:id,sku,sku_expedicao,expedicao_produto_id', 'order.items.product.produtoExpedicao:id,sku,sku_expedicao,expedicao_produto_id'])
             // COALESCE(printed_at, created_at): a última IMPRESSA de verdade
             // fica sempre primeiro (pedido explícito 2026-08-04), não só a
             // mais recentemente criada — um job criado antes mas impresso
@@ -577,7 +578,8 @@ class DashboardAgentController extends Controller
             'products' => $job->order?->items->map(fn ($item) => [
                 'name' => $item->product_name,
                 'quantity' => $item->quantity,
-                'sku' => $item->product?->sku,
+                // SKU de expedição (21/12/2026): o legível do cadastro canônico.
+                'sku' => ItemDeExpedicao::skuParaSeparacao($item),
             ]) ?? [],
             'status' => $job->status,
             'error_message' => $job->error_message,
@@ -689,7 +691,10 @@ class DashboardAgentController extends Controller
         // (RegraVideoEmbalagem, 2026-10-13).
         // variation e nome_interno (10/12/2026): tamanho, voltagem, kit e
         // modelo da variante, não só a cor — ver VariacaoDoItem.
-        'items.product:id,name,sku,stock,color,variation,nome_interno,category_id,parent_product_id,kit_itens',
+        'items.product:id,name,sku,stock,color,variation,nome_interno,category_id,parent_product_id,kit_itens,sku_expedicao,expedicao_produto_id',
+        // SKU de expedição (21/12/2026): o cadastro canônico do mesmo item
+        // físico dá SKU, nome curto, foto e kit iguais em qualquer canal.
+        'items.product.produtoExpedicao:'.ItemDeExpedicao::COLUNAS_PRODUTO,
         // external_shipment_id a mais: é a prova de que 2 pedidos do
         // Mercado Livre vão na MESMA caixa (carrinho — ver
         // groupOrdersShippedTogether()). Sem ele no select, a coluna
@@ -1092,7 +1097,7 @@ class DashboardAgentController extends Controller
 
                 if ($stock <= 0) {
                     $orderShortage[] = [
-                        'sku' => $item->product?->sku,
+                        'sku' => ItemDeExpedicao::skuParaSeparacao($item),
                         'name' => $item->product_name,
                         'missing' => $item->quantity,
                     ];
@@ -1220,7 +1225,7 @@ class DashboardAgentController extends Controller
         // Nomes que se repetem na mesma caixa (as 4 cores do Power Bank têm
         // o MESMO nome no catálogo — a cor só existe no SKU): sem algo que
         // diferencie, o card mostrava 3 SKUs diferentes como o mesmo item.
-        $nomesRepetidos = $itensDaCaixa->countBy('product_name')->filter(fn ($n) => $n > 1)->keys()->all();
+        $nomesRepetidos = $itensDaCaixa->countBy(fn ($item) => ItemDeExpedicao::nome($item))->filter(fn ($n) => $n > 1)->keys()->all();
         $variacoes = $this->variacoes ??= app(VariacaoDoItem::class);
         $stockShortage = $group->flatMap(fn (Order $item) => $shortages[$item->id] ?? [])->values()->all();
 
@@ -1290,8 +1295,16 @@ class DashboardAgentController extends Controller
                 // desktop nunca sofreu disso — ProductRows é 1 linha por
                 // item, sem chave).
                 'id' => $item->id,
-                'product_id' => $item->product_id,
-                'name' => $item->product_name,
+                // SKU de expedição (pedido do Lira 21/12/2026, "tem sku
+                // diferente no korasync"): product_id, name e sku são os do
+                // cadastro CANÔNICO do item físico. O KoraSync agrupa e busca
+                // a foto por product_id, então o mesmo produto vendido em
+                // canais diferentes cai no mesmo card, com o mesmo nome.
+                // O cadastro do anúncio e o título do canal seguem à parte.
+                'product_id' => ItemDeExpedicao::produtoId($item),
+                'produto_do_anuncio_id' => $item->product_id,
+                'name' => ItemDeExpedicao::nome($item),
+                'titulo_canal' => $item->product_name,
                 // Variação em destaque (pedido do Lira 10/12/2026, "o pessoal
                 // tá se perdendo pra separar"): selos COR/TAM/VOLT/KIT/MODELO
                 // e o alerta CONFERIR VARIAÇÃO — ver VariacaoDoItem.
@@ -1304,11 +1317,16 @@ class DashboardAgentController extends Controller
                     return [
                         'variacao' => $variacao,
                         'variation_name' => VariacaoDoItem::linha($variacao)
-                            ?: (in_array($item->product_name, $nomesRepetidos, true) ? $item->product?->sku : null),
+                            ?: (in_array(ItemDeExpedicao::nome($item), $nomesRepetidos, true) ? ItemDeExpedicao::skuParaSeparacao($item) : null),
                     ];
                 })(),
                 'quantity' => $item->quantity,
-                'sku' => $item->product?->sku,
+                // SKU legível em segundo plano: quem separa olha nome, foto
+                // e variação. SKU automático de anúncio ("ML-MLB…") vem como
+                // aviso para conferir (pedido #6111, 21/12/2026).
+                'sku' => ItemDeExpedicao::skuParaSeparacao($item),
+                'sku_provisorio' => ItemDeExpedicao::skuProvisorio($item),
+                'sku_do_anuncio' => $item->product?->sku,
                 // O que vai dentro do kit, já vezes a quantidade (pedido do
                 // Lira 30/11/2026, kit separado errado no #4731). Vazio = não é kit.
                 'kit' => ComposicaoKit::itens($item->product, (int) $item->quantity, $order->origin === Order::ORIGIN_STORE),
@@ -2525,7 +2543,7 @@ class DashboardAgentController extends Controller
                 $request->query('channel'),
                 fn ($query, $channel) => $query->where('channel', $channel),
             )
-            ->with(['order:id,external_order_id,origin,shipping_name,created_at', 'order.items:id,order_id,product_id,product_name,quantity,external_model_id,variacao_canal', 'order.items.product:id,name,sku,color,variation,nome_interno,parent_product_id'])
+            ->with(['order:id,external_order_id,origin,shipping_name,created_at', 'order.items:id,order_id,product_id,product_name,quantity,external_model_id,variacao_canal', 'order.items.product:id,name,sku,color,variation,nome_interno,parent_product_id,sku_expedicao,expedicao_produto_id', 'order.items.product.produtoExpedicao:'.ItemDeExpedicao::COLUNAS_PRODUTO])
             ->orderBy('scheduled_for')
             ->get()
             ->filter(fn (ChannelShipment $shipment) => $shipment->order !== null)
@@ -2562,9 +2580,13 @@ class DashboardAgentController extends Controller
 
                     return [
                         'id' => $item->id,
-                        'product_id' => $item->product_id,
-                        'sku' => $item->product?->sku,
-                        'name' => $item->product_name,
+                        // SKU de expedição (21/12/2026), igual à fila.
+                        'product_id' => ItemDeExpedicao::produtoId($item),
+                        'produto_do_anuncio_id' => $item->product_id,
+                        'sku' => ItemDeExpedicao::skuParaSeparacao($item),
+                        'sku_provisorio' => ItemDeExpedicao::skuProvisorio($item),
+                        'name' => ItemDeExpedicao::nome($item),
+                        'titulo_canal' => $item->product_name,
                         // Variação em destaque também nas vendas futuras (10/12/2026).
                         'variacao' => $variacao,
                         'variation_name' => VariacaoDoItem::linha($variacao) ?: null,

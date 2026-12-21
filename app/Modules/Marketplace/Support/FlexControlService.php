@@ -87,7 +87,8 @@ class FlexControlService
             ->whereHas('order')
             ->with([
                 'order.items:id,order_id,product_id,product_name,quantity',
-                'order.items.product:id,sku',
+                'order.items.product:id,name,sku,nome_interno,parent_product_id,sku_expedicao,expedicao_produto_id',
+                'order.items.product.produtoExpedicao:'.ItemDeExpedicao::COLUNAS_PRODUTO,
                 'order.pickupReceipt',
                 'order.marketplaceClaims',
             ]);
@@ -510,8 +511,9 @@ class FlexControlService
                 $pedido->shipping_zip,
             ])) : null,
             'itens' => $pedido?->items->map(fn ($item) => [
-                'nome' => $item->product_name,
-                'sku' => $item->product?->sku,
+                // SKU de expedição (21/12/2026): o do cadastro canônico.
+                'nome' => ItemDeExpedicao::nome($item),
+                'sku' => ItemDeExpedicao::skuParaSeparacao($item),
                 'qtd' => (int) $item->quantity,
             ])->values()->all() ?? [],
             'total' => $pedido ? (float) $pedido->total : null,

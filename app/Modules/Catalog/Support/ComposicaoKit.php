@@ -16,7 +16,11 @@ class ComposicaoKit
      */
     public static function itens(?Product $produto, int $quantidadeVendida = 1, bool $vendaDoSite = false): array
     {
-        $kit = $produto?->kit_itens;
+        // Kit do canônico (SKU de expedição, 21/12/2026): o anúncio de outro
+        // canal que é o mesmo item separa igual. Sem kit no canônico, vale o
+        // do próprio cadastro.
+        $canonico = $produto?->paraExpedicao();
+        $kit = $canonico?->kit_itens ?: $produto?->kit_itens;
         $itens = [];
         if (! is_array($kit) || $kit === []) {
             $kit = [];
@@ -37,7 +41,7 @@ class ComposicaoKit
         $nomeBrinde = trim((string) ($brinde['nome'] ?? ''));
         if ($vendaDoSite && $nomeBrinde !== '') {
             if ($itens === []) {
-                $itens[] = ['nome' => (string) ($produto->nome_interno ?: $produto->name), 'quantidade' => max(1, $quantidadeVendida)];
+                $itens[] = ['nome' => $produto->nomeDeExpedicao(), 'quantidade' => max(1, $quantidadeVendida)];
             }
             $itens[] = ['nome' => 'BRINDE '.$nomeBrinde, 'quantidade' => max(1, (int) ($brinde['quantidade'] ?? 1)) * max(1, $quantidadeVendida)];
         }

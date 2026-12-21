@@ -354,17 +354,19 @@ class CorreiosLabelPdf
         }
 
         return $itens
-            ->groupBy(fn ($item) => $item->product_id ?? 'n:'.$item->product_name)
+            // SKU de expedição (21/12/2026): agrupa e nomeia pelo cadastro
+            // canônico; a cor continua a do cadastro do anúncio.
+            ->groupBy(fn ($item) => ItemDeExpedicao::produtoId($item) ?? 'n:'.$item->product_name)
             ->map(function ($grupo) {
                 $produto = $grupo->first()->product;
-                $nome = (string) ($produto?->name ?? $grupo->first()->product_name);
+                $nome = $produto ? $produto->paraExpedicao()->name : (string) $grupo->first()->product_name;
                 $cor = $produto?->color ? trim($produto->color) : null;
 
                 if ($cor && str_ends_with(mb_strtolower($nome), ' '.mb_strtolower($cor))) {
                     $nome = trim(mb_substr($nome, 0, mb_strlen($nome) - mb_strlen($cor)));
                 }
 
-                return ['nome' => $nome, 'cor' => $cor, 'sku' => $produto?->sku, 'quantidade' => (int) $grupo->sum('quantity')];
+                return ['nome' => $nome, 'cor' => $cor, 'sku' => $produto?->skuProvisorio() ? 'PROVISÓRIO' : $produto?->skuDeExpedicao(), 'quantidade' => (int) $grupo->sum('quantity')];
             })
             ->values()
             ->all();
@@ -427,7 +429,7 @@ class CorreiosLabelPdf
         }
 
         return $itens
-            ->groupBy(fn ($item) => $item->product?->sku ?: $item->product_name)
+            ->groupBy(fn ($item) => ItemDeExpedicao::rotuloEtiqueta($item))
             ->map(fn ($grupo, $sku) => $sku.' | QTD: '.str_pad((string) $grupo->sum('quantity'), 2, '0', STR_PAD_LEFT))
             ->implode(', ');
     }

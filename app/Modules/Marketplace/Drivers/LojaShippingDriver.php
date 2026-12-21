@@ -2,6 +2,7 @@
 
 namespace App\Modules\Marketplace\Drivers;
 
+use App\Modules\Marketplace\Support\ItemDeExpedicao;
 use App\Modules\Catalog\Support\ComposicaoKit;
 use App\Modules\Marketplace\Support\VariacaoDoItem;
 use App\Modules\Catalog\Models\Product;
@@ -162,7 +163,7 @@ class LojaShippingDriver implements MarketplaceChannelDriver
                         ->flatMap(fn ($i) => [
                             // Variação ao lado do SKU (10/12/2026): o SKU do livro
                             // amarelo não diz a cor; "COR: AMARELO" diz.
-                            ['sku' => $i->product?->sku, 'quantidade' => (int) $i->quantity, 'variacao' => $variacoes->doItem($i, $order->origin)['texto']],
+                            ['sku' => ItemDeExpedicao::rotuloEtiqueta($i), 'quantidade' => (int) $i->quantity, 'variacao' => $variacoes->doItem($i, $order->origin)['texto']],
                             ...array_map(fn (array $c) => ['nome' => $c['nome'], 'quantidade' => $c['quantidade']], ComposicaoKit::itens($i->product, (int) $i->quantity, $order->origin === Order::ORIGIN_STORE)),
                         ])
                         ->values()

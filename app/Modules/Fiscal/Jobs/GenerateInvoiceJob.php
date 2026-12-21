@@ -2,11 +2,11 @@
 
 namespace App\Modules\Fiscal\Jobs;
 
-use App\Models\User;
 use App\Modules\Checkout\Jobs\SendOrderReceiptEmailJob;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\OrderFulfillmentEvent;
 use App\Modules\Checkout\Support\OrderFulfillmentTimeline;
+use App\Modules\Fiscal\Exceptions\DadosFiscaisAusentesException;
 use App\Modules\Fiscal\Models\Invoice;
 use App\Modules\Fiscal\Models\InvoiceGenerationLog;
 use App\Modules\Fiscal\Services\InvoiceService;
@@ -28,7 +28,6 @@ use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Notification;
 use NFePHP\Common\Exception\ValidatorException;
 use Throwable;
 
@@ -335,6 +334,17 @@ class GenerateInvoiceJob implements ShouldQueue, ShouldBeUnique
                 && $order->status === Order::STATUS_PAID) {
                 ConfirmChannelShippingJob::dispatch($order->id)->afterCommit();
             }
+        } catch (DadosFiscaisAusentesException $exception) {
+            // Erro de cadastro, não de SEFAZ (pedido #6111, 2026-12-19):
+            // antes subia como falha técnica, fazia 3 tentativas, o
+            // nfe:retry-stuck recomeçava a cada 15 min e cada ciclo mandava
+            // um aviso novo pro sino — 416 tentativas e centenas de avisos
+            // pro mesmo pedido. Agora: sem retry, registra e avisa UMA vez
+            // por pedido e motivo, e a nota volta a sair sozinha quando o
+            // cadastro fiscal do produto é preenchido.
+            $this->aguardarCadastroFiscal($order, $exception, $timeline);
+
+            return;
         } catch (ValidatorException $exception) {
             // XML inválido localmente (barrado pelo validador do sped-nfe
             // antes de qualquer chamada à SEFAZ) é sempre um erro
@@ -382,6 +392,37 @@ class GenerateInvoiceJob implements ShouldQueue, ShouldBeUnique
     }
 
     /**
+     * Pedido parado por produto sem dados fiscais. Registra no histórico e
+     * avisa os admins só na primeira vez de cada motivo (motivo novo, ex.:
+     * outro produto sem cadastro, avisa de novo). Não relança: sem retry
+     * da fila. O nfe:retry-stuck só volta a mandar este pedido quando o
+     * cadastro fiscal estiver completo (ver RetryStuckInvoices).
+     */
+    private function aguardarCadastroFiscal(Order $order, DadosFiscaisAusentesException $exception, OrderFulfillmentTimeline $timeline): void
+    {
+        $motivo = $exception->getMessage();
+        $chave = 'nfe:sem-fiscal:'.$order->id.':'.md5($motivo);
+
+        Log::warning('nfe.sem_dados_fiscais', ['order_id' => $order->id, 'produtos' => $exception->productIds, 'motivo' => $motivo]);
+
+        if (! Cache::add($chave, true, now()->addDays(30))) {
+            return;
+        }
+
+        InvoiceGenerationLog::create([
+            'order_id' => $order->id,
+            'invoice_id' => $order->fresh()->invoice?->id,
+            'attempt' => $this->attempts(),
+            'status' => InvoiceGenerationLog::STATUS_FAILED,
+            'error_message' => $motivo,
+        ]);
+
+        $timeline->record($order, OrderFulfillmentEvent::STEP_INVOICE_ISSUED, OrderFulfillmentEvent::STATUS_FAILED, "{$motivo} A NF-e sai sozinha quando o cadastro fiscal do produto for preenchido.");
+
+        InvoiceIssuanceFailedNotification::avisarAdmins($order, $motivo);
+    }
+
+    /**
      * Tenta de novo a cada 10 min por até 6h desde a entrada do pedido (o
      * Bling costuma receber o endereço completo em minutos). Passou disso,
      * avisa os admins: o número tem que ser corrigido à mão no pedido.
@@ -407,10 +448,7 @@ class GenerateInvoiceJob implements ShouldQueue, ShouldBeUnique
             $motivo = "endereço sem número ({$endereco}). Corrija o número no pedido e emita a nota de novo; a etiqueta só sai depois.";
             $timeline->record($order, OrderFulfillmentEvent::STEP_INVOICE_ISSUED, OrderFulfillmentEvent::STATUS_FAILED, "NF-e não emitida: {$motivo}");
 
-            $admins = User::query()->where('role', User::ROLE_ADMIN)->get();
-            if ($admins->isNotEmpty()) {
-                Notification::send($admins, new InvoiceIssuanceFailedNotification($order, $motivo));
-            }
+            InvoiceIssuanceFailedNotification::avisarAdmins($order, $motivo);
         }
     }
 
@@ -435,10 +473,7 @@ class GenerateInvoiceJob implements ShouldQueue, ShouldBeUnique
             $motivo = 'o canal não liberou o endereço do comprador (veio XXXXXXX) em 6h. Corrija o endereço no pedido e emita a nota de novo; a etiqueta só sai depois.';
             $timeline->record($order, OrderFulfillmentEvent::STEP_INVOICE_ISSUED, OrderFulfillmentEvent::STATUS_FAILED, "NF-e não emitida: {$motivo}");
 
-            $admins = User::query()->where('role', User::ROLE_ADMIN)->get();
-            if ($admins->isNotEmpty()) {
-                Notification::send($admins, new InvoiceIssuanceFailedNotification($order, $motivo));
-            }
+            InvoiceIssuanceFailedNotification::avisarAdmins($order, $motivo);
         }
     }
 
@@ -455,11 +490,7 @@ class GenerateInvoiceJob implements ShouldQueue, ShouldBeUnique
             return;
         }
 
-        $admins = User::query()->where('role', User::ROLE_ADMIN)->get();
-
-        if ($admins->isNotEmpty()) {
-            Notification::send($admins, new InvoiceIssuanceFailedNotification($order, $exception?->getMessage() ?? 'Erro desconhecido'));
-        }
+        InvoiceIssuanceFailedNotification::avisarAdmins($order, $exception?->getMessage() ?? 'Erro desconhecido');
 
         if (! in_array($order->origin, Order::ORIGENS_FISCAIS_TECNICAS, true)) {
             SendOrderReceiptEmailJob::dispatch($order->id);

@@ -9,6 +9,7 @@ use App\Modules\Fiscal\Models\ProductFiscalData;
 use App\Modules\Marketplace\Models\ChannelInvoiceSubmission;
 use App\Modules\Marketplace\Models\MarketplaceAccount;
 use App\Modules\Marketplace\Models\ProductChannelListing;
+use App\Modules\Marketplace\Support\ProdutoDoAnuncio;
 use App\Services\Shopee\Exceptions\ShopeeException;
 use App\Services\Shopee\ShopeeClient;
 use Carbon\CarbonInterface;
@@ -314,6 +315,22 @@ class ShopeeDriver extends AbstractMarketplaceDriver
         }
 
         $sku = 'SHOPEE-'.$externalId;
+
+        // Mesmo bug do ML (pedido #6111, 2026-12-19): anúncio que já tem
+        // produto vivo não ganha outra cópia. Ver ProdutoDoAnuncio.
+        $reaproveitado = ProdutoDoAnuncio::existente(MarketplaceAccount::CHANNEL_SHOPEE, $externalId, $externalModelId)
+            ?? ProdutoDoAnuncio::porSkuSintetico($sku, $externalModelId);
+
+        if ($reaproveitado) {
+            Log::channel('shopee')->info('shopee.order_import.produto_reaproveitado', [
+                'product_id' => $reaproveitado->id,
+                'external_id' => $externalId,
+                'external_model_id' => $externalModelId,
+            ]);
+
+            return $reaproveitado;
+        }
+
         $slugBase = Str::slug($item['name']);
 
         // $item['stock'] é o disponível ATUAL na Shopee (já líquido desta
@@ -414,6 +431,9 @@ class ShopeeDriver extends AbstractMarketplaceDriver
                 'message' => $exception->getMessage(),
             ]);
         }
+
+        // Shopee sem dado fiscal no anúncio: usa o do irmão do mesmo anúncio.
+        ProdutoDoAnuncio::herdarDadosFiscais($product, $externalId, $sku);
 
         return $product;
     }

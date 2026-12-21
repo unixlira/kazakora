@@ -73,11 +73,12 @@ class AutoImportProductSkuRaceTest extends TestCase
         $this->connectShopee();
         Http::fake(['*/api/v2/product/get_item_base_info*' => Http::response($this->fakeItemDetail())]);
 
-        // Simula a corrida: outra execução concorrente já comitou o
-        // Product com o SKU/slug limpos um instante antes desta chegar no
-        // create() — não é um `exists()` prévio, é a constraint real que
-        // esta chamada precisa sobreviver.
-        Product::factory()->create(['sku' => 'SHOPEE-58265922084', 'slug' => 'ring-light-8-completo']);
+        // Simula a colisão real no create(): outro produto já ocupa o slug
+        // limpo — não é um `exists()` prévio, é a constraint real que esta
+        // chamada precisa sobreviver. (Produto VIVO com o mesmo SKU
+        // sintético agora é reaproveitado, não colide — pedido #6111,
+        // 2026-12-19, ver ProdutoDoAnuncio.)
+        Product::factory()->create(['sku' => 'OUTRO-PRODUTO-0001', 'slug' => 'ring-light-8-completo']);
 
         $product = app(ShopeeDriver::class)->autoImportProduct('58265922084', 1);
 

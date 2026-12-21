@@ -121,7 +121,13 @@ class RetryStuckInvoices extends Command
             // bloqueado espera o contador — nenhum dos dois é nota travada,
             // e sem isto ocupariam o teto da rodada a cada 15 min.
             ->reject(fn (Order $order) => $pack->cobertoPor($order) || $pack->motivoDeBloqueio($order))
-            ->reject(fn (Order $order) => $this->lojaSemCorrecaoNoCadastro($order));
+            ->reject(fn (Order $order) => $this->lojaSemCorrecaoNoCadastro($order))
+            // Produto sem dados fiscais (pedido #6111, 2026-12-19): reenviar
+            // dá sempre o mesmo erro. Fica fora até o cadastro ser
+            // preenchido; aí a próxima rodada já pega sozinha. Só pedido
+            // sem nota nenhuma: é o caso em que o XML nem chega a ser
+            // montado (nota pendente/rejeitada segue como antes).
+            ->reject(fn (Order $order) => $order->invoice === null && self::semCadastroFiscal($order));
 
         // TRAVA REAL 2026-09-07, aprendida na primeira execução: rodei isto
         // com BLING_INVOICE_ISSUER_CHANNELS vazio e ele varreu 94 notas do
@@ -292,6 +298,19 @@ class RetryStuckInvoices extends Command
         }
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Algum item sem NCM próprio e sem produto com dados fiscais (mesma
+     * conferência do NFeXmlBuilderService). Produto excluído conta como sem
+     * cadastro.
+     */
+    public static function semCadastroFiscal(Order $order): bool
+    {
+        return $order->items()
+            ->where(fn ($q) => $q->whereNull('ncm')->orWhere('ncm', ''))
+            ->where(fn ($q) => $q->whereNull('product_id')->orWhereDoesntHave('product.fiscalData'))
+            ->exists();
     }
 
     /**

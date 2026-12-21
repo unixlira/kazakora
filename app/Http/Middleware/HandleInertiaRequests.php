@@ -188,9 +188,20 @@ class HandleInertiaRequests extends Middleware
         // contaminarem.
         $isAdminArea = $request->is('admin*');
 
-        $scope = function ($query) use ($isAdminArea) {
+        // Aviso de NF-e repetido (mesmo pedido + mesmo motivo) aparece uma
+        // vez só, com o total de repetições (pedido #6111, 2026-12-19: 126
+        // avisos iguais num dia). Só no admin, onde esse tipo aparece.
+        ['ocultas' => $ocultas, 'repeticoes' => $repeticoes] = $isAdminArea
+            ? InvoiceIssuanceFailedNotification::agrupamentoNaoLidas($user->notifications())
+            : ['ocultas' => [], 'repeticoes' => []];
+
+        $scope = function ($query) use ($isAdminArea, $ocultas) {
             if (! $isAdminArea) {
                 $query->whereNotIn('type', self::ADMIN_ONLY_NOTIFICATION_TYPES);
+            }
+
+            if ($ocultas !== []) {
+                $query->whereNotIn('id', $ocultas);
             }
 
             return $query;
@@ -205,7 +216,7 @@ class HandleInertiaRequests extends Middleware
             // não lida) mora na tela /notificacoes, ver NotificationController::index().
             'items' => $scope($user->notifications())->whereNull('read_at')->latest()->limit(30)->get()->map(fn ($notification) => [
                 'id' => $notification->id,
-                'message' => $notification->data['message'] ?? '',
+                'message' => ($notification->data['message'] ?? '').(($repeticoes[$notification->id] ?? 1) > 1 ? " ({$repeticoes[$notification->id]}x)" : ''),
                 // 'body'/'link' só existem em PromotionalNotification por
                 // enquanto (cupom/promoção) — null nos outros tipos, front
                 // já trata como opcional.

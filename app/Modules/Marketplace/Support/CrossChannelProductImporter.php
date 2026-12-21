@@ -77,10 +77,17 @@ class CrossChannelProductImporter
             }
 
             try {
-                ProductChannelListing::query()->firstOrCreate(
+                $atalho = ProductChannelListing::query()->firstOrCreate(
                     ['channel' => $channel, 'external_id' => $sku],
                     ['product_id' => $product->id, 'is_enabled' => true, 'status' => ProductChannelListing::STATUS_PUBLISHED, 'last_synced_at' => now()],
                 );
+
+                // Atalho antigo apontando para produto excluído (bicicleta
+                // BIK-ERG-PRT-VER-00001, 2026-12): sem trocar, toda venda
+                // seguinte caía aqui de novo e criava mais uma cópia.
+                if ($atalho->product_id !== $product->id && ! Product::query()->whereKey($atalho->product_id)->exists()) {
+                    $atalho->update(['product_id' => $product->id]);
+                }
             } catch (UniqueConstraintViolationException) {
                 // Produto já tem listing neste canal com outro código — o
                 // vínculo é só atalho, o produto certo já foi achado.

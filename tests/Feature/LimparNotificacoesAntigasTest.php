@@ -31,12 +31,12 @@ class LimparNotificacoesAntigasTest extends TestCase
         return $id;
     }
 
-    public function test_apaga_lidas_de_15_dias_e_qualquer_uma_de_30_em_lotes(): void
+    public function test_apaga_qualquer_notificacao_com_mais_de_7_dias_em_lotes(): void
     {
         $user = User::factory()->create();
-        $lidaVelha = $this->notificacao($user, 16, true);
-        $naoLidaVelha = $this->notificacao($user, 31, false);
-        $naoLidaRecente = $this->notificacao($user, 20, false);
+        $lidaVelha = $this->notificacao($user, 8, true);
+        $naoLidaVelha = $this->notificacao($user, 9, false);
+        $naoLidaRecente = $this->notificacao($user, 6, false);
         $lidaRecente = $this->notificacao($user, 5, true);
         $extra = $this->notificacao($user, 40, true);
 

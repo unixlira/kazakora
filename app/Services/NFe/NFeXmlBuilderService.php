@@ -4,6 +4,7 @@ namespace App\Services\NFe;
 
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\OrderItem;
+use App\Modules\Fiscal\Exceptions\DadosFiscaisAusentesException;
 use App\Modules\Fiscal\Models\Company;
 use App\Modules\Fiscal\Models\ProductFiscalData;
 use Illuminate\Support\Facades\Log;
@@ -46,11 +47,11 @@ class NFeXmlBuilderService
         // resolveFiscalData().
         foreach ($order->items as $item) {
             if (! $item->product && ! $item->ncm) {
-                throw new RuntimeException("Item \"{$item->product_name}\" não tem dados fiscais — nem produto do catálogo vinculado, nem NCM/CFOP preenchidos manualmente.");
+                throw new DadosFiscaisAusentesException("Item \"{$item->product_name}\" não tem dados fiscais — nem produto do catálogo vinculado, nem NCM/CFOP preenchidos manualmente.");
             }
 
             if ($item->product && ! $item->product->fiscalData) {
-                throw new RuntimeException("Produto \"{$item->product_name}\" não tem dados fiscais cadastrados.");
+                throw new DadosFiscaisAusentesException("Produto \"{$item->product_name}\" não tem dados fiscais cadastrados.", [(int) $item->product_id]);
             }
         }
 

@@ -93,7 +93,7 @@ class RelinkUnmappedMarketplaceItems extends Command
             $externalModelId = $externalModelId !== '' ? $externalModelId : null;
             $orderRefs = $group->pluck('order.external_order_id')->implode(', ');
 
-            $listingQuery = ProductChannelListing::query()->where('channel', $channel)->where('external_id', $externalId);
+            $listingQuery = \App\Modules\Marketplace\Support\ProdutoDoAnuncio::listingsVivos($channel, $externalId);
             $listing = $externalModelId
                 ? (clone $listingQuery)->where('external_model_id', $externalModelId)->first()
                 : (clone $listingQuery)->whereNull('external_model_id')->first();

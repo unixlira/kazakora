@@ -2,7 +2,6 @@
 
 namespace App\Modules\Marketplace\Jobs;
 
-use App\Models\User;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Marketplace\Support\ChannelInvoiceSubmissionService;
 use App\Notifications\InvoiceIssuanceFailedNotification;
@@ -13,7 +12,6 @@ use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Notification;
 use RuntimeException;
 use Throwable;
 
@@ -130,10 +128,6 @@ class SubmitInvoiceToChannelJob implements ShouldQueue, ShouldBeUnique
             return;
         }
 
-        $admins = User::query()->where('role', User::ROLE_ADMIN)->get();
-
-        if ($admins->isNotEmpty()) {
-            Notification::send($admins, new InvoiceIssuanceFailedNotification($order, $exception?->getMessage() ?? 'Erro desconhecido ao enviar a nota fiscal pro canal.'));
-        }
+        InvoiceIssuanceFailedNotification::avisarAdmins($order, $exception?->getMessage() ?? 'Erro desconhecido ao enviar a nota fiscal pro canal.');
     }
 }

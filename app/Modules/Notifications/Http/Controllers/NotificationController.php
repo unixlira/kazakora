@@ -3,8 +3,10 @@
 namespace App\Modules\Notifications\Http\Controllers;
 
 use App\Http\Controllers\Controller;
+use App\Notifications\InvoiceIssuanceFailedNotification;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Http\RedirectResponse;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -43,6 +45,7 @@ class NotificationController extends Controller
     public function show(Request $request, string $notification): Response
     {
         $item = $request->user()->notifications()->findOrFail($notification);
+        $this->marcarGrupoComoLido($item);
         $item->markAsRead();
 
         return Inertia::render('Notifications/Show', [
@@ -63,6 +66,10 @@ class NotificationController extends Controller
         /** @var Model|null $record */
         $record = $request->user()->notifications()->whereKey($notification)->first();
 
+        if ($record instanceof DatabaseNotification) {
+            $this->marcarGrupoComoLido($record);
+        }
+
         $record?->markAsRead();
 
         return back();
@@ -82,9 +89,28 @@ class NotificationController extends Controller
      */
     public function destroy(Request $request, string $notification): RedirectResponse
     {
-        $request->user()->notifications()->whereKey($notification)->delete();
+        $record = $request->user()->notifications()->whereKey($notification)->first();
+
+        if ($record?->type === InvoiceIssuanceFailedNotification::class) {
+            InvoiceIssuanceFailedNotification::irmasNaoLidas($record)->each->delete();
+        }
+
+        $record?->delete();
 
         return back();
+    }
+
+    /**
+     * Aviso de NF-e agrupado no sino (mesmo pedido + motivo): ler um lê as
+     * repetições também, senão a próxima aparece no lugar.
+     */
+    private function marcarGrupoComoLido(DatabaseNotification $notificacao): void
+    {
+        if ($notificacao->type !== InvoiceIssuanceFailedNotification::class) {
+            return;
+        }
+
+        InvoiceIssuanceFailedNotification::irmasNaoLidas($notificacao)->each->markAsRead();
     }
 
     /**

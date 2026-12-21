@@ -8,6 +8,7 @@ use App\Modules\Fiscal\Models\Invoice;
 use App\Modules\Marketplace\Models\ChannelShipment;
 use App\Modules\Marketplace\Models\MarketplaceAccount;
 use App\Modules\Marketplace\Models\ProductChannelListing;
+use App\Modules\Marketplace\Support\ProdutoDoAnuncio;
 use App\Services\MercadoLivre\DTOs\OrderDTO;
 use App\Services\MercadoLivre\DTOs\ProductDTO;
 use App\Services\MercadoLivre\Exceptions\MercadoLivreException;
@@ -588,6 +589,24 @@ class MercadoLivreDriver extends AbstractMarketplaceDriver
         }
 
         $sku = 'ML-'.$externalId;
+
+        // BUG REAL 2026-12-19 (pedido #6111): o anúncio já tinha produto
+        // vivo (vínculo atual ou SKU sintético de um auto-import anterior),
+        // mas a colisão de SKU caía no sufixo aleatório e criava outra
+        // cópia sem dados fiscais. Ver ProdutoDoAnuncio.
+        $reaproveitado = ProdutoDoAnuncio::existente(MarketplaceAccount::CHANNEL_MERCADO_LIVRE, $externalId, $externalModelId)
+            ?? ProdutoDoAnuncio::porSkuSintetico($sku, $externalModelId);
+
+        if ($reaproveitado) {
+            Log::channel(config('mercadolivre.log_channel'))->info('mercadolivre.order_import.produto_reaproveitado', [
+                'product_id' => $reaproveitado->id,
+                'external_id' => $externalId,
+                'external_model_id' => $externalModelId,
+            ]);
+
+            return $reaproveitado;
+        }
+
         $slugBase = Str::slug($item['name']);
         $initialStock = $item['stock'] !== null ? max(0, $item['stock'] + $quantitySold) : 0;
 
@@ -638,6 +657,8 @@ class MercadoLivreDriver extends AbstractMarketplaceDriver
             'external_model_id' => $externalModelId,
             'last_synced_at' => now(),
         ]);
+
+        ProdutoDoAnuncio::herdarDadosFiscais($product, $externalId, $sku);
 
         return $product;
     }

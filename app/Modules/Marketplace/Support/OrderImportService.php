@@ -24,7 +24,6 @@ use App\Modules\Marketplace\Models\MarketplaceAccount;
 use App\Modules\Marketplace\Models\MarketplaceClaim;
 use App\Modules\Marketplace\Models\OrderChannelFee;
 use App\Modules\Marketplace\Models\MarketplaceSkuAlias;
-use App\Modules\Marketplace\Models\ProductChannelListing;
 use App\Notifications\CancelledOrderWithAuthorizedInvoiceNotification;
 use App\Notifications\ProductAutoImportedNotification;
 use Illuminate\Database\QueryException;
@@ -281,9 +280,7 @@ class OrderImportService
                 continue;
             }
 
-            $listingQuery = ProductChannelListing::query()
-                ->where('channel', $channel)
-                ->where('external_id', $item['external_id']);
+            $listingQuery = ProdutoDoAnuncio::listingsVivos($channel, $item['external_id']);
 
             $listing = $externalModelId
                 ? (clone $listingQuery)->where('external_model_id', $externalModelId)->first()
@@ -451,9 +448,11 @@ class OrderImportService
                 // cadastrado, cai pro listing "genérico" do anúncio
                 // (external_model_id null) — mesmo comportamento de sempre,
                 // sem regressão pro que já funcionava.
-                $listingQuery = ProductChannelListing::query()
-                    ->where('channel', $channel)
-                    ->where('external_id', $item['external_id']);
+                // Só vínculo de produto que ainda existe (pedido #6111,
+                // 2026-12-19): o vínculo de um produto excluído devolvia
+                // produto null e o auto-import criava uma duplicata sem
+                // dados fiscais. Ver ProdutoDoAnuncio.
+                $listingQuery = ProdutoDoAnuncio::listingsVivos($channel, $item['external_id']);
 
                 $externalModelId = $item['external_model_id'] ?? null;
 
@@ -603,7 +602,10 @@ class OrderImportService
                     continue;
                 }
 
-                if ($autoImported) {
+                // Só produto criado agora: o driver também devolve um produto
+                // já existente (casado por SKU ou pelo anúncio), e aí não há
+                // "produto novo" para revisar (2026-12-19).
+                if ($autoImported && $product->wasRecentlyCreated) {
                     // Avisa o admin na hora, não só quando a nota falhar lá
                     // na frente (esse aviso genérico não deixa óbvio que é
                     // um produto novo precisando de revisão manual).

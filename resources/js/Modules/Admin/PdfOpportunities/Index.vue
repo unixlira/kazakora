@@ -93,6 +93,9 @@ const verComoCalcula = ref(false);
                 class="rounded-xl px-4 py-2 text-sm font-black">
                 {{ r.nome }} <span class="ml-1 rounded-full bg-black/10 px-2 text-xs">{{ r.total }}</span>
             </button>
+            <Link href="/admin/pdf-oportunidades/montar-oferta" class="rounded-xl bg-white px-4 py-2 text-sm font-black text-slate-700 ring-1 ring-slate-200 hover:ring-purple-300">
+                <i class="fas fa-list-check"></i> Montar oferta
+            </Link>
             <Link href="/admin/pdf-oportunidades/escolhidos"
                 class="ml-auto flex items-center justify-center gap-2 rounded-xl bg-slate-900 px-4 py-2 text-sm font-black text-white shadow-sm hover:bg-purple-800">
                 <i class="fas fa-star"></i> Escolhidos
@@ -189,7 +192,11 @@ const verComoCalcula = ref(false);
                         </div>
                     </div>
                 </Link>
-                <div class="mt-3 flex justify-end">
+                <div class="mt-3 flex flex-wrap justify-end gap-2">
+                    <Link v-if="lowTicket && !o.naoCopiar" :href="`/admin/pdf-oportunidades/montar-oferta?oferta=${o.id}`"
+                        class="inline-flex items-center gap-1.5 rounded-xl bg-purple-50 px-3 py-1.5 text-xs font-black text-purple-800 hover:bg-purple-100">
+                        <i class="fas fa-list-check"></i> Montar oferta a partir desta
+                    </Link>
                     <Link v-if="o.escolhidoId" :href="`/admin/pdf-oportunidades/escolhidos/${o.escolhidoId}`"
                         class="inline-flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-1.5 text-xs font-black text-emerald-700">
                         <i class="fas fa-check"></i> Clonado · ver

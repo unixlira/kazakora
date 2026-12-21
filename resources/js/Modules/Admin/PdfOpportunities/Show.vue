@@ -51,6 +51,7 @@ const totalMidias = computed(() => props.anuncios.reduce((n, a) => n + a.midias.
             <div class="mt-4 flex flex-wrap gap-2">
                 <Link v-if="oferta.escolhidoId" :href="`/admin/pdf-oportunidades/escolhidos/${oferta.escolhidoId}`" class="rounded-xl bg-emerald-600 px-4 py-2 text-sm font-black text-white"><i class="fas fa-check"></i> Clonado · ver plano</Link>
                 <button v-else-if="!oferta.naoCopiar" type="button" :disabled="clonando" @click="clonar" class="rounded-xl bg-slate-900 px-4 py-2 text-sm font-black text-white disabled:opacity-60"><i :class="clonando ? 'fas fa-spinner fa-spin' : 'fas fa-clone'"></i> {{ clonando ? 'Clonando…' : 'Clonar' }}</button>
+                <Link v-if="lowTicket && !oferta.naoCopiar" :href="`/admin/pdf-oportunidades/montar-oferta?oferta=${oferta.id}`" class="rounded-xl bg-yellow-300 px-4 py-2 text-sm font-black text-slate-900"><i class="fas fa-list-check"></i> Montar oferta a partir desta</Link>
                 <a v-if="oferta.urlDestino" :href="oferta.urlDestino" target="_blank" rel="noopener noreferrer" class="rounded-xl bg-purple-700 px-4 py-2 text-sm font-black text-white">{{ oferta.destino === 'whatsapp' ? 'Link do WhatsApp' : 'Página de vendas' }}</a>
                 <a v-if="oferta.paginaBiblioteca" :href="oferta.paginaBiblioteca" target="_blank" rel="noopener noreferrer" class="rounded-xl bg-slate-900 px-4 py-2 text-sm font-black text-white">Todos os anúncios do anunciante</a>
             </div>

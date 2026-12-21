@@ -25,10 +25,11 @@ use Throwable;
  * Envios Flex — o controle do que saiu com o entregador do Flex (pedido
  * explícito 2026-09-11).
  *
- * Abas: "Alertas" (tudo que pede ação, de qualquer mês, mais as vendas
+ * Abas: "Atrasados hoje" (a padrão desde 21/12: só o envio do dia que o
+ * Mercado Livre mostra atrasado), "Alertas" (tudo que pede ação, de qualquer mês, mais as vendas
  * canceladas dos últimos 30 dias), "Na fila" (saiu daqui e ainda não chegou
  * ao comprador), "Entregues" e "Todos" (o mês escolhido). A tela abre em
- * "Entregues do mês" e lista sempre por pedido (pedido 2026-10-13). Cada linha já traz o detalhe inteiro — linha do tempo
+ * "Atrasados hoje" e lista sempre por pedido (pedido 2026-10-13). Cada linha já traz o detalhe inteiro — linha do tempo
  * aqui x Mercado Livre, comprovante de retirada, reclamações — então abrir
  * o detalhe não faz requisição.
  *
@@ -82,14 +83,22 @@ class EnviosFlexController extends Controller
         $naFila = $candidatos->filter(fn (ChannelShipment $envio) => $this->controle->naFila($envio))->values();
         $entregues = $doMes->filter(fn (ChannelShipment $envio) => $this->controle->entregue($envio))->values();
 
-        // Abre em "Entregues do mês" (pedido do Lira em 14/10); alertas
-        // continuam a um clique, no card e na terceira aba.
-        $abas = ['entregues', 'fila', 'alertas', 'todos'];
+        // Atrasados de hoje segundo o Mercado Livre (FlexControlService::
+        // atrasoDeHoje()). O que ontem atrasou não entra: virou o dia, saiu.
+        $atrasadosHoje = $this->controle->atrasadosHoje($candidatos);
+
+        // Abre em "Atrasados hoje" (pedido do Lira em 21/12: "quero que
+        // fique só os que estão atrasados do dia"); as outras abas seguem a
+        // um clique.
+        $abas = ['atrasados', 'entregues', 'fila', 'alertas', 'todos'];
         $aba = in_array($request->string('aba')->toString(), $abas, true)
             ? $request->string('aba')->toString()
-            : 'entregues';
+            : 'atrasados';
+
+        $appAtivo = $this->controle->appAtivo();
 
         $lista = match ($aba) {
+            'atrasados' => $atrasadosHoje,
             'alertas' => $comAlerta->concat($canceladas)->unique('id')->values(),
             'fila' => $naFila,
             'entregues' => $entregues,
@@ -107,11 +116,14 @@ class EnviosFlexController extends Controller
 
         $linhas = $lista
             ->map(fn (ChannelShipment $envio) => $this->controle->linha($envio, $impressas, $usuarios))
-            ->sort(function (array $a, array $b) {
-                // Pendência primeiro (na fila: o que não foi bipado); dentro
-                // dela e fora dela, venda mais recente no topo.
-                return [$b['alertasAbertos'] > 0, ! $b['koraflex']['bipada'], $b['linhaDoTempo']['vendidaEm']]
-                    <=> [$a['alertasAbertos'] > 0, ! $a['koraflex']['bipada'], $a['linhaDoTempo']['vendidaEm']];
+            ->sort(function (array $a, array $b) use ($appAtivo) {
+                // Atrasado de hoje primeiro, depois pendência (com o app
+                // KoraFlex ligado: o que não foi bipado); dentro dela e fora
+                // dela, venda mais recente no topo. App desligado: bipar não
+                // entra na ordem.
+                $chave = fn (array $l) => [$l['atrasadoHoje'], $l['alertasAbertos'] > 0, $appAtivo && ! $l['koraflex']['bipada'], $l['linhaDoTempo']['vendidaEm']];
+
+                return $chave($b) <=> $chave($a);
             })
             ->values()
             ->all();
@@ -130,7 +142,8 @@ class EnviosFlexController extends Controller
                 'alertas' => $comAlerta->count(),
                 'canceladasRecentes' => $canceladas->count(),
                 'naFila' => $naFila->count(),
-                'naFilaSemBipar' => $naFila->filter(fn (ChannelShipment $e) => ! $this->controle->bipada($e->order))->count(),
+                'atrasadosHoje' => $atrasadosHoje->count(),
+                'naFilaSemBipar' => $appAtivo ? $naFila->filter(fn (ChannelShipment $e) => ! $this->controle->bipada($e->order))->count() : 0,
                 'entreguesSemBipar' => $entregues->filter(fn (ChannelShipment $e) => $this->controle->precisaJustificar($e))->count(),
             ],
             'diasCanceladas' => self::DIAS_DE_CANCELADAS,
@@ -143,6 +156,9 @@ class EnviosFlexController extends Controller
             'justificativas' => collect(FlexControlService::JUSTIFICATIVAS)->map(fn ($rotulo, $motivo) => ['motivo' => $motivo, 'rotulo' => $rotulo])->values(),
             'retencaoDias' => (int) config('services.koraflex.receipt_retention_days', 180),
             'horasAlertaRota' => (int) config('services.koraflex.route_alert_hours', 2),
+            'appAtivo' => $appAtivo,
+            'horaLimiteRota' => (string) config('services.koraflex.rota_ate', '17:00'),
+            'horaLimiteEntrega' => (string) config('services.koraflex.entrega_ate', '21:00'),
         ]);
     }
 

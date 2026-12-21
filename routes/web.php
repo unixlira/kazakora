@@ -458,6 +458,20 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
         ->whereNumber('product')->middleware('permission:cadastros.edit')->name('sku-expedicao.desligar');
     Route::post('sku-expedicao/{product}/sku', [\App\Modules\Admin\Http\Controllers\SkuExpedicaoController::class, 'skuLegivel'])
         ->whereNumber('product')->middleware('permission:cadastros.edit')->name('sku-expedicao.sku');
+    Route::post('sku-expedicao/nao-sao-o-mesmo', [\App\Modules\Admin\Http\Controllers\SkuExpedicaoController::class, 'naoSaoOMesmo'])
+        ->middleware('permission:cadastros.edit')->name('sku-expedicao.nao-sao-o-mesmo');
+    Route::post('sku-expedicao/{product}/variacao', [\App\Modules\Admin\Http\Controllers\SkuExpedicaoController::class, 'variacao'])
+        ->whereNumber('product')->middleware('permission:cadastros.edit')->name('sku-expedicao.variacao');
+    Route::post('sku-expedicao/{product}/kit', [\App\Modules\Admin\Http\Controllers\SkuExpedicaoController::class, 'kit'])
+        ->whereNumber('product')->middleware('permission:cadastros.edit')->name('sku-expedicao.kit');
+    Route::post('sku-expedicao/anuncio', [\App\Modules\Admin\Http\Controllers\SkuExpedicaoController::class, 'trocarAnuncio'])
+        ->middleware('permission:cadastros.edit')->name('sku-expedicao.anuncio');
+    Route::post('sku-expedicao/{product}/variacao-de', [\App\Modules\Admin\Http\Controllers\SkuExpedicaoController::class, 'ligarComoVariacao'])
+        ->whereNumber('product')->middleware('permission:cadastros.edit')->name('sku-expedicao.variacao-de');
+    Route::post('sku-expedicao/variacao-solta/ignorar', [\App\Modules\Admin\Http\Controllers\SkuExpedicaoController::class, 'ignorarVariacaoSolta'])
+        ->middleware('permission:cadastros.edit')->name('sku-expedicao.variacao-solta.ignorar');
+    Route::post('sku-expedicao/item/{item}/produto', [\App\Modules\Admin\Http\Controllers\SkuExpedicaoController::class, 'vincularItem'])
+        ->whereNumber('item')->middleware('permission:cadastros.edit')->name('sku-expedicao.item');
 
     Route::post('produtos/sku-preview', [ProductController::class, 'previewSku'])
         ->name('produtos.sku-preview')

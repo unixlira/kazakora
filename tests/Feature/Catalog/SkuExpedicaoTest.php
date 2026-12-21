@@ -190,18 +190,18 @@ class SkuExpedicaoTest extends TestCase
 
         $this->actingAs($admin)->get('/admin/sku-expedicao')->assertOk()->assertInertia(fn ($page) => $page
             ->component('Admin/Products/SkuExpedicao', false)
-            ->where('pendentes.0.id', $auto->id)
-            ->where('pendentes.0.provisorio', true)
-            ->where('pendentes.0.em_aberto', 1)
-            ->where('pendentes.0.sugestoes.0.id', $canonico->id));
+            ->where('secoes.sku_automatico.0.id', $auto->id)
+            ->where('secoes.sku_automatico.0.provisorio', true)
+            ->where('secoes.sku_automatico.0.em_aberto', 1)
+            ->where('secoes.sku_automatico.0.parecidos.0.id', $canonico->id));
 
         $this->actingAs($admin)->post("/admin/sku-expedicao/{$auto->id}/ligar", ['canonico_id' => $canonico->id])->assertRedirect();
         $this->assertSame($canonico->id, $auto->fresh()->expedicao_produto_id);
 
         $this->actingAs($admin)->get('/admin/sku-expedicao')->assertOk()->assertInertia(fn ($page) => $page
-            ->where('pendentes', [])
-            ->where('grupos.0.canonico.id', $canonico->id)
-            ->where('grupos.0.duplicados.0.id', $auto->id));
+            ->where('secoes.sku_automatico', [])
+            ->where('secoes.ligados.0.canonico.id', $canonico->id)
+            ->where('secoes.ligados.0.duplicados.0.id', $auto->id));
 
         $this->actingAs($admin)->post("/admin/sku-expedicao/{$auto->id}/desligar")->assertRedirect();
         $this->assertNull($auto->fresh()->expedicao_produto_id);

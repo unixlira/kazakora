@@ -71,7 +71,7 @@ class ContaFornecedorTest extends TestCase
         ]]]);
         $this->app->instance(ShopeeClient::class, $shopeeClient);
 
-        $this->artisan('fornecedor:repasses')->assertSuccessful();
+        $this->artisan('fornecedor:repasses', ['--avisar' => true])->assertSuccessful();
 
         Mail::assertSent(RepasseParaFornecedor::class, function (RepasseParaFornecedor $mail) use ($tiktok, $ml, $shopee, $cancelado) {
             return $mail->pagos->pluck('order_id')->sort()->values()->all() === [$tiktok->id, $ml->id, $shopee->id]
@@ -84,7 +84,7 @@ class ContaFornecedorTest extends TestCase
 
         // No dia seguinte, sem repasse novo: e-mail sai (todo dia às 07h) sem repetir pedido já avisado.
         Mail::fake();
-        $this->artisan('fornecedor:repasses')->assertSuccessful();
+        $this->artisan('fornecedor:repasses', ['--avisar' => true])->assertSuccessful();
         Mail::assertSent(RepasseParaFornecedor::class, fn ($mail) => $mail->pagos->isEmpty() && $mail->aguardando->count() === 2);
     }
 

@@ -129,6 +129,8 @@ export const sidebarSections = [
         heading: 'Financeiro',
         items: [
             { label: 'Resultado e margem', href: '/admin/dashboard-financeiro', icon: 'fas fa-chart-line', cor: 'verde', permission: 'financeiro.view' },
+            // Conta do fornecedor (21/12/2026): dívida com a Kicool por dia de retirada.
+            { label: 'Conta do fornecedor', href: '/admin/conta-fornecedor', icon: 'fas fa-handshake', cor: 'laranja', permission: 'financeiro.view' },
             // Plataformas e E-commerces (16/11/2026) saiu do menu em 17/11/2026:
             // virou a seção "Mês a mês" de Painel › Marketplaces / E-commerces.
             { label: 'Notas fiscais', href: '/admin/notas-fiscais', icon: 'fas fa-file-invoice', cor: 'azul', permission: 'pedidos.view', badgeKey: 'fiscalDuplicidades' },

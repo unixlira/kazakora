@@ -11,6 +11,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * a plataforma deposita o dinheiro da venda (30/11/2026). `custo` é o preço de
  * custo dos produtos no dia da retirada; `repasse_*` é o que a plataforma
  * pagou de verdade, achado pelo número da venda (RepasseDoPedido).
+ *
+ * Desde 21/12/2026 a linha pode não ter pedido (item da planilha da Kicool
+ * sem venda ligada, compra de estoque com prazo) e pode ficar em espera
+ * (devolução, mediação, cancelamento): ver ContaDoFornecedor::situacao().
  */
 class ContaFornecedor extends Model
 {
@@ -19,7 +23,17 @@ class ContaFornecedor extends Model
     protected $fillable = [
         'order_id', 'canal', 'external_order_id', 'vendido_em', 'retirado_em', 'custo', 'itens',
         'repasse_em', 'repasse_valor', 'repasse_fonte', 'avisado_em', 'pago_fornecedor_em', 'observacao',
+        'fornecedor', 'origem', 'descricao', 'vence_em', 'espera_motivo', 'decisao', 'decidido_em',
+        'devolvido_fornecedor_em', 'perda_extra', 'perda_motivo',
     ];
+
+    /** Lira decidiu pagar mesmo com devolução/cancelamento (o produto ficou com ele). */
+    public const DECISAO_PAGAR = 'pagar';
+
+    /** Registro automático (pedido embalado), planilha da Kicool ou lançamento à mão. */
+    public const ORIGEM_AUTOMATICO = 'automatico';
+
+    public const ORIGEM_PLANILHA = 'planilha';
 
     protected function casts(): array
     {
@@ -32,6 +46,10 @@ class ContaFornecedor extends Model
             'repasse_valor' => 'decimal:2',
             'avisado_em' => 'datetime',
             'pago_fornecedor_em' => 'datetime',
+            'vence_em' => 'date',
+            'decidido_em' => 'datetime',
+            'devolvido_fornecedor_em' => 'datetime',
+            'perda_extra' => 'decimal:2',
         ];
     }
 

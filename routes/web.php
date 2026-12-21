@@ -904,6 +904,15 @@ Route::prefix('admin')->name('admin.')->middleware(['auth', 'staff'])->group(fun
 
     Route::middleware('permission:financeiro.view')->group(function () {
         Route::get('dashboard-financeiro', [FinancialDashboardController::class, 'index'])->name('dashboard-financeiro.ver');
+        // Conta do fornecedor (pedido do Lira em 21/12/2026): a dívida com a
+        // Kicool por dia de retirada; paga quando a plataforma paga a venda.
+        Route::get('conta-fornecedor', [\App\Modules\Admin\Http\Controllers\ContaFornecedorController::class, 'index'])->name('conta-fornecedor.ver');
+        Route::post('conta-fornecedor/pagar', [\App\Modules\Admin\Http\Controllers\ContaFornecedorController::class, 'pagarVarios'])
+            ->middleware('permission:financeiro.edit')->name('conta-fornecedor.pagar');
+        Route::post('conta-fornecedor/zion', [\App\Modules\Admin\Http\Controllers\ContaFornecedorController::class, 'zion'])
+            ->middleware('permission:financeiro.edit')->name('conta-fornecedor.zion');
+        Route::post('conta-fornecedor/{conta}/acao', [\App\Modules\Admin\Http\Controllers\ContaFornecedorController::class, 'acao'])
+            ->whereNumber('conta')->middleware('permission:financeiro.edit')->name('conta-fornecedor.acao');
         // Plataformas x E-commerces (pedido do Lira em 16/11/2026): o lucro
         // dos marketplaces separado do lucro dos sites próprios.
         Route::get('financeiro/plataformas-e-ecommerces', [\App\Modules\Admin\Http\Controllers\PlataformasEcommercesController::class, 'index'])

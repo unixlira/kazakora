@@ -5,6 +5,7 @@ namespace App\Modules\Financeiro\Support;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Models\Payment;
 use App\Modules\Financeiro\Models\MercadoPagoPagamento;
+use App\Modules\Financeiro\Models\ShopeeCarteiraLancamento;
 use App\Services\Shopee\ShopeeClient;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -135,8 +136,25 @@ class RepasseDoPedido
     private function carteiraShopee(Order $order): ?array
     {
         $credito = $this->shopee[(string) $order->external_order_id] ?? null;
+        if ($credito) {
+            return ['em' => $credito['em'], 'valor' => round($credito['valor'], 2), 'fonte' => 'Carteira Shopee'];
+        }
 
-        return $credito ? ['em' => $credito['em'], 'valor' => round($credito['valor'], 2), 'fonte' => 'Carteira Shopee'] : null;
+        // Sem a API (falhou ou não foi carregada): a carteira já gravada pela
+        // conciliação da Shopee (shopee_carteira_lancamentos) também vale.
+        if (! $order->external_order_id) {
+            return null;
+        }
+        $linhas = ShopeeCarteiraLancamento::query()
+            ->where('order_sn', $order->external_order_id)
+            ->where('tipo', 'like', 'ESCROW_VERIFIED%')
+            ->get(['valor', 'data']);
+
+        return $linhas->isEmpty() ? null : [
+            'em' => Carbon::parse($linhas->max('data')),
+            'valor' => round((float) $linhas->sum('valor'), 2),
+            'fonte' => 'Carteira Shopee (conciliação)',
+        ];
     }
 
     private function site(Order $order): ?array

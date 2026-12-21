@@ -1,4 +1,4 @@
-data,item,qtd,valor,total,produtos,vence_em
+data,item,qtd,valor,total,produtos,vence_em,pago
 2026-11-03,cesto bambu CX,48,26.5,1272,,2026-12-03
 2026-12-07,chapinha barba,30,10,300,21,
 2026-12-07,ring 10,15,30,450,34;203,
@@ -137,3 +137,4 @@ data,item,qtd,valor,total,produtos,vence_em
 2026-12-18,caminhao unicornio,2,70,140,121;117,
 2026-12-18,frigideira 3x1,1,25,25,35,
 2026-12-18,ring de 10,1,30,30,34;203,
+2026-12-07,maleta 85 ferramentas (JÁ PAGA),9,330,2970,177,,1

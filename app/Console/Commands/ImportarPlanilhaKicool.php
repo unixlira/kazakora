@@ -23,10 +23,15 @@ use Illuminate\Support\Facades\Storage;
  * pedido, pedido da Kicool embalado no dia sem item na planilha e preço da
  * planilha diferente do custo cadastrado.
  *
- * CSV: data,item,qtd,valor,total,produtos,vence_em
+ * CSV: data,item,qtd,valor,total,produtos,vence_em,pago
  *   produtos = ids dos produtos (pai) separados por ";"; "246x2" quando uma
  *   unidade do pedido vale 2 da planilha (kit com 2). Vazio = sem pedido.
  *   vence_em = compra com prazo (ex.: cesto de bambu, 30 dias).
+ *   pago = 1 quando o Lira já pagou a linha (ex.: 9 maletas 85 de 07/12, R$ 2.970):
+ *   os pedidos são ligados a ela e entram como pagos, fora da dívida.
+ *
+ * Retirada de 30/11 (101 pedidos) e o bloco de novembro já foram pagos
+ * (Lira, 21/12/2026): use --quitar-antes=2026-12-07.
  *
  *   php artisan fornecedor:planilha database/data/kicool_planilha_2026-12-21.csv --seco
  *   php artisan fornecedor:planilha ... --quitar-antes=2026-12-07   (linhas abertas antes disso = já pagas)
@@ -104,6 +109,12 @@ class ImportarPlanilhaKicool extends Command
         $arquivoRelatorio = 'fornecedor/planilha-kicool-'.now()->format('Ymd-His').($this->option('seco') ? '-seco' : '').'.txt';
         Storage::disk('local')->put($arquivoRelatorio, $relatorio);
         $this->info('Relatório salvo em storage/app/'.$arquivoRelatorio);
+        // Ligação de cada linha da planilha aos pedidos (para conferir ou montar a planilha de volta).
+        Storage::disk('local')->put(str_replace('.txt', '-ligacoes.json', $arquivoRelatorio), json_encode($planilha->map(fn ($l) => [
+            'linha' => $l['linha'], 'data' => $l['data'], 'item' => $l['item'], 'qtd' => $l['qtd'], 'valor' => $l['valor'], 'total' => $l['total'],
+            'pago' => $l['pago'], 'sem_pedido' => $l['falta'], 'vence_em' => $l['vence_em'],
+            'pedidos' => array_map(fn ($x) => ['order_id' => $x['order_id'], 'unidades' => $x['qtd'] * $x['fator'], 'nome' => $x['nome']], $l['ligados']),
+        ])->values(), JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE));
 
         if ($this->option('seco')) {
             return self::SUCCESS;
@@ -122,6 +133,8 @@ class ImportarPlanilhaKicool extends Command
                     'custo' => round($conta['custo'], 2),
                     'itens' => $conta['itens'],
                     'origem' => ContaFornecedor::ORIGEM_PLANILHA,
+                    'pago_fornecedor_em' => $conta['pago'] ? now() : null,
+                    'observacao' => $conta['pago'] ? 'Já pago (planilha de pagos do Lira, 21/12/2026)' : null,
                 ]);
             }
             foreach ($semPedido as $linha) {
@@ -134,6 +147,8 @@ class ImportarPlanilhaKicool extends Command
                     'origem' => ContaFornecedor::ORIGEM_PLANILHA,
                     'descricao' => $linha['qtd'].'× '.$linha['item'].' (planilha, sem pedido ligado)',
                     'vence_em' => $linha['vence_em'],
+                    'pago_fornecedor_em' => $linha['pago'] ? now() : null,
+                    'observacao' => $linha['pago'] ? 'Já pago (planilha de pagos do Lira, 21/12/2026)' : null,
                 ]);
             }
 
@@ -180,6 +195,8 @@ class ImportarPlanilhaKicool extends Command
                 'vence_em' => filled($r['vence_em'] ?? null) ? Carbon::parse($r['vence_em'])->toDateString() : null,
                 'falta' => $qtd,
                 'ligados' => [],
+                // Linha que o Lira já pagou (ex.: maleta 85 de 07/12): liga aos pedidos, mas entra como paga.
+                'pago' => in_array(strtolower(trim((string) ($r['pago'] ?? ''))), ['1', 'sim', 's', 'pago'], true),
             ];
         });
     }
@@ -228,7 +245,8 @@ class ImportarPlanilhaKicool extends Command
         foreach ($planilha as $linha) {
             foreach ($linha['ligados'] as $l) {
                 $conta = &$contas[$l['order_id']];
-                $conta ??= ['data' => $linha['data'], 'custo' => 0.0, 'itens' => []];
+                $conta ??= ['data' => $linha['data'], 'custo' => 0.0, 'itens' => [], 'pago' => true];
+                $conta['pago'] = $conta['pago'] && $linha['pago'];
                 // A dívida conta no dia da planilha mais antigo que o pedido atendeu.
                 $conta['data'] = min($conta['data'], $linha['data']);
                 $unitario = round($linha['unitario'] * $l['fator'], 2);
@@ -240,21 +258,24 @@ class ImportarPlanilhaKicool extends Command
             if ($linha['falta'] > 0) {
                 $semPedido[] = [
                     'data' => $linha['data'], 'item' => $linha['item'], 'qtd' => $linha['falta'],
-                    'unitario' => round($linha['unitario'], 2), 'custo' => round($linha['unitario'] * $linha['falta'], 2), 'vence_em' => $linha['vence_em'],
+                    'unitario' => round($linha['unitario'], 2), 'custo' => round($linha['unitario'] * $linha['falta'], 2), 'vence_em' => $linha['vence_em'], 'pago' => $linha['pago'],
                 ];
             }
         }
 
         // O total de cada dia tem que fechar com a planilha: a diferença de
         // arredondamento (total ÷ qtd, kit de 2 com unidade ímpar) vai na linha sem pedido ou no último pedido.
-        foreach ($planilha->groupBy('data') as $dia => $linhas) {
+        foreach ($planilha->groupBy(fn ($l) => $l['data'].'|'.($l['pago'] ? 1 : 0)) as $chave => $linhas) {
+            [$dia, $pago] = explode('|', $chave);
+            $pago = $pago === '1';
+            $doGrupo = fn (array $l) => $l['data'] === $dia && $l['pago'] === $pago;
             $esperado = round((float) $linhas->sum('total'), 2);
-            $registrado = round(collect($contas)->where('data', $dia)->sum('custo') + collect($semPedido)->where('data', $dia)->sum('custo'), 2);
+            $registrado = round(collect($contas)->filter($doGrupo)->sum('custo') + collect($semPedido)->filter($doGrupo)->sum('custo'), 2);
             $diferenca = round($esperado - $registrado, 2);
             if (abs($diferenca) < 0.005) {
                 continue;
             }
-            $ultimo = collect($contas)->where('data', $dia)->keys()->last();
+            $ultimo = collect($contas)->filter($doGrupo)->keys()->last();
             if ($ultimo !== null) {
                 $contas[$ultimo]['custo'] = round($contas[$ultimo]['custo'] + $diferenca, 2);
             }
@@ -268,13 +289,26 @@ class ImportarPlanilhaKicool extends Command
         $brl = fn ($v) => 'R$ '.number_format((float) $v, 2, ',', '.');
         $saida = ['PLANILHA DA KICOOL x PEDIDOS EMBALADOS — '.now()->format('d/m/Y H:i'), ''];
 
-        $saida[] = 'TOTAL POR DIA (planilha = registrado)';
+        $pagas = $planilha->where('pago', true);
+        $planilha = $planilha->where('pago', false);
+        $contas = array_filter($contas, fn ($c) => ! $c['pago']);
+        $semPedido = array_values(array_filter($semPedido, fn ($l) => ! $l['pago']));
+
+        $saida[] = 'TOTAL POR DIA, SÓ O QUE ESTÁ EM ABERTO (planilha = registrado)';
         foreach ($planilha->groupBy('data') as $dia => $linhas) {
             $registrado = collect($contas)->where('data', $dia)->sum('custo') + collect($semPedido)->where('data', $dia)->sum('custo');
             $saida[] = sprintf('  %s  planilha %s  registrado %s  (%d pedidos, %s sem pedido)', Carbon::parse($dia)->format('d/m'), $brl($linhas->sum('total')),
                 $brl($registrado), collect($contas)->where('data', $dia)->count(), $brl(collect($semPedido)->where('data', $dia)->sum('custo')));
         }
         $saida[] = sprintf('  TOTAL planilha %s  registrado %s', $brl($planilha->sum('total')), $brl(collect($contas)->sum('custo') + collect($semPedido)->sum('custo')));
+
+        if ($pagas->isNotEmpty()) {
+            $saida[] = '';
+            $saida[] = 'JÁ PAGAS (ligadas aos pedidos e marcadas como pagas)';
+            foreach ($pagas as $l) {
+                $saida[] = sprintf('  %s  %d× %s = %s (%d sem pedido)', Carbon::parse($l['data'])->format('d/m'), $l['qtd'], $l['item'], $brl($l['total']), $l['falta']);
+            }
+        }
 
         $saida[] = '';
         $saida[] = 'ITEM DA PLANILHA SEM PEDIDO (vira linha "sem pedido ligado")';

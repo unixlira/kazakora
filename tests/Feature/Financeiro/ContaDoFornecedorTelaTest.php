@@ -213,6 +213,27 @@ class ContaDoFornecedorTelaTest extends TestCase
         $this->artisan('fornecedor:planilha', ['arquivo' => $csv])->assertFailed();
     }
 
+    public function test_linha_ja_paga_liga_os_pedidos_e_fica_fora_da_divida(): void
+    {
+        $maleta = $this->produto(330);
+        $bomba = $this->produto(20);
+        $pago = $this->pedido(Order::ORIGIN_TIKTOK_SHOP, 'T9', [[$maleta, 2]], embalado: '2026-12-07 11:00:00');
+        $aberto = $this->pedido(Order::ORIGIN_SHOPEE, 'S9', [[$bomba, 1]], embalado: '2026-12-07 12:00:00');
+
+        $csv = tempnam(sys_get_temp_dir(), 'kicool');
+        file_put_contents($csv, "data,item,qtd,valor,total,produtos,vence_em,pago\n"
+            ."2026-12-07,bomba,1,21,21,{$bomba->id},,\n"
+            ."2026-12-07,maleta 85 (já paga),2,330,660,{$maleta->id},,1\n");
+
+        $this->artisan('fornecedor:planilha', ['arquivo' => $csv])->assertSuccessful();
+
+        $contaPaga = ContaFornecedor::where('order_id', $pago->id)->first();
+        $this->assertSame('660.00', $contaPaga->custo);
+        $this->assertNotNull($contaPaga->pago_fornecedor_em);
+        $this->assertNull(ContaFornecedor::where('order_id', $aberto->id)->first()->pago_fornecedor_em);
+        $this->assertEqualsWithDelta(21, (float) ContaFornecedor::whereNull('pago_fornecedor_em')->sum('custo'), 0.001);
+    }
+
     public function test_aviso_de_segunda(): void
     {
         Mail::fake();

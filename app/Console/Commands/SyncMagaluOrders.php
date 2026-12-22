@@ -25,14 +25,18 @@ use Throwable;
  * no admin entra pelo mesmo OrderImportService dos outros canais (nota,
  * etiqueta e impressão seguem o fluxo normal).
  *
- * Pedido que já existe não é tocado. Cancelada ou ainda sem pagamento é
- * ignorada. Falha de importação (ou da própria listagem, ex.: token caído)
+ * Pedido que já existe não é tocado, a não ser que a Magalu o tenha
+ * cancelado: aí o pedido é cancelado no KZ (e a nota, pelo fluxo normal).
+ * Cancelada que nunca entrou ou ainda sem pagamento é ignorada.
+ * Falha de importação (ou da própria listagem, ex.: token caído)
  * vai para o mesmo alerta da Shopee/ML (AlertaVendaNaoImportada + e-mail).
  */
 class SyncMagaluOrders extends Command
 {
     /** Status da entrega que viram venda paga (ver MagaluDriver::mapOrderStatus). */
     public const STATUS_IMPORTAR = ['approved', 'invoiced'];
+
+    public const STATUS_CANCELADA = ['cancelled', 'canceled'];
 
     private const POR_PAGINA = 50;
 
@@ -80,11 +84,28 @@ class SyncMagaluOrders extends Command
             $codigo = (string) ($e['order']['code'] ?? '');
             $status = (string) ($e['status'] ?? '');
 
-            if ($codigo === '' || ! in_array($status, self::STATUS_IMPORTAR, true)) {
+            if ($codigo === '') {
                 continue;
             }
 
-            if (Order::query()->where('origin', MarketplaceAccount::CHANNEL_MAGALU)->where('external_order_id', $codigo)->exists()) {
+            $local = Order::query()->where('origin', MarketplaceAccount::CHANNEL_MAGALU)->where('external_order_id', $codigo)->first();
+
+            // Regra do Lira 22/12: cancelou na Magalu, cancela no KZ e a nota
+            // (o import cai no syncStatus, que dispara CancelarNotaDoPedidoCanceladoJob;
+            // passada a janela de 24h, devolucoes:vendas-canceladas emite a devolução).
+            if (in_array($status, self::STATUS_CANCELADA, true)) {
+                if ($local && $local->status !== Order::STATUS_CANCELLED) {
+                    $this->cancelar($importer, $e, $local, $falhas);
+                }
+
+                continue;
+            }
+
+            if (! in_array($status, self::STATUS_IMPORTAR, true)) {
+                continue;
+            }
+
+            if ($local) {
                 $importadas[] = $codigo;
 
                 continue;
@@ -113,6 +134,29 @@ class SyncMagaluOrders extends Command
         $this->info('Concluído: '.count($falhas).' com erro.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * @param  array<string, mixed>  $e
+     * @param  list<array{sn: string, message: string}>  $falhas
+     */
+    private function cancelar(OrderImportService $importer, array $e, Order $local, array &$falhas): void
+    {
+        $codigo = (string) $e['order']['code'];
+
+        if ($this->option('simular')) {
+            $this->line("[simular] cancelaria: LU-{$codigo} (pedido #{$local->id})");
+
+            return;
+        }
+
+        try {
+            $importer->import(MarketplaceAccount::CHANNEL_MAGALU, (string) $e['id'], viaVarredura: true);
+            $this->info("LU-{$codigo} cancelado na Magalu: pedido #{$local->id} cancelado.");
+        } catch (Throwable $exception) {
+            $falhas[] = ['sn' => 'LU-'.$codigo, 'message' => 'cancelamento: '.$exception->getMessage()];
+            $this->warn("LU-{$codigo} (cancelamento): {$exception->getMessage()}");
+        }
     }
 
     /**

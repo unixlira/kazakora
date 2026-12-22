@@ -50,13 +50,55 @@ class SyncMagaluOrdersTest extends TestCase
             $this->entrega('uuid-sem-pagamento', '555', 'new'),
             $this->entrega('uuid-velha', '666', 'approved', '2026-12-01T10:00:00Z'),
         ]);
-        Order::query()->forceCreate(['origin' => 'magalu', 'external_order_id' => '333', 'status' => 'paid', 'shipping_name' => 'X', 'shipping_phone' => 'x', 'shipping_zip' => '0', 'shipping_street' => 'x', 'shipping_number' => '1', 'shipping_neighborhood' => 'x', 'shipping_city' => 'x', 'shipping_state' => 'SP', 'subtotal' => 1, 'shipping_cost' => 0, 'total' => 1]);
+        $this->pedidoLocal('333');
 
         $import = $this->mock(OrderImportService::class);
         $import->shouldReceive('import')->once()->with('magalu', 'uuid-nova-aprovada', true)->andReturnNull();
         $import->shouldReceive('import')->once()->with('magalu', 'uuid-nova-faturada', true)->andReturnNull();
 
         $this->artisan('orders:sync-magalu')->assertSuccessful();
+    }
+
+    private function pedidoLocal(string $codigo, string $status = 'paid'): Order
+    {
+        return Order::query()->forceCreate(['origin' => 'magalu', 'external_order_id' => $codigo, 'status' => $status, 'shipping_name' => 'X', 'shipping_phone' => 'x', 'shipping_zip' => '0', 'shipping_street' => 'x', 'shipping_number' => '1', 'shipping_neighborhood' => 'x', 'shipping_city' => 'x', 'shipping_state' => 'SP', 'subtotal' => 1, 'shipping_cost' => 0, 'total' => 1]);
+    }
+
+    /** Regra do Lira 22/12: cancelou na Magalu, cancela no KZ (e a nota pelo fluxo normal). */
+    public function test_cancelada_na_magalu_com_pedido_aberto_no_kz_e_relida_para_cancelar(): void
+    {
+        $this->fakeLista([
+            $this->entrega('uuid-cancelada-aberta', '111', 'cancelled'),
+            $this->entrega('uuid-cancelada-ja-cancelada', '222', 'cancelled'),
+            $this->entrega('uuid-cancelada-nunca-entrou', '333', 'cancelled'),
+        ]);
+        $this->pedidoLocal('111');
+        $this->pedidoLocal('222', 'cancelled');
+
+        $import = $this->mock(OrderImportService::class);
+        $import->shouldReceive('import')->once()->with('magalu', 'uuid-cancelada-aberta', true)->andReturnNull();
+
+        $this->artisan('orders:sync-magalu')->assertSuccessful();
+    }
+
+    /** Fluxo real: entrega cancelada na Magalu cancela o pedido e dispara o cancelamento da NF-e. */
+    public function test_cancelamento_da_magalu_cancela_o_pedido_e_dispara_o_cancelamento_da_nota(): void
+    {
+        \Illuminate\Support\Facades\Queue::fake();
+        $pedido = $this->pedidoLocal('1596870117980487');
+        $entrega = $this->entrega('2d7c3049-b69d-49e9-8f7c-8042ffe2f9a0', '1596870117980487', 'cancelled') + ['amounts' => ['total' => 5597, 'normalizer' => 100], 'items' => []];
+
+        Http::preventStrayRequests();
+        Http::fake([
+            'https://api.magalu.com/seller/v1/deliveries/*' => Http::response($entrega),
+            'https://api.magalu.com/seller/v1/orders*' => Http::response(['results' => []]),
+        ]);
+
+        app(OrderImportService::class)->import('magalu', '2d7c3049-b69d-49e9-8f7c-8042ffe2f9a0');
+
+        $this->assertSame(Order::STATUS_CANCELLED, $pedido->fresh()->status);
+        $this->assertSame(1, Order::query()->where('origin', 'magalu')->count());
+        \Illuminate\Support\Facades\Queue::assertPushed(\App\Modules\Fiscal\Jobs\CancelarNotaDoPedidoCanceladoJob::class, fn ($job) => true);
     }
 
     public function test_simular_nao_importa_nada(): void

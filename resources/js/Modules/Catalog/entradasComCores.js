@@ -72,3 +72,9 @@ export const mesmaCorEmOutraEntrada = (entradas, id) => {
     if (!cor) return [];
     return entradas.flatMap((e) => e.cores).filter((c) => c.id !== id && semAcento(c.cor) === semAcento(cor)).map((c) => c.id);
 };
+
+/**
+ * Nome do seletor de cima: "Entrada" no Power Bank; "Teclas" no Interruptor Wi-Fi (1 Tecla, 2 Teclas...,
+ * pedido do Lira 22/12/2026).
+ */
+export const rotuloDasEntradas = (entradas) => ((entradas ?? []).length && entradas.every((e) => /\btecla/i.test(e.nome)) ? 'Teclas' : 'Entrada');

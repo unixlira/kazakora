@@ -37,7 +37,7 @@ import Icone from './brinquedo/Icone.vue';
 import { agruparCores, aplicarKits, composicaoDoKit, kitRecomendado, nomeCurtoDoKit, precoDoKit, semEmoji } from './brinquedo/kits';
 import { ligarEntradas, tabelaDeParcelas, vigiarBotaoCompra } from './brinquedo/efeitos';
 import { variacaoInicial as escolherVariacaoInicial } from './variacaoInicial';
-import { entradaDa, entradasComCores, mesmaCorEmOutraEntrada, varianteAoTrocarEntrada } from './entradasComCores';
+import { entradaDa, entradasComCores, mesmaCorEmOutraEntrada, rotuloDasEntradas, varianteAoTrocarEntrada } from './entradasComCores';
 
 const props = defineProps({
     product: { type: Object, required: true },
@@ -232,6 +232,7 @@ const opcoesVariacao = computed(() => (props.variations.length
 // outros produtos, que seguem com os botões de sempre.
 const entradas = computed(() => (brinquedo.value ? null : entradasComCores(opcoesVariacao.value)));
 const entradaAtual = computed(() => entradaDa(entradas.value, escolhida.value?.id));
+const rotuloEntrada = computed(() => rotuloDasEntradas(entradas.value));
 const escolherEntrada = (entrada) => {
     if (entradaAtual.value?.nome === entrada.nome) return;
     const variante = varianteAoTrocarEntrada(entrada, escolhida.value?.color);
@@ -1365,10 +1366,10 @@ const escolherKit = (kit, rolar = false) => {
 
                             <!-- Entrada + cor (Power Bank, 11/12/2026): botões da entrada e, embaixo, as cores dela. -->
                             <div v-else-if="entradas" ref="variacoesEl" class="variacoes entradas" :class="{ 'com-alerta': alertaVariacao }" data-entradas>
-                                <span class="subtitulo">Entrada: <span class="valor-escolhido">{{ entradaAtual?.nome ?? '' }}</span><template v-if="escolhida"> · Cor: <span class="valor-escolhido">{{ escolhida.color }}</span></template>
+                                <span class="subtitulo">{{ rotuloEntrada }}: <span class="valor-escolhido">{{ entradaAtual?.nome ?? '' }}</span><template v-if="escolhida"> · Cor: <span class="valor-escolhido">{{ escolhida.color }}</span></template>
                                     <span v-if="alertaVariacao" :key="alertaVariacao" class="alerta-variacao" role="alert"><i class="fas fa-circle-exclamation"></i> Escolha a sua variação</span>
                                 </span>
-                                <div class="opcoes" role="radiogroup" aria-label="Entrada">
+                                <div class="opcoes" role="radiogroup" :aria-label="rotuloEntrada">
                                     <button v-for="entrada in entradas" :key="entrada.nome" type="button" role="radio"
                                         class="opcao" :class="{ atual: entrada.nome === entradaAtual?.nome, esgotada: entrada.cores.every((c) => c.stock < 1) }"
                                         :aria-checked="entrada.nome === entradaAtual?.nome" :data-kzm="nomeKzm('entrada', entrada.nome)" @click="escolherEntrada(entrada)">

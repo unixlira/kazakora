@@ -193,7 +193,8 @@ class MagaluDriver extends AbstractMarketplaceDriver
             'shipping_complement' => $complemento !== '' ? mb_substr($complemento, 0, 120) : null,
             'shipping_neighborhood' => $end['district'] ?? 'Não informado',
             'shipping_city' => $end['city'] ?? 'Não informado',
-            'shipping_state' => $end['state'] ?? 'SP',
+            // A Magalu manda a UF como o cliente digitou ("Rs"); a NF-e só aceita "RS".
+            'shipping_state' => mb_strtoupper(trim((string) ($end['state'] ?? ''))) ?: 'SP',
             'external_shipment_id' => (string) $e['id'],
             'placed_at' => isset($e['purchased_at']) ? Carbon::parse($e['purchased_at'])->setTimezone(config('app.timezone')) : null,
             'items' => $items,

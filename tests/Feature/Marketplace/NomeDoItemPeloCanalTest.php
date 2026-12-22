@@ -81,6 +81,16 @@ class NomeDoItemPeloCanalTest extends TestCase
         return app(OrderImportService::class)->importNormalized($canal, $dados, dispatchShippingConfirmation: false);
     }
 
+    /** 22/12/2026: pedido #6351 (Magalu) veio com UF "Rs" e a SEFAZ rejeitou o XML. */
+    public function test_uf_do_endereco_e_gravada_em_maiusculas(): void
+    {
+        $this->produtoMapeado(MarketplaceAccount::CHANNEL_MAGALU);
+
+        $pedido = $this->importar(MarketplaceAccount::CHANNEL_MAGALU, ['shipping_state' => ' Rs '] + $this->pedido('Item'));
+
+        $this->assertSame('RS', $pedido->shipping_state);
+    }
+
     public function test_mercado_livre_grava_o_titulo_do_anuncio_e_nao_o_name(): void
     {
         $this->produtoMapeado(MarketplaceAccount::CHANNEL_MERCADO_LIVRE);

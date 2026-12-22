@@ -395,7 +395,8 @@ class OrderImportService
                 'shipping_complement' => $data['shipping_complement'],
                 'shipping_neighborhood' => $data['shipping_neighborhood'],
                 'shipping_city' => $data['shipping_city'],
-                'shipping_state' => $data['shipping_state'],
+                // UF sempre "RS", nunca "Rs" (22/12: Magalu mandou "Rs" e a SEFAZ rejeitou o XML).
+                'shipping_state' => mb_strtoupper(trim((string) $data['shipping_state'])),
                 'subtotal' => $data['subtotal'],
                 'shipping_cost' => $data['shipping_cost'],
                 // BUG REAL 2026-08-31 (achado via TikTokShopDriver — cupom/
@@ -919,7 +920,7 @@ class OrderImportService
                 'shipping_complement' => $data['shipping_complement'] ?? null,
                 'shipping_neighborhood' => (string) ($data['shipping_neighborhood'] ?? ''),
                 'shipping_city' => (string) ($data['shipping_city'] ?? ''),
-                'shipping_state' => (string) ($data['shipping_state'] ?? ''),
+                'shipping_state' => mb_strtoupper(trim((string) ($data['shipping_state'] ?? ''))),
             ];
             $novoMascarado = (new Order($endereco))->enderecoMascarado();
             $cepValido = preg_match('/^\d{8}$/', preg_replace('/\D/', '', $endereco['shipping_zip'])) === 1;

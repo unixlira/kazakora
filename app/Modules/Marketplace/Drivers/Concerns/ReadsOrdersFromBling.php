@@ -95,6 +95,9 @@ trait ReadsOrdersFromBling
             $items[] = [
                 'external_id' => (string) $externalId,
                 'external_name' => $item['descricao'] ?? null,
+                // Voltagem que o canal manda só no código (TikTok: "MAQ-ALGODÃODOCE-220V",
+                // "-120V"); sem isso o KoraSync não mostrava 110/220 (Lira, 22/12/2026).
+                'variacao' => self::voltagemDoCodigo((string) $externalId),
                 'quantity' => $quantity,
                 'unit_price' => $unitPrice,
             ];
@@ -386,5 +389,19 @@ trait ReadsOrdersFromBling
         }
 
         return $endereco;
+    }
+
+    /** "...-220V" => "Voltagem: 220V"; 110/115/120/127 => 110V; "BIVOLT" => Bivolt. */
+    public static function voltagemDoCodigo(string $codigo): ?string
+    {
+        $codigo = mb_strtoupper(trim($codigo));
+        if (str_contains($codigo, 'BIVOLT')) {
+            return 'Voltagem: Bivolt';
+        }
+        if (! preg_match('/(?:^|[-_ .])(110|115|120|127|220)V?$/', $codigo, $m)) {
+            return null;
+        }
+
+        return 'Voltagem: '.((int) $m[1] >= 200 ? '220V' : '110V');
     }
 }

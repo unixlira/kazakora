@@ -52,8 +52,21 @@ test('a página desenha entrada e cores no seletor padrão, fora da página de b
     const pagina = readFileSync(new URL('../resources/js/Modules/Catalog/ProductDetailV2.vue', import.meta.url), 'utf8');
     assert.match(pagina, /entradasComCores\(opcoesVariacao\.value\)/);
     assert.match(pagina, /v-else-if="entradas"/);
-    assert.match(pagina, /Entrada: <span class="valor-escolhido">/);
+    assert.match(pagina, /\{\{ rotuloEntrada \}\}: <span class="valor-escolhido">/);
     assert.match(pagina, /@click="escolherCorDaEntrada\(opcao\)"/);
     // O seletor de sempre continua logo depois, para os outros produtos.
     assert.ok(pagina.indexOf('v-else-if="entradas"') < pagina.indexOf('v-else-if="variations.length" ref="variacoesEl" class="variacoes"'));
+});
+
+test('Interruptor Wi-Fi: teclas × cor, seletor "Teclas", 1 Tecla primeiro, abre no 4 Teclas Preto (22/12/2026)', async () => {
+    const { rotuloDasEntradas } = await import('../resources/js/Modules/Catalog/entradasComCores.js');
+    const interruptor = [
+        v(200, '4 Teclas', 'Preto'), v(901, '1 Tecla', 'Preto'), v(902, '2 Teclas', 'Preto'), v(903, '3 Teclas', 'Preto'),
+        v(904, '1 Tecla', 'Branco'), v(905, '2 Teclas', 'Branco'), v(906, '3 Teclas', 'Branco'), v(907, '4 Teclas', 'Branco'),
+    ];
+    const entradas = entradasComCores(interruptor);
+    assert.deepEqual(entradas.map((e) => e.nome), ['1 Tecla', '2 Teclas', '3 Teclas', '4 Teclas']);
+    assert.deepEqual(entradas[3].cores.map((c) => c.cor), ['Preto', 'Branco']);
+    assert.equal(rotuloDasEntradas(entradas), 'Teclas');
+    assert.equal(rotuloDasEntradas(entradasComCores(opcoes)), 'Entrada');
 });

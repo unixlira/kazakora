@@ -345,6 +345,9 @@ class VariacaoDoItem
     private function classificar(string $parte, ?string $rotulo = null): array
     {
         $parte = trim($parte);
+        if ($rotulo === 'TECLAS' && preg_match('/^\d+$/', trim($parte))) {
+            $parte .= trim($parte) === '1' ? ' Tecla' : ' Teclas';
+        }
         if ($rotulo !== null && $rotulo !== 'VARIAÇÃO') {
             return $this->selo($rotulo, $rotulo === 'KIT' ? $this->semPalavraKit($parte) : $parte);
         }
@@ -356,6 +359,10 @@ class VariacaoDoItem
         }
         if (preg_match('/\b(110|127|220)\s?v\b|bivolt/u', $n)) {
             return $this->selo('VOLT', $parte);
+        }
+        // Interruptor (22/12/2026): "4 Teclas", "4 teclas pretas" (Shopee). A cor vem do produto.
+        if (preg_match('/^(\d+)\s*(teclas?|botoes)\b/u', $n, $m)) {
+            return $this->selo('TECLAS', $m[1] === '1' ? '1 Tecla' : $m[1].' Teclas');
         }
         if (preg_match('/^(tam(anho)?\.?\s|numero\s)/u', $n)) {
             return $this->selo('TAM', preg_replace('/^(tam(anho)?\.?|n[uú]mero)\s*:?\s*/iu', '', $parte));
@@ -383,6 +390,8 @@ class VariacaoDoItem
         $n = $this->normalizar($nome);
 
         return match (true) {
+            // "Quantidade de teclas" (Magalu) / "Quantidade de botões" (ML): antes do KIT da "quantidade".
+            str_contains($n, 'tecla') || str_contains($n, 'botoes') => 'TECLAS',
             str_contains($n, 'cor') => 'COR',
             str_contains($n, 'tamanho') || str_contains($n, 'size') || str_contains($n, 'numero') => 'TAM',
             str_contains($n, 'volt') || str_contains($n, 'tensao') => 'VOLT',
@@ -453,7 +462,7 @@ class VariacaoDoItem
     /** @param list<array{rotulo: string, valor: string, hex: ?string}> $selos */
     private function ordenar(array $selos): array
     {
-        $ordem = ['COR' => 0, 'TAM' => 1, 'VOLT' => 2, 'SABOR' => 3, 'MODELO' => 4, 'VARIAÇÃO' => 5, 'KIT' => 6];
+        $ordem = ['COR' => 0, 'TECLAS' => 1, 'TAM' => 1, 'VOLT' => 2, 'SABOR' => 3, 'MODELO' => 4, 'VARIAÇÃO' => 5, 'KIT' => 6];
         $unicos = [];
         foreach ($selos as $s) {
             $unicos[$s['rotulo'].'|'.$s['valor']] = $s;

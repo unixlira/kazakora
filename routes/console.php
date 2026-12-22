@@ -136,6 +136,18 @@ foreach (['orders:sync-shopee', 'orders:sync-mercadolivre'] as $comando) {
         ->withoutOverlapping(30);
 }
 
+// Magalu (22/12/2026): a API direta não tinha webhook nem cron e 4 vendas
+// aprovadas ficaram só no painel da Magalu. Mesmas 3 rodadas do dia dos
+// outros canais + a varredura de 10 em 10 min (janela de 7 dias, só entra
+// o que ainda não existe).
+Schedule::command('orders:sync-magalu --desde='.now()->subDay()->toDateString().' --ate='.now()->subDay()->toDateString())
+    ->dailyAt('06:00')->withoutOverlapping(30);
+Schedule::command('orders:sync-magalu --desde='.now()->subDay()->toDateString().' --ate='.now()->toDateString())
+    ->dailyAt('12:00')->withoutOverlapping(30);
+Schedule::command('orders:sync-magalu --desde='.now()->toDateString().' --ate='.now()->toDateString())
+    ->dailyAt('18:00')->withoutOverlapping(30);
+Schedule::command('orders:sync-magalu --dias=7')->everyTenMinutes()->withoutOverlapping(9);
+
 Schedule::command('orders:sync-mercadolivre')->hourlyAt(3);
 Schedule::command('orders:sync-shopee')->hourlyAt(5);
 // Chat da Shopee no admin (Atendimento > Shopee): não lidas e recentes a cada 2 min.

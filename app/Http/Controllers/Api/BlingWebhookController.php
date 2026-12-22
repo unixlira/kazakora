@@ -128,7 +128,7 @@ class BlingWebhookController extends Controller
             'headers' => $request->headers->all(),
             'signature_valid' => true,
             'status' => $channel ? ChannelWebhookLog::STATUS_RECEIVED : ChannelWebhookLog::STATUS_IGNORED,
-            'error_message' => $channel ? null : 'Evento de outra loja do Bling — não é TikTok Shop nem Amazon.',
+            'error_message' => $channel ? null : 'Evento de outra loja do Bling — não é TikTok Shop, Amazon nem Magalu.',
         ]);
 
         // O webhook dispara pra TODO pedido de venda da conta Bling, não só

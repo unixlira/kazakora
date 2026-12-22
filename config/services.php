@@ -306,6 +306,10 @@ return [
         // (pedido explícito 2026-09-25). BLING_AMAZON_LOJA_ID=0 desliga.
         'amazon_loja_id' => env('BLING_AMAZON_LOJA_ID', 206308488),
 
+        // Loja Magalu no Bling (22/12/2026): o webhook do Bling dispara o
+        // import pela API direta da Magalu. BLING_MAGALU_LOJA_ID=0 desliga.
+        'magalu_loja_id' => env('BLING_MAGALU_LOJA_ID', 206401010),
+
         // Postagem da Amazon de volta pro Bling (e dele pra Amazon), assim
         // que a pré-postagem dos Correios sai — ver InformAmazonShipmentToBling.
         // - informar: liga/desliga o envio do rastreio (padrão ligado).

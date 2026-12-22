@@ -117,4 +117,12 @@ class MagaluDriverTest extends TestCase
         $semPedido = MagaluDriver::normalizar($entrega);
         $this->assertSame(10.07, $semPedido['marketplace_fee']);
     }
+
+    public function test_uf_vem_em_maiusculas_mesmo_que_a_magalu_mande_rs_minusculo(): void
+    {
+        $e = $this->entrega();
+        $e['shipping']['recipient']['address']['state'] = ' Rs ';
+
+        $this->assertSame('RS', MagaluDriver::normalizar($e)['shipping_state']);
+    }
 }

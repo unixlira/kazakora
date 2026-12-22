@@ -56,11 +56,26 @@ class BlingOrderService
      * Loja do Bling por onde entram os pedidos do canal — null pra canal
      * que não passa pelo Bling.
      */
+    /**
+     * Loja Magalu no Bling (22/12/2026, Lira: "quero que venha do Bling"):
+     * o webhook do Bling avisava toda venda da Magalu na hora e era
+     * descartado como "outra loja". Só o aviso vem do Bling; os dados, a
+     * NF-e e a etiqueta seguem pela API direta (MagaluDriver).
+     */
+    public function magaluLojaId(): ?int
+    {
+        $metadata = MarketplaceAccount::query()->where('channel', MarketplaceAccount::CHANNEL_BLING)->value('metadata');
+        $lojaId = $metadata['magalu_loja_id'] ?? config('services.bling.magalu_loja_id');
+
+        return $lojaId ? (int) $lojaId : null;
+    }
+
     public function lojaIdForChannel(string $channel): ?int
     {
         return match ($channel) {
             MarketplaceAccount::CHANNEL_TIKTOK_SHOP => $this->tiktokLojaId(),
             MarketplaceAccount::CHANNEL_AMAZON => $this->amazonLojaId(),
+            MarketplaceAccount::CHANNEL_MAGALU => $this->magaluLojaId(),
             default => null,
         };
     }
@@ -76,7 +91,7 @@ class BlingOrderService
             return null;
         }
 
-        foreach ([MarketplaceAccount::CHANNEL_TIKTOK_SHOP, MarketplaceAccount::CHANNEL_AMAZON] as $channel) {
+        foreach ([MarketplaceAccount::CHANNEL_TIKTOK_SHOP, MarketplaceAccount::CHANNEL_AMAZON, MarketplaceAccount::CHANNEL_MAGALU] as $channel) {
             if ($this->lojaIdForChannel($channel) === (int) $lojaId) {
                 return $channel;
             }

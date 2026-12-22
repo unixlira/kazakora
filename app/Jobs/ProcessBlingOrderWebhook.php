@@ -110,6 +110,10 @@ class ProcessBlingOrderWebhook implements ShouldQueue, ShouldBeUnique
             $blingOrders->rememberOrderId($externalOrderId, (int) $blingId);
         }
 
+        // Magalu: o numeroLoja do aviso é o id da entrega (UUID) ou o número
+        // do pedido; o MagaluDriver aceita os dois e grava sempre o número
+        // do pedido, então quem já entrou pela API direta não duplica.
+        // Cancelamento vem pelo mesmo caminho (status lido na Magalu).
         $order = $importer->import($channel, $externalOrderId);
 
         // A nota do TikTok é emitida PELO BLING (ver

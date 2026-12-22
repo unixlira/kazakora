@@ -12,11 +12,12 @@ use Tests\TestCase;
 
 class MagaluEtiquetaBarrasTest extends TestCase
 {
-    public function test_code39_de_a_com_inicio_e_fim_e_compensacao_da_termica(): void
+    public function test_code39_de_a_com_inicio_e_fim_barra_e_espaco_iguais(): void
     {
-        // * = nwnnwnwnn, A = wnnnnwnnw; barra 1 ponto mais fina, espaço 1 mais largo, 3 entre caracteres.
-        $asterisco = [[true, 2], [false, 8], [true, 2], [false, 4], [true, 6], [false, 4], [true, 6], [false, 4], [true, 2]];
-        $letraA = [[true, 6], [false, 4], [true, 2], [false, 4], [true, 2], [false, 8], [true, 2], [false, 4], [true, 6]];
+        // * = nwnnwnwnn, A = wnnnnwnnw; estreito 3, largo 8, sem afinar a barra
+        // (22/12/2026: barra de 2 pontos saiu fraca na térmica), 3 entre caracteres.
+        $asterisco = [[true, 3], [false, 8], [true, 3], [false, 3], [true, 8], [false, 3], [true, 8], [false, 3], [true, 3]];
+        $letraA = [[true, 8], [false, 3], [true, 3], [false, 3], [true, 3], [false, 8], [true, 3], [false, 3], [true, 8]];
 
         $this->assertSame(
             [...$asterisco, [false, 3], ...$letraA, [false, 3], ...$asterisco],
@@ -32,15 +33,16 @@ class MagaluEtiquetaBarrasTest extends TestCase
         );
     }
 
-    public function test_code39_do_codigo_da_magalu_cabe_na_caixa_com_3_e_7(): void
+    public function test_code39_do_codigo_da_magalu_cabe_na_caixa_com_3_e_8(): void
     {
         $sequencia = Code39Termica::elementos('206196435-01');
 
         // 14 caracteres (com * e *) x 9 elementos + 13 espaços entre eles.
         $this->assertCount(14 * 9 + 13, $sequencia);
         $this->assertCount(70, array_filter($sequencia, fn ($e) => $e[0]));
-        // Cada caractere: 3 largos + 6 estreitos = 39 pontos, -1 da compensação (5 barras, 4 espaços).
-        $this->assertSame(14 * 38 + 13 * 3, array_sum(array_column($sequencia, 1)));
+        // Cada caractere: 3 largos + 6 estreitos = 42 pontos, sem compensação.
+        $this->assertSame(14 * 42 + 13 * 3, array_sum(array_column($sequencia, 1)));
+        $this->assertSame([3, 8], array_values(array_unique(array_column(array_filter($sequencia, fn ($e) => $e[0]), 1))));
         $this->assertLessThan(251.2, Code39Termica::alturaPt($sequencia));
     }
 
@@ -106,6 +108,21 @@ class MagaluEtiquetaBarrasTest extends TestCase
 
         // 1 retângulo branco cobrindo a imagem + 70 barras (14 caracteres x 5).
         $this->assertSame(71, preg_match_all('/\bre\s+f\b/', $conteudo));
+
+        // Barras pretas em pontos inteiros da térmica de 203 dpi (borda no
+        // meio de um ponto vira cinza na impressão): x, y, largura e altura.
+        preg_match_all('/([\d.]+) ([\d.]+) ([\d.]+) (-[\d.]+) re f/', $conteudo, $barras, PREG_SET_ORDER);
+        array_shift($barras);
+        $this->assertCount(70, $barras);
+
+        foreach ($barras as [, $x, $y, $largura, $altura]) {
+            foreach ([$x, $y, $largura, $altura] as $valor) {
+                $pontos = abs((float) $valor) / Code39Termica::PONTO_PT;
+                $this->assertEqualsWithDelta(round($pontos), $pontos, 0.05, "Fora do grid: {$valor}");
+            }
+
+            $this->assertContains((int) round(abs((float) $altura) / Code39Termica::PONTO_PT), [3, 8]);
+        }
     }
 
     public function test_sem_o_codigo_no_texto_a_etiqueta_so_e_recortada(): void

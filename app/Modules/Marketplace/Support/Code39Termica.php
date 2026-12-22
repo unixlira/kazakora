@@ -12,13 +12,25 @@ use setasign\Fpdi\Fpdi;
  * barras como imagem preta com máscara alfa. Na térmica a imagem é
  * reamostrada, as barras engordam e grudam, e o leitor do galpão não lê.
  * Aqui cada barra e cada espaço tem um número inteiro de pontos da
- * impressora (estreito 3, largo 7) e as barras saem 1 ponto mais finas e os
- * espaços 1 ponto mais largos, para compensar o ganho da cabeça térmica.
+ * impressora, começando num ponto inteiro da página.
+ *
+ * 22/12/2026 (pedidos #6349-#6352): com estreito 3 / largo 7 e as barras
+ * 1 ponto mais finas (2 e 6 pontos, 0,25 mm) o código saiu fraco na
+ * térmica do galpão, bem mais fino que o original da Magalu (~3,4 e ~10
+ * pontos), e as bordas caíam no meio de um ponto (cinza na reamostragem).
+ * Agora barra e espaço têm a mesma largura (estreito 3, largo 8, sem
+ * compensação) e o código começa alinhado ao grid de 203 dpi.
  */
 final class Code39Termica
 {
     /** 1 ponto da térmica de 203 dpi, em pt (1/72"). */
     public const PONTO_PT = 72 / 203;
+
+    /**
+     * Módulos tentados em ordem: [estreito, largo, ganho]. O primeiro que
+     * couber na caixa vence.
+     */
+    private const MODULOS = [[3, 8, 0], [3, 7, 0], [2, 5, 0]];
 
     /** n = estreito, w = largo; 9 elementos alternando barra/espaço, começando por barra. */
     private const TABELA = [
@@ -52,7 +64,7 @@ final class Code39Termica
      *
      * @return list<array{0: bool, 1: int}> [é barra?, largura em pontos]
      */
-    public static function elementos(string $texto, int $estreito = 3, int $largo = 7, int $ganho = 1): array
+    public static function elementos(string $texto, int $estreito = 3, int $largo = 8, int $ganho = 0): array
     {
         if (! self::codificavel($texto)) {
             throw new \InvalidArgumentException("Texto fora do Code39: {$texto}");
@@ -78,39 +90,47 @@ final class Code39Termica
     /**
      * Cobre a caixa (pt, a partir do topo da página) de branco e desenha o
      * código com as barras atravessando a largura da caixa e o código
-     * correndo na vertical, centralizado na altura. Usa 3/7 com compensação;
-     * se não couber, 2/5 sem compensação; se nem assim couber, não mexe.
+     * correndo na vertical, centralizado na altura. Tenta os MODULOS em
+     * ordem (3/8, 3/7, 2/5); se nenhum couber, não mexe. Topo, esquerda e
+     * direita das barras caem em pontos inteiros da térmica.
      *
      * @param  array{x: float, y: float, w: float, h: float}  $caixa
      */
     public static function desenharVertical(Fpdi $pdf, array $caixa, string $texto): bool
     {
-        $sequencia = self::elementos($texto);
+        $sequencia = null;
 
-        if (self::alturaPt($sequencia) > $caixa['h']) {
-            $sequencia = self::elementos($texto, 2, 5, 0);
+        foreach (self::MODULOS as [$estreito, $largo, $ganho]) {
+            $tentativa = self::elementos($texto, $estreito, $largo, $ganho);
+
+            if (self::alturaPt($tentativa) <= $caixa['h']) {
+                $sequencia = $tentativa;
+
+                break;
+            }
         }
 
-        $total = self::alturaPt($sequencia);
-
-        if ($total > $caixa['h']) {
+        if ($sequencia === null) {
             return false;
         }
 
+        $total = self::alturaPt($sequencia);
         $mm = 25.4 / 72;
         $pdf->SetFillColor(255, 255, 255);
         $pdf->Rect(($caixa['x'] - 2) * $mm, ($caixa['y'] - 2) * $mm, ($caixa['w'] + 4) * $mm, ($caixa['h'] + 4) * $mm, 'F');
         $pdf->SetFillColor(0, 0, 0);
 
-        $pontos = 0;
-        $topo = $caixa['y'] + ($caixa['h'] - $total) / 2;
+        $topo = (int) round(($caixa['y'] + ($caixa['h'] - $total) / 2) / self::PONTO_PT);
+        $esquerda = (int) round($caixa['x'] / self::PONTO_PT);
+        $largura = (int) round(($caixa['x'] + $caixa['w']) / self::PONTO_PT) - $esquerda;
+        $pontos = $topo;
 
-        foreach ($sequencia as [$barra, $largura]) {
+        foreach ($sequencia as [$barra, $tamanho]) {
             if ($barra) {
-                $pdf->Rect($caixa['x'] * $mm, ($topo + $pontos * self::PONTO_PT) * $mm, $caixa['w'] * $mm, $largura * self::PONTO_PT * $mm, 'F');
+                $pdf->Rect($esquerda * self::PONTO_PT * $mm, $pontos * self::PONTO_PT * $mm, $largura * self::PONTO_PT * $mm, $tamanho * self::PONTO_PT * $mm, 'F');
             }
 
-            $pontos += $largura;
+            $pontos += $tamanho;
         }
 
         return true;

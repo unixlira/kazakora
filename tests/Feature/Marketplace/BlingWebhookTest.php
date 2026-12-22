@@ -142,6 +142,42 @@ class BlingWebhookTest extends TestCase
     }
 
     /**
+     * Magalu pelo Bling (22/12/2026): o aviso de venda da loja Magalu
+     * chegava na hora e era descartado como "outra loja". Agora entra como
+     * Magalu e o job importa pela API direta, com o id da entrega que vem
+     * no numeroLoja. A nota não vem do Bling (quem emite é o KazaKora).
+     */
+    public function test_event_of_the_magalu_store_is_imported_as_magalu(): void
+    {
+        Queue::fake();
+        config(['services.bling.magalu_loja_id' => 206401010]);
+
+        $payload = $this->payload(['eventId' => 'evento-magalu-1']);
+        $payload['data']['numeroLoja'] = '2d7c3049-b69d-49e9-8f7c-8042ffe2f9a0';
+        $payload['data']['loja']['id'] = 206401010;
+
+        $this->postWebhook($payload)->assertOk()->assertJson(['status' => 'received']);
+
+        $this->assertDatabaseHas('channel_webhook_logs', ['channel' => MarketplaceAccount::CHANNEL_MAGALU, 'status' => ChannelWebhookLog::STATUS_RECEIVED]);
+
+        $job = null;
+        Queue::assertPushed(ProcessBlingOrderWebhook::class, function ($j) use (&$job) {
+            $job = $j;
+
+            return true;
+        });
+
+        $importer = \Mockery::mock(\App\Modules\Marketplace\Support\OrderImportService::class);
+        $importer->shouldReceive('import')->once()->with(MarketplaceAccount::CHANNEL_MAGALU, '2d7c3049-b69d-49e9-8f7c-8042ffe2f9a0')->andReturn(new \App\Modules\Checkout\Models\Order(['origin' => 'magalu']));
+        $invoices = $this->mock(\App\Services\Bling\BlingInvoiceImporter::class);
+        $invoices->shouldNotReceive('syncForOrder');
+
+        $job->handle($importer, app(\App\Services\Bling\BlingOrderService::class));
+
+        $this->assertDatabaseHas('channel_webhook_logs', ['channel' => MarketplaceAccount::CHANNEL_MAGALU, 'status' => ChannelWebhookLog::STATUS_PROCESSED]);
+    }
+
+    /**
      * O webhook dispara pra toda a conta Bling, não só pra loja do TikTok
      * Shop. Descartar com 2xx, senão o Bling retenta por 3 dias um evento
      * que nunca vamos querer.

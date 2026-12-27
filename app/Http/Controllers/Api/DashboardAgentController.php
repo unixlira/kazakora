@@ -322,6 +322,14 @@ class DashboardAgentController extends Controller
             ->whereIn('status', self::PAID_STATUSES)
             ->sum(DB::raw(ContributionMargin::receitaSql()));
 
+        // Pedidos do mês (Lira, 27/12): os mesmos pedidos que entram no
+        // faturamento do mês (venda efetiva e pagos/enviados/concluídos),
+        // sem cancelado, devolução de compra nem amostra.
+        $ordersMonth = (int) Order::query()->vendaEfetiva()
+            ->vendidoEntre($monthStart)
+            ->whereIn('status', self::PAID_STATUSES)
+            ->count();
+
         $revenueMonthPrev = (float) Order::query()->vendaEfetiva()
             ->vendidoEntre($prevMonthStart, $prevMonthToDate, ateInclusivo: true)
             ->whereIn('status', self::PAID_STATUSES)
@@ -461,6 +469,7 @@ class DashboardAgentController extends Controller
             'net_profit_today_ecommerces' => (float) ($gruposHoje[GruposDeCanais::ECOMMERCES]['total']['lucro'] ?? 0),
             'contribution_margin_today' => $margemHoje,
             'revenue_month' => $revenueMonth,
+            'orders_month' => $ordersMonth,
             'revenue_month_variation_pct' => $this->variationPct($revenueMonth, $revenueMonthPrev),
             'revenue_today_variation_pct' => $this->variationPct($revenueToday, $revenueYesterday),
             'sales_today_variation_pct' => $this->variationPct($salesToday, $salesYesterday),

@@ -143,6 +143,10 @@ class DashboardAgentControllerTest extends TestCase
             // 1 cancelado + 1 devolvido (Payment estornado) neste mês —
             // card "Cancelamentos e devoluções do mês" do KoraSync v2.0.
             'cancellations_and_returns_month' => 2,
+            // Pedidos do mês = mesma base do faturamento do mês (pago,
+            // concluído e o pago com estorno no gateway ainda sem
+            // estornado_em); cancelado e aguardando pagamento ficam de fora.
+            'orders_month' => 3,
             'packed_today' => 0,
             'shipped_today' => 0,
         ]);

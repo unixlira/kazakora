@@ -1,5 +1,6 @@
 <script setup>
 import { usePermissions } from '@/Shared/usePermissions';
+import BarraDeReacoes from './BarraDeReacoes.vue';
 import { Head } from '@inertiajs/vue3';
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import {
@@ -288,6 +289,50 @@ function juntarMensagens(novas) {
     }
     if (adicionadas.length) mensagens.value.sort((a, b) => a.id - b.id);
     return adicionadas;
+}
+
+// ---------- Reações (pedido do Lira 28/12/2026) ----------
+// Toque longo no balão abre a barra de emojis; tocar no mesmo emoji tira.
+
+const reacaoAberta = ref(null);
+let toqueTimer = null;
+
+function podeReagir(m) {
+    return Boolean(m?.canReact) && podeEnviar.value;
+}
+
+function abrirReacao(m) {
+    if (!podeReagir(m)) return;
+    reacaoAberta.value = m.id;
+}
+
+function toqueInicio(m) {
+    clearTimeout(toqueTimer);
+    toqueTimer = setTimeout(() => {
+        abrirReacao(m);
+        navigator.vibrate?.(15);
+    }, 450);
+}
+
+function toqueFim() {
+    clearTimeout(toqueTimer);
+}
+
+async function reagir(m, emoji) {
+    reacaoAberta.value = null;
+    const conversa = ativaId.value;
+    if (!conversa) return;
+    const novo = m.myReaction === emoji ? '' : emoji;
+    const antes = { ...m };
+    juntarMensagens([{ ...m, myReaction: novo || null, reactions: [m.customerReaction, novo].filter(Boolean) }]);
+
+    try {
+        const dados = await request(`${props.appConfig.api}/${conversa}/mensagens/${m.id}/reacao`, { method: 'POST', body: { emoji: novo } });
+        if (ativaId.value === conversa) juntarMensagens([dados.message]);
+    } catch (e) {
+        if (ativaId.value === conversa) juntarMensagens([antes]);
+        erro.value = e.message || 'Não foi possível reagir.';
+    }
 }
 
 // ---------- Tempo real (mesmo polling da tela de Conversas) ----------
@@ -1069,9 +1114,22 @@ onBeforeUnmount(() => {
                             <span class="kz-sistema">{{ item.rotulo }}</span>
                         </div>
                         <div v-else class="flex" :class="[item.m.direction === 'outbound' ? 'justify-end' : 'justify-start', item.primeira ? 'mt-2.5' : 'mt-[2px]']">
-                            <div class="flex min-w-0 max-w-[86%] flex-col">
+                            <div class="relative flex min-w-0 max-w-[86%] flex-col">
+                                <BarraDeReacoes
+                                    v-if="reacaoAberta === item.m.id"
+                                    :atual="item.m.myReaction"
+                                    :lado="item.m.direction === 'outbound' ? 'out' : 'in'"
+                                    @escolher="reagir(item.m, $event)"
+                                    @fechar="reacaoAberta = null"
+                                />
                                 <div
                                     class="kz-balao"
+                                    @contextmenu="podeReagir(item.m) && ($event.preventDefault(), abrirReacao(item.m))"
+                                    @touchstart.passive="podeReagir(item.m) && toqueInicio(item.m)"
+                                    @touchmove.passive="toqueFim"
+                                    @touchend="toqueFim"
+                                    @touchcancel="toqueFim"
+                                    @dblclick="abrirReacao(item.m)"
                                     :class="[
                                         item.m.direction === 'outbound' ? 'kz-balao-sai' : 'kz-balao-entra',
                                         item.primeira && (item.m.direction === 'outbound' ? 'rounded-tr-none' : 'rounded-tl-none'),
@@ -1126,7 +1184,7 @@ onBeforeUnmount(() => {
                                         </button>
                                     </span>
 
-                                    <span v-if="item.m.reactions?.length" class="kz-reacao" :class="item.m.direction === 'outbound' ? 'right-2' : 'left-2'">{{ item.m.reactions.join('') }}</span>
+                                    <button v-if="item.m.reactions?.length" type="button" class="kz-reacao" :class="item.m.direction === 'outbound' ? 'right-2' : 'left-2'" :aria-label="'Reações: ' + item.m.reactions.join(' ')" @click="abrirReacao(item.m)">{{ item.m.reactions.join('') }}</button>
                                 </div>
                                 <div v-if="item.m.template_render?.botoes?.length" class="mt-[2px] flex flex-col gap-[2px]">
                                     <span v-for="(botao, i) in item.m.template_render.botoes" :key="i" class="kz-botao-modelo" :class="item.m.direction === 'outbound' ? 'kz-balao-sai' : 'kz-balao-entra'">{{ botao.texto }}</span>

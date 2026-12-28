@@ -45,6 +45,24 @@ class WhatsAppCloudApiClient
     }
 
     /**
+     * Reação (👍 ❤️ ...) numa mensagem da conversa, como no WhatsApp.
+     * Emoji vazio tira a reação que mandamos antes.
+     */
+    public function sendReaction(string $to, string $messageId, string $emoji): array
+    {
+        return $this->postMessage([
+            'messaging_product' => 'whatsapp',
+            'recipient_type' => 'individual',
+            'to' => $to,
+            'type' => 'reaction',
+            'reaction' => [
+                'message_id' => $messageId,
+                'emoji' => $emoji,
+            ],
+        ]);
+    }
+
+    /**
      * @param  list<string>  $bodyParams  valores de {{1}}, {{2}}... do corpo
      * @param  array<int, string>  $urlButtonParams  índice do botão => sufixo da URL dinâmica
      * @param  array<int, string>  $quickReplyPayloads  índice do botão de resposta rápida => payload que volta no webhook

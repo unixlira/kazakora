@@ -321,6 +321,40 @@ class WhatsAppInboxController extends Controller
     }
 
     /**
+     * Reagir a uma mensagem com emoji, como no WhatsApp (pedido do Lira
+     * 28/12/2026). Mesmo emoji de novo ou emoji vazio = tirar a reação.
+     * Devolve a mensagem reagida já com o selo novo.
+     */
+    public function react(Request $request, WhatsAppConversation $conversation, WhatsAppMessage $message, WhatsAppOutbox $outbox): JsonResponse
+    {
+        abort_unless($message->conversation_id === $conversation->id, 404);
+
+        $validated = $request->validate([
+            'emoji' => ['present', 'nullable', 'string', 'max:32'],
+        ]);
+        $emoji = trim((string) ($validated['emoji'] ?? ''));
+
+        // Emoji é texto curto sem letra/número (sem regex de Unicode: PCRE 10.39 do servidor).
+        if (mb_strlen($emoji) > 10 || strpbrk($emoji, 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789<>&"\'') !== false) {
+            return response()->json(['message' => 'Escolha um emoji.'], 422);
+        }
+
+        if ($message->type === 'reaction' || ! in_array($message->direction, ['inbound', 'outbound'], true)) {
+            return response()->json(['message' => 'Não dá para reagir a esta mensagem.'], 422);
+        }
+
+        try {
+            $outbox->sendReaction($conversation, $message, $emoji, $request->user()->name, $request->user()->id);
+        } catch (Throwable $exception) {
+            return response()->json(['message' => $exception->getMessage()], 422);
+        }
+
+        return response()->json([
+            'message' => $this->messagePayload($message->fresh(), $this->reacoes($conversation->id), $conversation->loja),
+        ]);
+    }
+
+    /**
      * Nota de voz gravada na tela (`gravacao`) ou arquivo anexado (clipe).
      * Limites da Meta: imagem 5 MB, áudio e vídeo 16 MB, documento 100 MB
      * (aqui 60 MB, abaixo do client_max_body_size de 64M do nginx).
@@ -622,6 +656,7 @@ class WhatsAppInboxController extends Controller
         return WhatsAppMessage::query()
             ->select('status')
             ->whereIn('direction', ['inbound', 'outbound'])
+            ->where('type', '!=', 'reaction')
             ->orderByDesc('id')
             ->limit(1);
     }
@@ -666,10 +701,11 @@ class WhatsAppInboxController extends Controller
     }
 
     /**
-     * Reações do cliente por wa_message_id da mensagem reagida. Vale a última
-     * de cada pessoa; emoji vazio = reação removida.
+     * Reações por wa_message_id da mensagem reagida: a do cliente (inbound) e
+     * a nossa (outbound). Vale a última de cada lado; emoji vazio = removida.
+     * A nossa que a Meta recusou não conta.
      *
-     * @return array<string, list<string>>
+     * @return array<string, array<string, string>>
      */
     private function reacoes(int $conversationId): array
     {
@@ -677,6 +713,7 @@ class WhatsAppInboxController extends Controller
         WhatsAppMessage::query()
             ->where('conversation_id', $conversationId)
             ->where('type', 'reaction')
+            ->whereNotIn('status', ['failed', 'pending', 'draft_no_token'])
             ->orderBy('id')
             ->get(['direction', 'payload'])
             ->each(function (WhatsAppMessage $r) use (&$porAlvo) {
@@ -686,7 +723,7 @@ class WhatsAppInboxController extends Controller
                 }
             });
 
-        return array_map(fn ($emojis) => array_values(array_filter($emojis, 'filled')), $porAlvo);
+        return $porAlvo;
     }
 
     /**
@@ -746,7 +783,7 @@ class WhatsAppInboxController extends Controller
         }
     }
 
-    /** @param  array<string, list<string>>  $reacoes */
+    /** @param  array<string, array<string, string>>  $reacoes */
     private function messagePayload(WhatsAppMessage $m, array $reacoes = [], ?string $loja = null): array
     {
         $payload = $m->payload ?? [];
@@ -765,7 +802,14 @@ class WhatsAppInboxController extends Controller
             'fileName' => $payload['document']['filename'] ?? null,
             'transcription' => $payload['transcription'] ?? null,
             'error' => $m->status === 'failed' ? ($payload['error'] ?? null) : null,
-            'reactions' => $reacoes[$m->wa_message_id] ?? [],
+            // Selo embaixo do balão: a do cliente primeiro, depois a nossa.
+            'reactions' => array_values(array_filter([
+                $reacoes[$m->wa_message_id]['inbound'] ?? '',
+                $reacoes[$m->wa_message_id]['outbound'] ?? '',
+            ], 'filled')),
+            'customerReaction' => ($reacoes[$m->wa_message_id]['inbound'] ?? '') ?: null,
+            'myReaction' => ($reacoes[$m->wa_message_id]['outbound'] ?? '') ?: null,
+            'canReact' => filled($m->wa_message_id) && $m->status !== 'failed',
         ];
     }
 }

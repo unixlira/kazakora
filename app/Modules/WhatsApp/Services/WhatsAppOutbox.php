@@ -8,6 +8,7 @@ use App\Modules\WhatsApp\Support\WhatsAppSettings;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -70,6 +71,77 @@ class WhatsAppOutbox
         }
 
         return $message;
+    }
+
+    /**
+     * Reação do atendente numa mensagem (pedido do Lira 28/12/2026): fica
+     * gravada como mensagem "reaction" (igual à do cliente) e vira selo na
+     * mensagem reagida. Não entra na prévia da lista nem tira a Manuela.
+     * Emoji vazio = tirar a reação. Sem credencial ou Meta recusou: exceção
+     * com o motivo, pra tela desfazer o selo.
+     */
+    public function sendReaction(
+        WhatsAppConversation $conversation,
+        WhatsAppMessage $alvo,
+        string $emoji,
+        string $sentBy,
+        ?int $userId = null,
+    ): WhatsAppMessage {
+        if (! filled($alvo->wa_message_id)) {
+            throw new RuntimeException('Esta mensagem ainda não chegou no WhatsApp; não dá para reagir.');
+        }
+
+        if (! $this->settings->isReadyToSend($conversation->loja)) {
+            throw new RuntimeException('WhatsApp sem credencial no servidor: a reação não foi enviada.');
+        }
+
+        $reaction = ['message_id' => $alvo->wa_message_id, 'emoji' => $emoji];
+
+        $message = WhatsAppMessage::query()->create([
+            'conversation_id' => $conversation->id,
+            'direction' => 'outbound',
+            'type' => 'reaction',
+            'body' => $emoji !== '' ? $emoji : null,
+            'status' => 'pending',
+            'sent_by' => $sentBy,
+            'user_id' => $userId,
+            'payload' => ['reaction' => $reaction],
+            'sent_at' => now(),
+        ]);
+
+        try {
+            $response = $this->client->paraLoja($conversation->loja)->sendReaction($conversation->wa_id, $alvo->wa_message_id, $emoji);
+        } catch (Throwable $exception) {
+            Log::warning('whatsapp_reaction_failed', ['conversation_id' => $conversation->id, 'message_id' => $alvo->id, 'error' => $exception->getMessage()]);
+            $message->update(['status' => 'failed', 'payload' => ['reaction' => $reaction, 'error' => $exception->getMessage()]]);
+
+            throw new RuntimeException(self::motivoMeta($exception->getMessage()), 0, $exception);
+        }
+
+        $message->update([
+            'wa_message_id' => $response['messages'][0]['id'] ?? null,
+            'status' => 'sent',
+            'payload' => ['reaction' => $reaction, 'meta_response' => $response],
+        ]);
+
+        // A tela (polling por updated_at) busca a mensagem reagida de novo com o selo.
+        $alvo->touch();
+
+        return $message;
+    }
+
+    /** Motivo curto da Meta ("Re-engagement message"...) em vez do JSON inteiro. */
+    private static function motivoMeta(string $erro): string
+    {
+        $json = json_decode((string) Str::after($erro, 'Falha ao enviar WhatsApp: '), true);
+        $detalhe = $json['error']['error_data']['details'] ?? $json['error']['message'] ?? null;
+        $codigo = $json['error']['code'] ?? null;
+
+        if ((int) $codigo === 131047) {
+            return 'Passou de 24 h da última mensagem do cliente: a Meta não deixa reagir.';
+        }
+
+        return 'A Meta recusou a reação'.($detalhe ? ': '.mb_strimwidth((string) $detalhe, 0, 200, '…') : '.');
     }
 
     /**

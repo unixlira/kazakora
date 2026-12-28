@@ -37,6 +37,7 @@ Route::prefix('kora-zap')->name('kora-zap.')->group(function () {
         Route::middleware('permission:pedidos.edit')->group(function () {
             Route::post('conversas/nova', [WhatsAppInboxController::class, 'iniciar']);
             Route::post('conversas/{conversation}/mensagens', [WhatsAppInboxController::class, 'send'])->whereNumber('conversation');
+            Route::post('conversas/{conversation}/mensagens/{message}/reacao', [WhatsAppInboxController::class, 'react'])->whereNumber(['conversation', 'message'])->middleware('throttle:60,1');
             Route::post('conversas/{conversation}/midia', [WhatsAppInboxController::class, 'sendMedia'])->whereNumber('conversation');
             Route::get('conversas/{conversation}/modelos', [WhatsAppInboxController::class, 'modelos'])->whereNumber('conversation');
             Route::post('conversas/{conversation}/modelo', [WhatsAppInboxController::class, 'sendTemplate'])->whereNumber('conversation');

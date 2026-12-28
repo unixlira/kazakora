@@ -1,5 +1,6 @@
 <script setup>
 import StatusBadge from '@/Shared/Components/DataTable/StatusBadge.vue';
+import BarraDeReacoes from './BarraDeReacoes.vue';
 import { useDarkMode } from '@/Shared/useDarkMode';
 import { usePermissions } from '@/Shared/usePermissions';
 import { Head, Link, usePage } from '@inertiajs/vue3';
@@ -743,6 +744,55 @@ async function toggleResolved() {
     }
 }
 
+// Reagir a uma mensagem (pedido do Lira 28/12/2026): passar o mouse no balão
+// mostra o 🙂 ao lado; clique direito ou toque longo também abrem a barra.
+const reacaoAberta = ref(null);
+let toqueTimer = null;
+
+function podeReagir(message) {
+    return Boolean(message?.canReact) && can('pedidos.edit');
+}
+
+function abrirReacao(message) {
+    if (!podeReagir(message)) return;
+    emojiOpen.value = false;
+    reacaoAberta.value = message.id;
+}
+
+function toqueInicio(message) {
+    clearTimeout(toqueTimer);
+    toqueTimer = setTimeout(() => {
+        abrirReacao(message);
+        navigator.vibrate?.(15);
+    }, 450);
+}
+
+function toqueFim() {
+    clearTimeout(toqueTimer);
+}
+
+function comReacao(message, emoji) {
+    return { ...message, myReaction: emoji || null, reactions: [message.customerReaction, emoji].filter(Boolean) };
+}
+
+async function reagir(message, emoji) {
+    reacaoAberta.value = null;
+    const conversa = activeId.value;
+    if (!conversa) return;
+    // Mesmo emoji de novo = tirar a reação, como no WhatsApp.
+    const novo = message.myReaction === emoji ? '' : emoji;
+    const antes = { ...message };
+    mergeMessages([comReacao(message, novo)]);
+
+    try {
+        const data = await request(`/admin/whatsapp/conversas/${conversa}/mensagens/${message.id}/reacao`, { method: 'POST', body: { emoji: novo } });
+        if (activeId.value === conversa) mergeMessages([data.message]);
+    } catch (error) {
+        if (activeId.value === conversa) mergeMessages([antes]);
+        actionError.value = error.message || 'Não foi possível reagir.';
+    }
+}
+
 function insertEmoji(emoji) {
     const el = composer.value;
     const start = el?.selectionStart ?? draft.value.length;
@@ -1189,9 +1239,22 @@ function formatDate(iso) {
                                 :class="[item.message.direction === 'outbound' ? 'justify-end' : 'justify-start', item.first ? 'mt-3' : 'mt-[2px]']"
                             >
                                 <!-- Balão + botões do modelo logo abaixo, da mesma largura (igual ao WhatsApp) -->
-                                <div class="flex min-w-0 max-w-[85%] flex-col sm:max-w-[65%]" :class="item.message.template_render ? 'w-[346px]' : ''">
+                                <div class="group/msg relative flex min-w-0 max-w-[85%] flex-col sm:max-w-[65%]" :class="item.message.template_render ? 'w-[346px]' : ''">
+                                <BarraDeReacoes
+                                    v-if="reacaoAberta === item.message.id"
+                                    :atual="item.message.myReaction"
+                                    :emojis="EMOJIS"
+                                    :lado="item.message.direction === 'outbound' ? 'out' : 'in'"
+                                    @escolher="reagir(item.message, $event)"
+                                    @fechar="reacaoAberta = null"
+                                />
                                 <div
                                     class="wa-bubble relative"
+                                    @contextmenu="podeReagir(item.message) && ($event.preventDefault(), abrirReacao(item.message))"
+                                    @touchstart.passive="podeReagir(item.message) && toqueInicio(item.message)"
+                                    @touchmove.passive="toqueFim"
+                                    @touchend="toqueFim"
+                                    @touchcancel="toqueFim"
                                     :class="[
                                         item.message.direction === 'outbound' ? 'wa-bubble-out' : 'wa-bubble-in',
                                         item.first && (item.message.direction === 'outbound' ? 'rounded-tr-none' : 'rounded-tl-none'),
@@ -1252,13 +1315,26 @@ function formatDate(iso) {
                                         </span>
                                     </span>
 
-                                    <!-- Reação do cliente, como no WhatsApp: selo no canto de baixo -->
-                                    <span
+                                    <!-- Reações (do cliente e a nossa), como no WhatsApp: selo no canto de baixo -->
+                                    <button
                                         v-if="item.message.reactions?.length"
+                                        type="button"
                                         class="wa-reaction absolute -bottom-[18px]"
                                         :class="item.message.direction === 'outbound' ? 'right-2' : 'left-2'"
-                                        :title="'Reação do cliente: ' + item.message.reactions.join(' ')"
-                                    >{{ item.message.reactions.join('') }}</span>
+                                        :title="[item.message.customerReaction && 'Cliente: ' + item.message.customerReaction, item.message.myReaction && 'Nossa: ' + item.message.myReaction + ' (clique para trocar ou tirar)'].filter(Boolean).join(' · ')"
+                                        @click="abrirReacao(item.message)"
+                                    >{{ item.message.reactions.join('') }}</button>
+
+                                    <!-- Botão de reagir ao passar o mouse (fica do lado de fora do balão) -->
+                                    <button
+                                        v-if="podeReagir(item.message)"
+                                        type="button"
+                                        class="wa-react-btn absolute top-1/2 hidden -translate-y-1/2 opacity-0 transition-opacity focus:opacity-100 group-hover/msg:opacity-100 sm:inline-flex"
+                                        :class="item.message.direction === 'outbound' ? '-left-10' : '-right-10'"
+                                        title="Reagir"
+                                        aria-label="Reagir à mensagem"
+                                        @click.stop="abrirReacao(item.message)"
+                                    >🙂</button>
                                 </div>
                                 <div v-if="item.message.template_render?.botoes?.length" class="mt-[2px] flex flex-col gap-[2px]">
                                     <component
@@ -1700,6 +1776,8 @@ function formatDate(iso) {
     pointer-events: none;
 }
 .wa-story-lg::before { inset: -9px; padding: 5px; }
+.wa-react-btn { height: 30px; width: 30px; align-items: center; justify-content: center; border-radius: 9999px; background: var(--wa-panel, #fff); box-shadow: 0 1px 2px rgba(11, 20, 26, 0.18); font-size: 16px; line-height: 1; }
+.wa-reaction { cursor: pointer; }
 .wa-reaction { display: inline-flex; align-items: center; height: 24px; padding: 0 6px; border-radius: 9999px; background: var(--wa-panel, #fff); box-shadow: 0 1px 2px rgba(11, 20, 26, 0.18); font-size: 15px; line-height: 1; }
 .wa-unread { display: inline-flex; min-width: 20px; height: 20px; align-items: center; justify-content: center; border-radius: 9999px; background: var(--wa-unread); padding: 0 6px; font-size: 12px; font-weight: 600; color: #fff; }
 .wa-muted { color: var(--wa-muted); }

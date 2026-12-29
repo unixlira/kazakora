@@ -56,6 +56,8 @@ return [
         'public_key' => env('MERCADOPAGO_PUBLIC_KEY'),
         'webhook_secret' => env('MERCADOPAGO_WEBHOOK_SECRET'),
         'api_base_url' => env('MERCADOPAGO_API_BASE_URL', 'https://api.mercadopago.com'),
+        // Nome que aparece na fatura do cartão (máx. ~10 visíveis no emissor).
+        'statement_descriptor' => env('MERCADOPAGO_STATEMENT_DESCRIPTOR', 'KAZAKORA'),
         // Modo teste do CHECKOUT (pedido 2026-10-10): com MERCADOPAGO_MODO_TESTE=true
         // e as credenciais de teste preenchidas, Pix e cartão da loja usam a
         // conta de teste (sandbox). O token real acima continua valendo para

@@ -3,6 +3,7 @@
 namespace Tests\Feature\Magalu;
 
 use App\Modules\Checkout\Models\Order;
+use App\Modules\Checkout\Support\CancelamentoDoPedido;
 use App\Modules\Marketplace\Models\MarketplaceAccount;
 use App\Modules\Marketplace\Support\OrderImportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -77,8 +78,55 @@ class SyncMagaluOrdersTest extends TestCase
 
         $import = $this->mock(OrderImportService::class);
         $import->shouldReceive('import')->once()->with('magalu', 'uuid-cancelada-aberta', true)->andReturnNull();
+        $cancelamento = $this->mock(CancelamentoDoPedido::class);
+        $cancelamento->shouldReceive('cancelar')->once()->andReturn(['ok' => true, 'erro' => null, 'avisos' => []]);
 
         $this->artisan('orders:sync-magalu')->assertSuccessful();
+    }
+
+    /**
+     * 29/12/2026: #6349–#6352 (comprados 18–21/12) foram cancelados pela
+     * Magalu e seguiram pagos no KoraSync: a janela de 7 dias não os via e a
+     * releitura pela API dava 403. Agora a janela recua até o pedido aberto
+     * mais antigo e, se a releitura falhar, cancela pelo fluxo do admin.
+     */
+    public function test_cancelado_na_magalu_fora_da_janela_e_com_api_bloqueada_e_cancelado_no_kz(): void
+    {
+        $this->travelTo('2026-12-29 15:00:00');
+        MarketplaceAccount::query()->where('channel', 'magalu')->update(['token_expires_at' => now()->addHour()]);
+        $velho = $this->pedidoLocal('1596570117865318');
+        $velho->forceFill(['created_at' => '2026-12-20 17:26:41'])->save();
+
+        $this->fakeLista([
+            $this->entrega('uuid-velha-cancelada', '1596570117865318', 'cancelled', '2026-12-20T20:26:41Z'),
+            $this->entrega('uuid-velha-aprovada', '999', 'approved', '2026-12-19T10:00:00Z'),
+        ]);
+
+        $import = $this->mock(OrderImportService::class);
+        $import->shouldReceive('import')->once()->with('magalu', 'uuid-velha-cancelada', true)->andThrow(new RuntimeException('HTTP 403 Akamai'));
+        $import->shouldNotReceive('import')->with('magalu', 'uuid-velha-aprovada', true);
+
+        $this->artisan('orders:sync-magalu --dias=7')->assertSuccessful();
+
+        $this->assertSame(Order::STATUS_CANCELLED, $velho->fresh()->status);
+        $this->assertStringContainsString('Magalu', (string) $velho->fresh()->motivo_cancelamento);
+    }
+
+    public function test_lista_pode_vir_de_arquivo_quando_a_vps_esta_bloqueada(): void
+    {
+        Http::preventStrayRequests();
+        Http::fake(['https://api.magalu.com/*' => Http::response('bloqueado', 403)]);
+        $pedido = $this->pedidoLocal('1596870117980487');
+        $arquivo = tempnam(sys_get_temp_dir(), 'mgl');
+        file_put_contents($arquivo, json_encode(['results' => [$this->entrega('uuid-arquivo', '1596870117980487', 'cancelled')]]));
+
+        $import = $this->mock(OrderImportService::class);
+        $import->shouldReceive('import')->once()->andThrow(new RuntimeException('HTTP 403'));
+
+        $this->artisan('orders:sync-magalu', ['--entregas' => $arquivo])->assertSuccessful();
+
+        $this->assertSame(Order::STATUS_CANCELLED, $pedido->fresh()->status);
+        @unlink($arquivo);
     }
 
     /** Fluxo real: entrega cancelada na Magalu cancela o pedido e dispara o cancelamento da NF-e. */

@@ -4,6 +4,7 @@ namespace App\Console\Commands;
 
 use App\Models\User;
 use App\Modules\Checkout\Models\Order;
+use App\Modules\Checkout\Support\CancelamentoDoPedido;
 use App\Modules\Marketplace\Models\MarketplaceAccount;
 use App\Modules\Marketplace\Support\AlertaVendaNaoImportada;
 use App\Modules\Marketplace\Support\OrderImportService;
@@ -30,6 +31,21 @@ use Throwable;
  * Cancelada que nunca entrou ou ainda sem pagamento é ignorada.
  * Falha de importação (ou da própria listagem, ex.: token caído)
  * vai para o mesmo alerta da Shopee/ML (AlertaVendaNaoImportada + e-mail).
+ *
+ * 29/12/2026 (Lira, bravo: "se estão cancelados na Magalu, por que ainda
+ * aparecem no KoraSync?"): os 5 pedidos abertos (#5919, #6349–#6352) foram
+ * cancelados pela Magalu e seguiram "pagos" na fila de separação. Três falhas:
+ *  1. A janela de 7 dias pela data da COMPRA não enxergava o cancelamento de
+ *     pedido comprado antes disso (a Magalu cancela por atraso de despacho
+ *     dias depois). Agora a janela recua até o pedido Magalu aberto mais
+ *     antigo do admin (no máximo JANELA_MAX_DIAS).
+ *  2. O cancelamento relia a entrega pela API; com a API fora (403 Akamai na
+ *     VPS desde 28/12 19h50) nada era cancelado. Agora, se a releitura falhar
+ *     ou não cancelar, o pedido é cancelado pelo mesmo fluxo do botão
+ *     "Cancelar pedido" do admin (CancelamentoDoPedido: estoque, nota < 24h).
+ *  3. Com a VPS bloqueada, a lista pode vir de fora: --entregas=arquivo.json
+ *     (a varredura de casa, homer/ferramentas/magalu-token/pedidos.py, lê a
+ *     API da Magalu e manda a lista para cá a cada 10 min).
  */
 class SyncMagaluOrders extends Command
 {
@@ -42,15 +58,19 @@ class SyncMagaluOrders extends Command
 
     private const MAX_PAGINAS = 20;
 
+    /** Até onde a janela recua para achar cancelamento de pedido aberto. */
+    public const JANELA_MAX_DIAS = 60;
+
     protected $signature = 'orders:sync-magalu
         {--dias=7 : Janela em dias pela data da compra}
         {--desde= : Data inicial (Y-m-d); tem prioridade sobre --dias}
         {--ate= : Data final (Y-m-d), padrão: agora}
+        {--entregas= : Arquivo JSON com a lista de entregas já lida da API (varredura de casa, quando a VPS está bloqueada)}
         {--simular : Só lista o que entraria, não importa nada}';
 
     protected $description = 'Importa as vendas aprovadas da Magalu que ainda não estão no admin';
 
-    public function handle(MagaluClient $magalu, OrderImportService $importer): int
+    public function handle(MagaluClient $magalu, OrderImportService $importer, CancelamentoDoPedido $cancelamento): int
     {
         $account = MarketplaceAccount::query()->where('channel', MarketplaceAccount::CHANNEL_MAGALU)->first();
 
@@ -65,9 +85,12 @@ class SyncMagaluOrders extends Command
             : now()->subDays(max(1, (int) $this->option('dias')))->startOfDay();
         $to = $this->option('ate') ? Carbon::parse($this->option('ate'))->endOfDay() : now();
         $janela = $from->toDateString().' a '.$to->toDateString();
+        $desdeCancelamento = $this->inicioParaCancelamentos($from);
 
         try {
-            $entregas = $this->entregas($magalu, $from, $to);
+            $entregas = $this->option('entregas')
+                ? $this->entregasDoArquivo((string) $this->option('entregas'), $desdeCancelamento, $to)
+                : $this->entregas($magalu, $desdeCancelamento, $to);
         } catch (Throwable $exception) {
             $this->error('Falha ao listar entregas da Magalu: '.$exception->getMessage());
             $this->avisar([['sn' => 'listagem de pedidos', 'message' => $exception->getMessage()]], [], $janela);
@@ -88,6 +111,11 @@ class SyncMagaluOrders extends Command
                 continue;
             }
 
+            // A janela recuou só para achar cancelamento: venda nova continua
+            // entrando só pela janela pedida (--dias/--desde).
+            $comprado = isset($e['purchased_at']) ? Carbon::parse($e['purchased_at']) : null;
+            $dentroDaJanela = ! $comprado || $comprado->gte($from);
+
             $local = Order::query()->where('origin', MarketplaceAccount::CHANNEL_MAGALU)->where('external_order_id', $codigo)->first();
 
             // Regra do Lira 22/12: cancelou na Magalu, cancela no KZ e a nota
@@ -95,13 +123,13 @@ class SyncMagaluOrders extends Command
             // passada a janela de 24h, devolucoes:vendas-canceladas emite a devolução).
             if (in_array($status, self::STATUS_CANCELADA, true)) {
                 if ($local && $local->status !== Order::STATUS_CANCELLED) {
-                    $this->cancelar($importer, $e, $local, $falhas);
+                    $this->cancelar($importer, $cancelamento, $e, $local, $falhas);
                 }
 
                 continue;
             }
 
-            if (! in_array($status, self::STATUS_IMPORTAR, true)) {
+            if (! $dentroDaJanela || ! in_array($status, self::STATUS_IMPORTAR, true)) {
                 continue;
             }
 
@@ -140,7 +168,7 @@ class SyncMagaluOrders extends Command
      * @param  array<string, mixed>  $e
      * @param  list<array{sn: string, message: string}>  $falhas
      */
-    private function cancelar(OrderImportService $importer, array $e, Order $local, array &$falhas): void
+    private function cancelar(OrderImportService $importer, CancelamentoDoPedido $cancelamento, array $e, Order $local, array &$falhas): void
     {
         $codigo = (string) $e['order']['code'];
 
@@ -150,13 +178,85 @@ class SyncMagaluOrders extends Command
             return;
         }
 
+        // 1º caminho: reler a entrega (cai no syncStatus, que também dispara o
+        // CancelarNotaDoPedidoCanceladoJob). Precisa da API da Magalu.
+        $erroDaReleitura = null;
         try {
             $importer->import(MarketplaceAccount::CHANNEL_MAGALU, (string) $e['id'], viaVarredura: true);
+        } catch (Throwable $exception) {
+            $erroDaReleitura = $exception->getMessage();
+        }
+
+        if ($local->fresh()?->status === Order::STATUS_CANCELLED) {
             $this->info("LU-{$codigo} cancelado na Magalu: pedido #{$local->id} cancelado.");
+
+            return;
+        }
+
+        // 2º caminho (29/12): a lista já diz "cancelled"; cancela pelo fluxo do
+        // botão do admin, sem depender da API (estoque volta, nota < 24h é
+        // cancelada; passada a janela, devolucoes:vendas-canceladas cuida).
+        try {
+            $resultado = $cancelamento->cancelar($local->fresh(), 'Cancelado pela Magalu (varredura orders:sync-magalu)', null);
+            $this->info("LU-{$codigo} cancelado na Magalu: pedido #{$local->id} cancelado pelo fluxo do admin"
+                .($erroDaReleitura ? ' (releitura falhou: '.mb_substr($erroDaReleitura, 0, 80).')' : '').'.');
+            Log::warning('magalu.sync.cancelado_sem_releitura', ['pedido' => $local->id, 'codigo' => $codigo, 'erro_releitura' => $erroDaReleitura ? mb_substr($erroDaReleitura, 0, 300) : null, 'avisos' => $resultado['avisos'] ?? []]);
         } catch (Throwable $exception) {
             $falhas[] = ['sn' => 'LU-'.$codigo, 'message' => 'cancelamento: '.$exception->getMessage()];
             $this->warn("LU-{$codigo} (cancelamento): {$exception->getMessage()}");
         }
+    }
+
+    /**
+     * Início da leitura: recua até o pedido Magalu aberto mais antigo do
+     * admin (cancelamento chega dias depois da compra), limitado a
+     * JANELA_MAX_DIAS.
+     */
+    private function inicioParaCancelamentos(Carbon $from): Carbon
+    {
+        $limite = now()->subDays(self::JANELA_MAX_DIAS)->startOfDay();
+
+        $maisAntigo = Order::query()
+            ->where('origin', MarketplaceAccount::CHANNEL_MAGALU)
+            ->whereIn('status', [Order::STATUS_PENDING, Order::STATUS_AWAITING_PAYMENT, Order::STATUS_PAID])
+            ->where('created_at', '>=', $limite)
+            ->min('created_at');
+
+        if (! $maisAntigo) {
+            return $from;
+        }
+
+        $desde = Carbon::parse($maisAntigo)->subDay()->startOfDay();
+
+        return $desde->lt($from) ? $desde : $from;
+    }
+
+    /**
+     * Lista de entregas lida fora da VPS (mesmo formato de /seller/v1/deliveries).
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function entregasDoArquivo(string $arquivo, Carbon $from, Carbon $to): array
+    {
+        if (! is_file($arquivo)) {
+            throw new \RuntimeException("arquivo de entregas não encontrado: {$arquivo}");
+        }
+
+        $dados = json_decode((string) file_get_contents($arquivo), true);
+        $lista = is_array($dados) ? ($dados['results'] ?? $dados) : null;
+
+        if (! is_array($lista)) {
+            throw new \RuntimeException('arquivo de entregas inválido');
+        }
+
+        return array_values(array_filter($lista, function ($e) use ($to) {
+            if (! is_array($e)) {
+                return false;
+            }
+            $comprado = isset($e['purchased_at']) ? Carbon::parse($e['purchased_at']) : null;
+
+            return ! $comprado || $comprado->lte($to);
+        }));
     }
 
     /**

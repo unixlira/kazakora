@@ -100,7 +100,10 @@ return [
     // anúncio (198,98 / Pix 179,08; Kit Casal 339,90 / Pix 305,91 desde 07/12) igual em qualquer CEP.
     // 18 = Mini Power Bank 10000mAh e as cores (17, 19, 136), pedido do Lira 06/12/2026: sem frete
     // por região; o Normal é grátis em qualquer CEP e só a Entrega Expressa é cobrada.
-    'produtos_sem_frete' => [620, 653, 515, 18],
+    // 220 = Carregador portátil Mini Power Bank 10000mAh com suporte (upsell do PlayKora),
+    // pedido do Lira 29/12/2026: "de R$ 169,90 por R$ 89,90" fixo em qualquer CEP; o cupom
+    // do downsell tira R$ 10 (R$ 79,90).
+    'produtos_sem_frete' => [620, 653, 515, 18, 220],
 
     // Preço fixo pelo SKU em todos os sites (KazaKora e FerraKora), pedido do Lira
     // 26/11/2026: kits B e C da escada do Compressor 4 em 1 com o "de/por" aprovado

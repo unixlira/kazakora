@@ -43,6 +43,8 @@ class PlayKoraUpsellController extends Controller
         if (! $desde || $desde->lt($limite)) {
             $desde = $limite;
         }
+        // O banco guarda a hora local da loja: "desde" com outro fuso (ex.: Z) vira hora local.
+        $desde = $desde->copy()->setTimezone(config('app.timezone'));
 
         $data = Order::dataDaVendaSql();
         $pedidos = Order::query()

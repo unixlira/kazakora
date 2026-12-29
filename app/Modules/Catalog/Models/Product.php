@@ -757,12 +757,14 @@ class Product extends Model
             if (! $outros) {
                 continue;
             }
-            // Mesmo conjunto de CatalogController::idsDasAvaliacoes(): o grupo do kit e, com as
+            // Mesmo conjunto da página (CatalogController::filtrarAvaliacoes): o grupo do kit e, com as
             // apagadas, cada produto listado e as variações dele.
-            $ids = self::query()->where('id', $produto->id)->orWhere('parent_product_id', $produto->id)->pluck('id')
-                ->merge(self::withTrashed()->whereIn('id', $outros)->orWhereIn('parent_product_id', $outros)->pluck('id'))
-                ->unique()->values();
-            $resumo = Review::query()->whereIn('product_id', $ids)->comOrigem()->toBase()
+            // nota_minima de avaliacoes_de (29/12/2026): mesmo filtro da página.
+            $grupo = self::query()->where('id', $produto->id)->orWhere('parent_product_id', $produto->id)->pluck('id')->map(fn ($id) => (int) $id)->all();
+            $deOutros = self::withTrashed()->whereIn('id', $outros)->orWhereIn('parent_product_id', $outros)->pluck('id')->map(fn ($id) => (int) $id)->all();
+            $resumo = \App\Modules\Catalog\Http\Controllers\CatalogController::filtrarAvaliacoes(
+                Review::query(), $grupo, $deOutros, \App\Modules\Catalog\Http\Controllers\CatalogController::notasMinimasDeOutros($lista),
+            )->comOrigem()->toBase()
                 ->selectRaw('count(*) as total, avg(rating) as media')->first();
             $produto->setAttribute('reviews_count', (int) ($resumo->total ?? 0));
             $produto->setAttribute('reviews_avg_rating', ($resumo->total ?? 0) ? (float) $resumo->media : null);

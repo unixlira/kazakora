@@ -488,14 +488,13 @@ class CheckoutBeautyKoraTest extends TestCase
     public function test_pedido_pix_com_o_bemvindo_cobra_com_desconto_e_sem_cupom_cobra_cheio(): void
     {
         $this->bemVindo();
-        $valores = [];
-        $this->mercadoPago(fn ($mock) => $mock->shouldReceive('createPixPayment')->twice()
-            ->withArgs(function ($valor) use (&$valores) {
-                $valores[] = $valor;
-
-                return true;
-            })
-            ->andReturn(['id' => 92, 'status' => 'pending'], ['id' => 93, 'status' => 'pending']));
+        // Com o BEMVINDO o Mercado Pago cobra 184 (200 - 6 do cupom - 10 do Pix); sem cupom, 200 cheio.
+        $this->mercadoPago(function ($mock) {
+            $mock->shouldReceive('createPixPayment')->once()->ordered()
+                ->withArgs(fn ($valor) => $valor === 184.0)->andReturn(['id' => 92, 'status' => 'pending']);
+            $mock->shouldReceive('createPixPayment')->once()->ordered()
+                ->withArgs(fn ($valor) => $valor === 200.0)->andReturn(['id' => 93, 'status' => 'pending']);
+        });
 
         $comCupom = $this->postJson('/api/beautykora/checkout/pedido', $this->pedido(['cupom' => 'BEMVINDO', 'total_esperado' => 18400]))->assertCreated();
         $semCupom = $this->postJson('/api/beautykora/checkout/pedido', $this->pedido([
@@ -503,7 +502,6 @@ class CheckoutBeautyKoraTest extends TestCase
             'cliente' => ['email' => 'ana@exemplo.com', 'name' => 'Ana Paula Lima'],
         ]))->assertCreated();
 
-        $this->assertSame([184.0, 200.0], $valores);
         $this->assertSame('10.00', Order::findOrFail($comCupom->json('pedido.id'))->pix_discount_amount);
         $this->assertSame('0.00', Order::findOrFail($semCupom->json('pedido.id'))->pix_discount_amount);
         $this->assertSame('200.00', Order::findOrFail($semCupom->json('pedido.id'))->total);

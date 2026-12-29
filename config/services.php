@@ -358,6 +358,11 @@ return [
         // novo; o resto do número anunciado na Magalu fica como está.
         // Ligado: todo SKU recebe o estoque real do KZ.
         'sync_estoque_real' => (bool) env('MAGALU_SYNC_ESTOQUE_REAL', false),
+        // E-mail "Venda NÃO importada (Magalu)" (29/12/2026, Lira: parar).
+        // A Magalu saiu do KoraSync e a VPS leva 403 da Magalu; quem cuida
+        // dos pedidos é a varredura de casa. Desligado (padrão): a falha
+        // fica só no log. Os alertas de ML/Shopee não mudam.
+        'alerta_email' => (bool) env('MAGALU_ALERTA_EMAIL', false),
         // Pausa entre chamadas de estoque (rate limit da API).
         'pausa_ms' => (int) env('MAGALU_PAUSA_MS', 250),
         'product_scopes' => ['open:portfolio-skus-seller:read', 'open:portfolio-skus-seller:write', 'open:portfolio-prices-seller:read', 'open:portfolio-prices-seller:write', 'open:portfolio-stocks-seller:read', 'open:portfolio-stocks-seller:write'],

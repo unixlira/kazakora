@@ -307,6 +307,24 @@ class SyncMagaluOrders extends Command
      */
     private function avisar(array $falhas, array $importadas, string $janela): void
     {
+        // 29/12/2026 (Lira, bravo): o e-mail "Venda NÃO importada (Magalu):
+        // listagem de pedidos" saía de hora em hora porque a VPS leva 403
+        // (Akamai) da Magalu. Bloqueio da VPS nunca vira e-mail (só aviso
+        // no log) e o e-mail da Magalu só sai com MAGALU_ALERTA_EMAIL=true.
+        if ($this->listagemBloqueada($falhas)) {
+            Log::warning('magalu.sync.listagem_bloqueada', ['janela' => $janela, 'erro' => mb_substr($falhas[0]['message'], 0, 200)]);
+
+            return;
+        }
+
+        if (! config('services.magalu.alerta_email')) {
+            if ($falhas !== []) {
+                Log::error('magalu.sync.import_failed', ['janela' => $janela, 'quantidade' => count($falhas), 'vendas' => $falhas, 'email' => 'desligado (MAGALU_ALERTA_EMAIL)']);
+            }
+
+            return;
+        }
+
         $presas = AlertaVendaNaoImportada::filtrar('Magalu', $falhas, $importadas);
 
         if ($falhas === []) {
@@ -330,5 +348,18 @@ class SyncMagaluOrders extends Command
         if ($admins->isNotEmpty()) {
             Notification::send($admins, $aviso);
         }
+    }
+
+    /**
+     * Falha só da listagem com HTTP 403: é o bloqueio da Magalu ao IP da VPS
+     * (a varredura de casa, com --entregas, é quem lê a lista).
+     *
+     * @param  list<array{sn: string, message: string}>  $falhas
+     */
+    private function listagemBloqueada(array $falhas): bool
+    {
+        return count($falhas) === 1
+            && $falhas[0]['sn'] === 'listagem de pedidos'
+            && str_contains($falhas[0]['message'], 'HTTP 403');
     }
 }

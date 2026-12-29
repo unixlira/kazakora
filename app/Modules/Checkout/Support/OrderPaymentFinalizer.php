@@ -135,6 +135,15 @@ class OrderPaymentFinalizer
             }, report: false);
         }
 
+        // Upsell do PlayKora (29/12/2026): carregador comprado na oferta
+        // pós-assinatura (utm playkora ou cupom PLAYKORA10) vira webhook para
+        // o PlayKora, em fila. Nunca segura o pagamento.
+        rescue(function () use ($order) {
+            if (\App\Modules\Checkout\Jobs\AvisarPlayKoraUpsellJob::ehDoPlayKora($order)) {
+                \App\Modules\Checkout\Jobs\AvisarPlayKoraUpsellJob::dispatch($order->id)->afterCommit();
+            }
+        }, report: false);
+
         return true;
     }
 

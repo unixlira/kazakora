@@ -635,7 +635,8 @@ class CatalogController extends Controller
     public static function chaveCacheDoProduto(int $productId): string
     {
         // v3 (06/12/2026): avaliações boas primeiro (Review::boasPrimeiro); a ordem nova vale na hora do deploy.
-        return "pagina-produto:{$productId}:avaliacoes:v3";
+        // v4 (29/12/2026): avaliacoes_de com nota_minima.
+        return "pagina-produto:{$productId}:avaliacoes:v4";
     }
 
     /**
@@ -706,19 +707,77 @@ class CatalogController extends Controller
         return $rotulos;
     }
 
-    /** Ids das avaliações da página: o grupo do produto e os produtos de avaliacoes_de. */
-    private static function idsDasAvaliacoes(Product $product): array
+    /**
+     * Nota mínima de cada produto de avaliacoes_de (pedido do Lira 29/12/2026, Power Bank 220):
+     * avaliacoes_de[].nota_minima = 3 junta só as avaliações 3+ daquele produto e das variações dele.
+     * Nada é apagado: as de nota baixa continuam na página do próprio produto. Sem nota_minima,
+     * entra tudo, como antes.
+     *
+     * @return array<int, int> [id do produto => nota mínima]
+     */
+    public static function notasMinimasDeOutros(?array $lista): array
     {
-        return array_values(array_unique(array_merge(
-            self::idsDoGrupo($product)->pluck('id')->all(),
-            array_keys(self::avaliacoesDeOutros($product)),
-        )));
+        $minimas = [];
+        foreach (is_array($lista) ? $lista : [] as $item) {
+            $id = (int) ($item['id'] ?? 0);
+            $nota = (int) ($item['nota_minima'] ?? 0);
+            if ($id < 1 || $nota < 2) {
+                continue;
+            }
+            foreach (Product::withTrashed()->where('id', $id)->orWhere('parent_product_id', $id)->pluck('id') as $irmao) {
+                $minimas[(int) $irmao] = $nota;
+            }
+        }
+
+        return $minimas;
+    }
+
+    /**
+     * Filtro das avaliações da página: o grupo do produto inteiro e os produtos de avaliacoes_de,
+     * respeitando a nota_minima de cada um. O grupo do próprio produto nunca é filtrado.
+     *
+     * @param  array<int, int>  $grupo  ids do produto e das variações
+     * @param  array<int, int>  $outros  ids vindos de avaliacoes_de
+     * @param  array<int, int>  $minimas  [id => nota mínima]
+     */
+    public static function filtrarAvaliacoes($query, array $grupo, array $outros, array $minimas, string $coluna = 'product_id', string $nota = 'rating')
+    {
+        $semMinimo = $grupo;
+        $comMinimo = [];
+        foreach ($outros as $id) {
+            if (in_array($id, $grupo, true)) {
+                continue;
+            }
+            if (isset($minimas[$id])) {
+                $comMinimo[$minimas[$id]][] = $id;
+            } else {
+                $semMinimo[] = $id;
+            }
+        }
+        $semMinimo = array_values(array_unique($semMinimo));
+
+        return $query->where(function ($q) use ($semMinimo, $comMinimo, $coluna, $nota) {
+            $q->whereIn($coluna, $semMinimo ?: [0]);
+            foreach ($comMinimo as $minima => $ids) {
+                $q->orWhere(fn ($q2) => $q2->whereIn($coluna, $ids)->where($nota, '>=', $minima));
+            }
+        });
+    }
+
+    /** Aplica o filtro da página (grupo + avaliacoes_de com nota mínima) numa consulta de Review. */
+    private static function avaliacoesDaPagina(Product $product)
+    {
+        return self::filtrarAvaliacoes(
+            Review::query(),
+            array_map('intval', self::idsDoGrupo($product)->pluck('id')->all()),
+            array_map('intval', array_keys(self::avaliacoesDeOutros($product))),
+            self::notasMinimasDeOutros($product->avaliacoes_de ?: $product->parent?->avaliacoes_de),
+        );
     }
 
     private function resumoDasAvaliacoes(Product $product): array
     {
-        $porNota = Review::query()
-            ->whereIn('product_id', self::idsDasAvaliacoes($product))
+        $porNota = self::avaliacoesDaPagina($product)
             ->comOrigem()
             ->selectRaw('rating, count(*) as total')
             ->groupBy('rating')
@@ -752,8 +811,7 @@ class CatalogController extends Controller
             return $this->avaliacoesDoBrinquedo($product, $rotulos, $pular, $quantidade);
         }
 
-        return Review::query()
-            ->whereIn('product_id', self::idsDasAvaliacoes($product))
+        return self::avaliacoesDaPagina($product)
             ->comOrigem()
             ->with(['user:id,name', 'images'])
             // Boas primeiro (06/12/2026): nota maior antes e, na mesma nota, sem reclamação no texto antes.
@@ -800,8 +858,7 @@ class CatalogController extends Controller
         }
         $ordemDosGrupos = array_values(array_unique($ordemDosGrupos));
 
-        $todas = Review::query()
-            ->whereIn('product_id', self::idsDasAvaliacoes($product))
+        $todas = self::avaliacoesDaPagina($product)
             ->comOrigem()
             ->with(['user:id,name', 'images'])
             ->withCount('images')

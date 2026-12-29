@@ -82,4 +82,28 @@ class EstrelasDaVariacaoNoCardTest extends TestCase
         $this->assertSame(2, (int) $cards[$livro->id]['reviews_count']);
         $this->assertArrayNotHasKey('avaliacoes_de', $cards[$kit->id]);
     }
+
+    /** avaliacoes_de com nota_minima (Power Bank 220, 29/12/2026): só as 3+ do outro produto entram; o grupo próprio não é filtrado. */
+    public function test_nota_minima_de_avaliacoes_de_vale_no_card_e_na_pagina(): void
+    {
+        $irmao = Product::factory()->create(['is_active' => true, 'stock' => 5]);
+        $irmaoCor = Product::factory()->create(['is_active' => true, 'parent_product_id' => $irmao->id, 'stock' => 5]);
+        $pagina = Product::factory()->create(['is_active' => true, 'stock' => 5,
+            'avaliacoes_de' => [['id' => $irmao->id, 'rotulo' => '', 'nota_minima' => 3]]]);
+
+        $this->avaliar($pagina, 2);
+        $this->avaliar($irmao, 5);
+        $this->avaliar($irmaoCor, 3);
+        $this->avaliar($irmaoCor, 1);
+
+        $cards = $this->cards();
+        $this->assertSame(3, (int) $cards[$pagina->id]['reviews_count']);
+        $this->assertEqualsWithDelta(10 / 3, (float) $cards[$pagina->id]['reviews_avg_rating'], 0.001);
+        // O irmão continua com todas as dele, inclusive a de nota 1 (nada é escondido na página dele).
+        $this->assertSame(3, (int) $cards[$irmao->id]['reviews_count']);
+
+        $props = $this->get('/produtos/'.$pagina->slug)->viewData('page')['props'];
+        $notas = collect($props['reviews'] ?? [])->pluck('rating')->map(fn ($n) => (int) $n)->sort()->values()->all();
+        $this->assertSame([2, 3, 5], $notas);
+    }
 }

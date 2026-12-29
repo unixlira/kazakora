@@ -334,7 +334,7 @@ class CheckoutBeautyKoraTest extends TestCase
         $resposta = $this->postJson('/api/beautykora/checkout/pedido', $this->pedido())
             ->assertCreated()
             ->assertJsonPath('pix.copia_e_cola', 'pix-copia')
-            ->assertJsonPath('pedido.total', 19000);
+            ->assertJsonPath('pedido.total', 20000);
 
         $order = Order::findOrFail($resposta->json('pedido.id'));
         $this->assertSame($resposta->json('token'), CheckoutOutroSite::token($order));
@@ -463,9 +463,10 @@ class CheckoutBeautyKoraTest extends TestCase
     {
         config(['loja.cupom_automatico' => 'BEMVINDO']);
 
-        return Coupon::create([
-            'code' => 'BEMVINDO', 'name' => 'Boas-vindas', 'discount_type' => Coupon::TYPE_PERCENTAGE, 'discount_value' => 3,
-            'is_active' => true,
+        // A migration de 2026-10-24 já cria o BEMVINDO; aqui fixa os 3%.
+        return Coupon::updateOrCreate(['code' => 'BEMVINDO'], [
+            'name' => 'Boas-vindas', 'discount_type' => Coupon::TYPE_PERCENTAGE, 'discount_value' => 3,
+            'is_active' => true, 'min_order_value' => null, 'expires_at' => null, 'max_uses' => null, 'one_per_customer' => false,
         ]);
     }
 

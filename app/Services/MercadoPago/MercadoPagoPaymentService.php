@@ -44,6 +44,7 @@ class MercadoPagoPaymentService
      */
     public function createOrder(array $payload, string $idempotencyKey): array
     {
+        $payload = self::comNomeNaFatura($payload);
         $result = $this->request('POST', 'v1/orders', $payload, $idempotencyKey, toleratedStatuses: [402]);
 
         // HTTP 402 ("order criada mas transação falhou", ex: cartão
@@ -51,6 +52,27 @@ class MercadoPagoPaymentService
         // direto na raiz — confirmado testando um cartão de teste recusado.
         // Sucesso (201) nunca tem essa chave, então isso não afeta esse caso.
         return $result['data'] ?? $result;
+    }
+
+    /**
+     * Nome na fatura do cartão (pedido 2026-12-29): cada projeto manda o seu
+     * pela variável MERCADOPAGO_STATEMENT_DESCRIPTOR (KazaKora = KAZAKORA).
+     * Sem ela o Mercado Pago usava o nome da conta. Só preenche o que veio
+     * vazio; vazio na variável = comportamento antigo.
+     */
+    public static function comNomeNaFatura(array $payload): array
+    {
+        $nome = trim((string) config('services.mercadopago.statement_descriptor', ''));
+        if ($nome === '' || ! is_array($payload['transactions']['payments'] ?? null)) {
+            return $payload;
+        }
+        foreach ($payload['transactions']['payments'] as $i => $pagamento) {
+            if (is_array($pagamento['payment_method'] ?? null) && empty($pagamento['payment_method']['statement_descriptor'])) {
+                $payload['transactions']['payments'][$i]['payment_method']['statement_descriptor'] = $nome;
+            }
+        }
+
+        return $payload;
     }
 
     public function retrieveOrder(string $orderId): array

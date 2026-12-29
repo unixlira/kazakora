@@ -7,7 +7,6 @@ use App\Modules\Catalog\Models\Product;
 use App\Modules\Catalog\Services\CatalogoOutroSite;
 use App\Modules\Checkout\Support\FreteEmbutido;
 use App\Modules\Checkout\Support\ParcelasCartao;
-use App\Support\DescontoPix;
 use App\Support\SiteAtual;
 use Illuminate\Database\Eloquent\Model;
 
@@ -59,8 +58,9 @@ class CatalogoBeautyKora extends CatalogoOutroSite
         return [
             'clonado' => (bool) $registro->clonado,
             'frete_gratis' => app(FreteEmbutido::class)->ligado(),
-            // Pix + cupom automático (BEMVINDO), que o checkout aplica sozinho (2026-10-24).
-            'desconto_pix' => DescontoPix::percentualNaVitrine($pai),
+            // Sem desconto no Pix na vitrine (pedido do Lira 29/12/2026): o Pix só
+            // desconta com o cupom BEMVINDO aplicado no checkout (CheckoutBeautyKora).
+            'desconto_pix' => 0,
             // Taxas do cartão do Mercado Pago (30/11/2026): a página mostra "12x de"
             // com os juros reais, como a KazaKora e o FerraKora.
             'parcelamento' => ParcelasCartao::tabela(),

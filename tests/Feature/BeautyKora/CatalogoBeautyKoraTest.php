@@ -75,7 +75,11 @@ class CatalogoBeautyKoraTest extends TestCase
         $this->assertNull($produto['variants'][0]['prices'][0]['sale_amount']);
         $this->assertSame(0, $produto['variants'][1]['inventory_quantity']);
 
-        $this->getJson('/api/beautykora/produtos/kz-'.$pai->id)->assertOk()->assertJsonPath('product.slug', 'blush-liquido-10ml');
+        // Sem desconto no Pix na vitrine da Beauty Kora (29/12/2026), mesmo com "Desconto Checkout" de 5%.
+        $this->assertSame(0, $produto['desconto_pix']);
+
+        $this->getJson('/api/beautykora/produtos/kz-'.$pai->id)->assertOk()->assertJsonPath('product.slug', 'blush-liquido-10ml')
+            ->assertJsonPath('product.desconto_pix', 0);
         $this->getJson('/api/beautykora/produtos/blush-liquido-10ml')->assertOk()->assertJsonPath('product.id', 'kz-'.$pai->id);
     }
 

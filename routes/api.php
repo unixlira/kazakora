@@ -25,6 +25,7 @@ use App\Http\Controllers\Api\MercadoPagoWebhookController;
 use App\Http\Controllers\Api\OutroSiteCheckoutEventosController;
 use App\Http\Controllers\Api\OutroSiteCookiesController;
 use App\Http\Controllers\Api\OutroSiteVisitaController;
+use App\Http\Controllers\Api\PlayKoraUpsellController;
 use App\Http\Controllers\Api\KoraFlexController;
 use App\Http\Controllers\Api\PrintAgentController;
 use App\Http\Controllers\Api\ShopeeController;
@@ -275,6 +276,12 @@ Route::post('/tiktok/em-espera', [TikTokReportsController::class, 'emEspera'])
 Route::post('/financeiro/coletas/falha', [ColetaFinanceiraController::class, 'falha'])
     ->middleware('throttle:30,1')
     ->name('api.financeiro.coletas.falha');
+
+// Upsell do PlayKora (29/12/2026): o PlayKora pergunta quem pagou o carregador
+// (220) vindo da oferta pós-assinatura. Bearer PLAYKORA_UPSELL_TOKEN.
+Route::get('/interno/playkora-upsell', [PlayKoraUpsellController::class, 'index'])
+    ->middleware('throttle:30,1')
+    ->name('api.interno.playkora-upsell');
 
 // Visitas dos outros sites (FerraKora, Beauty Kora; 2026-10-12): o navegador
 // do visitante avisa cada página aberta; só dos domínios em

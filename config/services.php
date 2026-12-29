@@ -848,6 +848,13 @@ return [
     ],
 
 
+    // Upsell do PlayKora (29/12/2026): GET /api/interno/playkora-upsell
+    // (PlayKoraUpsellController), consultado pelo PlayKora a cada minuto.
+    'playkora' => [
+        'upsell_token' => env('PLAYKORA_UPSELL_TOKEN'),
+        'upsell_produto_id' => (int) env('PLAYKORA_UPSELL_PRODUTO_ID', 220),
+    ],
+
     // Vids (Máquina de Criativos, 2026-11-20): envia os vídeos prontos para a
     // Validação de criativos por /api/vids/* (AuthenticateVids).
     'vids' => [

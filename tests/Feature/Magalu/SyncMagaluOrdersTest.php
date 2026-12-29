@@ -7,7 +7,10 @@ use App\Modules\Checkout\Support\CancelamentoDoPedido;
 use App\Modules\Marketplace\Models\MarketplaceAccount;
 use App\Modules\Marketplace\Support\OrderImportService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use App\Models\User;
+use App\Notifications\OrderImportFailedNotification;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Notification;
 use Mockery;
 use RuntimeException;
 use Tests\TestCase;
@@ -176,6 +179,52 @@ class SyncMagaluOrdersTest extends TestCase
         $this->mock(OrderImportService::class)->shouldNotReceive('import');
 
         $this->artisan('orders:sync-magalu')->assertFailed();
+    }
+
+    public function test_403_da_vps_na_listagem_nunca_manda_email(): void
+    {
+        config(['services.magalu.alerta_email' => true, 'services.alerts.email' => 'alerta@example.com']);
+        Notification::fake();
+        Http::preventStrayRequests();
+        Http::fake(['https://api.magalu.com/*' => Http::response('<html>Access Denied</html>', 403)]);
+        $this->mock(OrderImportService::class)->shouldNotReceive('import');
+
+        for ($i = 0; $i < 8; $i++) {
+            $this->artisan('orders:sync-magalu')->assertFailed();
+            $this->travel(70)->minutes();
+        }
+
+        Notification::assertNothingSent();
+    }
+
+    public function test_email_da_magalu_desligado_por_padrao(): void
+    {
+        config(['services.alerts.email' => 'alerta@example.com']);
+        User::factory()->create(['role' => User::ROLE_ADMIN]);
+        Notification::fake();
+        Http::preventStrayRequests();
+        Http::fake(['https://api.magalu.com/*' => Http::response('erro', 500)]);
+
+        for ($i = 0; $i < 3; $i++) {
+            $this->artisan('orders:sync-magalu')->assertFailed();
+            $this->travel(70)->minutes();
+        }
+
+        Notification::assertNothingSent();
+    }
+
+    public function test_email_da_magalu_volta_com_a_flag_ligada(): void
+    {
+        config(['services.magalu.alerta_email' => true, 'services.alerts.email' => 'alerta@example.com']);
+        Notification::fake();
+        Http::preventStrayRequests();
+        Http::fake(['https://api.magalu.com/*' => Http::response('erro', 500)]);
+
+        $this->artisan('orders:sync-magalu')->assertFailed();
+        $this->travel(40)->minutes();
+        $this->artisan('orders:sync-magalu')->assertFailed();
+
+        Notification::assertSentOnDemand(OrderImportFailedNotification::class);
     }
 
     public function test_esta_agendado(): void

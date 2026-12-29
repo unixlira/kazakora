@@ -848,10 +848,11 @@ return [
     ],
 
 
-    // Upsell do PlayKora (29/12/2026): GET /api/interno/playkora-upsell
-    // (PlayKoraUpsellController), consultado pelo PlayKora a cada minuto.
+    // Upsell do PlayKora (29/12/2026): pedido do carregador pago com origem
+    // PlayKora vira webhook assinado (AvisarPlayKoraUpsellJob).
     'playkora' => [
         'upsell_token' => env('PLAYKORA_UPSELL_TOKEN'),
+        'upsell_webhook_url' => env('PLAYKORA_UPSELL_WEBHOOK_URL', 'https://api.playkora.tech/api/webhooks/kazakora-upsell'),
         'upsell_produto_id' => (int) env('PLAYKORA_UPSELL_PRODUTO_ID', 220),
     ],
 

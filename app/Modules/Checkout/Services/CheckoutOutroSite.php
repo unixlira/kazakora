@@ -220,7 +220,7 @@ abstract class CheckoutOutroSite
         $plataforma = (float) $entrega['desconto_plataforma'];
         $descontoCupom = $cupom ? $cupom->discountFor(self::subtotalParaCupom($itens, $cupom)) : 0.0;
         $total = round(max(0, $subtotal - $plataforma - $descontoCupom) + $valorDoFrete, 2);
-        $pixPercentual = DescontoPix::percentualDosItens($itens);
+        $pixPercentual = $this->percentualPix($itens, $cupom);
         // Desde 2026-10-24 o Pix desconta do valor antes do cupom (3% do
         // BEMVINDO + 2% do Pix = 5%), sem passar do total.
         $pix = DescontoPix::descontoSobreCupom($subtotal - $plataforma + $valorDoFrete, $descontoCupom, $pixPercentual);
@@ -241,6 +241,15 @@ abstract class CheckoutOutroSite
             'opcoes' => $opcoes,
             'escolhida' => $escolhida,
         ];
+    }
+
+    /**
+     * % do desconto no Pix do carrinho: o "Desconto Checkout" dos itens
+     * (DescontoPix). O site pode tirar o Pix (Beauty Kora, 29/12/2026).
+     */
+    protected function percentualPix(Collection $itens, ?Coupon $cupom): float
+    {
+        return DescontoPix::percentualDosItens($itens);
     }
 
     /**

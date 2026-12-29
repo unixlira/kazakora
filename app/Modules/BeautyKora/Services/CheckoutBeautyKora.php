@@ -3,8 +3,11 @@
 namespace App\Modules\BeautyKora\Services;
 
 use App\Modules\BeautyKora\Models\BeautyKoraProduto;
+use App\Modules\Checkout\Models\Coupon;
 use App\Modules\Checkout\Models\Order;
 use App\Modules\Checkout\Services\CheckoutOutroSite;
+use App\Support\CupomAutomatico;
+use Illuminate\Support\Collection;
 
 /**
  * Checkout do Beauty Kora pelo Mercado Pago da KazaKora (pedido do Lira
@@ -37,5 +40,15 @@ class CheckoutBeautyKora extends CheckoutOutroSite
             ->get()
             ->mapWithKeys(fn (BeautyKoraProduto $registro) => [$registro->product_id => $registro->acrescimo()])
             ->all();
+    }
+
+    /**
+     * Sem desconto no Pix na Beauty Kora (pedido do Lira 29/12/2026: "não é
+     * para dar desconto no Pix, a não ser se colocar o cupom do bem-vindo").
+     * Só com o BEMVINDO (CupomAutomatico) aplicado o Pix volta a descontar.
+     */
+    protected function percentualPix(Collection $itens, ?Coupon $cupom): float
+    {
+        return $cupom && CupomAutomatico::eh($cupom->code) ? parent::percentualPix($itens, $cupom) : 0.0;
     }
 }

@@ -64,7 +64,8 @@ class CheckoutBeautyKoraTest extends TestCase
     {
         return array_replace_recursive([
             'itens' => $this->itens(),
-            'total_esperado' => 19000,
+            // Sem desconto no Pix na Beauty Kora (29/12/2026): Pix = preço cheio.
+            'total_esperado' => 20000,
             'cliente' => ['name' => 'Maria da Silva Souza', 'email' => 'maria@exemplo.com', 'cpf' => '123.456.789-09', 'phone' => '11988887777'],
             'endereco' => ['zip' => self::CEP_FULL, 'street' => 'Av. Paulista', 'number' => '1000', 'neighborhood' => 'Bela Vista', 'city' => 'São Paulo', 'state' => 'sp'],
             'pagamento' => ['metodo' => 'pix'],
@@ -181,14 +182,14 @@ class CheckoutBeautyKoraTest extends TestCase
             ->assertJsonPath('entrega.turbo_escolhido', false)
             ->assertJsonPath('frete', 750)
             ->assertJsonPath('total', 20750)
-            ->assertJsonPath('total_pix', 19712);
+            ->assertJsonPath('total_pix', 20750);
     }
 
     public function test_loggi_mais_barata_que_o_frete_embutido_sai_gratis_e_vai_no_pedido(): void
     {
         $this->comLoggi(12.0);
         $this->mercadoPago(fn ($mock) => $mock->shouldReceive('createPixPayment')->once()
-            ->withArgs(fn ($valor) => $valor === 190.0)
+            ->withArgs(fn ($valor) => $valor === 200.0)
             ->andReturn(['id' => 79, 'status' => 'pending']));
 
         $this->postJson('/api/beautykora/checkout/resumo', ['itens' => $this->itens(), 'cep' => self::CEP_FORA])
@@ -245,10 +246,10 @@ class CheckoutBeautyKoraTest extends TestCase
             ->assertJsonPath('entrega.turbo', ['preco' => 2500, 'prazo_dias' => 4, 'dias_a_menos' => null])
             ->assertJsonPath('frete', 0)
             ->assertJsonPath('total', 20000)
-            ->assertJsonPath('total_pix', 19000);
+            ->assertJsonPath('total_pix', 20000);
     }
 
-    public function test_fora_da_grande_sp_turbo_soma_o_frete_e_o_pix_desconta_do_total(): void
+    public function test_fora_da_grande_sp_turbo_soma_o_frete_e_o_pix_nao_desconta(): void
     {
         $this->comTurbo();
 
@@ -265,20 +266,21 @@ class CheckoutBeautyKoraTest extends TestCase
             ->assertJsonPath('entrega.turbo_escolhido', true)
             ->assertJsonPath('frete', 2500)
             ->assertJsonPath('total', 22500)
-            ->assertJsonPath('desconto_pix', 1125)
-            ->assertJsonPath('total_pix', 21375);
+            ->assertJsonPath('desconto_pix', 0)
+            ->assertJsonPath('desconto_pix_percentual', 0)
+            ->assertJsonPath('total_pix', 22500);
     }
 
     public function test_pedido_com_turbo_grava_o_sedex_no_frete(): void
     {
         $this->comTurbo();
         $this->mercadoPago(fn ($mock) => $mock->shouldReceive('createPixPayment')->once()
-            ->withArgs(fn ($valor) => $valor === 213.75)
+            ->withArgs(fn ($valor) => $valor === 225.0)
             ->andReturn(['id' => 77, 'status' => 'pending']));
 
         $resposta = $this->postJson('/api/beautykora/checkout/pedido', $this->pedido([
             'turbo' => true,
-            'total_esperado' => 21375,
+            'total_esperado' => 22500,
             'endereco' => ['zip' => self::CEP_FORA, 'city' => 'Belo Horizonte', 'state' => 'MG'],
         ]))->assertCreated();
 
@@ -288,8 +290,8 @@ class CheckoutBeautyKoraTest extends TestCase
         $this->assertSame(FreteEmbutido::TURBO, $order->shipping_carrier_name);
         $this->assertNull($order->shipping_method_id);
         $this->assertSame('25.00', $order->shipping_cost);
-        $this->assertSame('11.25', $order->pix_discount_amount);
-        $this->assertSame('213.75', $order->total);
+        $this->assertSame('0.00', $order->pix_discount_amount);
+        $this->assertSame('225.00', $order->total);
     }
 
     public function test_turbo_pedido_na_area_full_e_cobrado(): void
@@ -297,7 +299,7 @@ class CheckoutBeautyKoraTest extends TestCase
         $this->comTurbo();
         $this->mercadoPago(fn ($mock) => $mock->shouldReceive('createPixPayment')->once()->andReturn(['id' => 78, 'status' => 'pending']));
 
-        $resposta = $this->postJson('/api/beautykora/checkout/pedido', $this->pedido(['turbo' => true, 'total_esperado' => 21375]))->assertCreated();
+        $resposta = $this->postJson('/api/beautykora/checkout/pedido', $this->pedido(['turbo' => true, 'total_esperado' => 22500]))->assertCreated();
 
         $order = Order::findOrFail($resposta->json('pedido.id'));
         $this->assertSame(FreteEmbutido::TURBO, $order->shipping_carrier_name);
@@ -379,7 +381,7 @@ class CheckoutBeautyKoraTest extends TestCase
         ]);
     }
 
-    public function test_cupom_sai_dos_produtos_e_o_pix_desconta_do_que_sobrou(): void
+    public function test_cupom_sai_dos_produtos_e_o_pix_nao_desconta_sem_o_bemvindo(): void
     {
         $this->cupom();
 
@@ -391,9 +393,9 @@ class CheckoutBeautyKoraTest extends TestCase
             ->assertJsonPath('cupom_erro', null)
             ->assertJsonPath('subtotal', 20000)
             ->assertJsonPath('total', 18000)
-            // Pix sobre o valor antes do cupom desde 2026-10-24 (5% de 200).
-            ->assertJsonPath('desconto_pix', 1000)
-            ->assertJsonPath('total_pix', 17000);
+            // Sem Pix na Beauty Kora (29/12/2026): só o BEMVINDO traz o desconto do Pix.
+            ->assertJsonPath('desconto_pix', 0)
+            ->assertJsonPath('total_pix', 18000);
     }
 
     public function test_cupom_que_nao_vale_volta_o_motivo_e_nao_desconta(): void
@@ -415,17 +417,17 @@ class CheckoutBeautyKoraTest extends TestCase
     {
         $this->cupom();
         $this->mercadoPago(fn ($mock) => $mock->shouldReceive('createPixPayment')->once()
-            ->withArgs(fn ($valor) => $valor === 170.0)
+            ->withArgs(fn ($valor) => $valor === 180.0)
             ->andReturn(['id' => 91, 'status' => 'pending']));
 
-        $resposta = $this->postJson('/api/beautykora/checkout/pedido', $this->pedido(['cupom' => 'BELEZA10', 'total_esperado' => 17000]))
+        $resposta = $this->postJson('/api/beautykora/checkout/pedido', $this->pedido(['cupom' => 'BELEZA10', 'total_esperado' => 18000]))
             ->assertCreated();
 
         $order = Order::findOrFail($resposta->json('pedido.id'));
         $this->assertSame('BELEZA10', $order->coupon_code);
-        $this->assertSame('30.00', $order->discount_amount);
-        $this->assertSame('10.00', $order->pix_discount_amount);
-        $this->assertSame('170.00', $order->total);
+        $this->assertSame('20.00', $order->discount_amount);
+        $this->assertSame('0.00', $order->pix_discount_amount);
+        $this->assertSame('180.00', $order->total);
     }
 
     public function test_cupom_que_expirou_antes_de_pagar_nao_cria_pedido(): void
@@ -454,5 +456,64 @@ class CheckoutBeautyKoraTest extends TestCase
         $this->postJson('/api/beautykora/checkout/resumo', ['itens' => $this->itens(), 'cupom' => 'BELEZA10', 'email' => 'maria@exemplo.com'])
             ->assertOk()
             ->assertJsonPath('cupom_erro', 'Você já usou este cupom em outra compra.');
+    }
+
+    /** BEMVINDO de 3% (config loja.cupom_automatico), o cupom do pop-up de boas-vindas. */
+    private function bemVindo(): Coupon
+    {
+        config(['loja.cupom_automatico' => 'BEMVINDO']);
+
+        return Coupon::create([
+            'code' => 'BEMVINDO', 'name' => 'Boas-vindas', 'discount_type' => Coupon::TYPE_PERCENTAGE, 'discount_value' => 3,
+            'is_active' => true,
+        ]);
+    }
+
+    /** Pedido do Lira (29/12/2026): sem Pix na Beauty Kora, a não ser com o cupom de boas-vindas. */
+    public function test_com_o_bemvindo_o_pix_volta_a_descontar(): void
+    {
+        $this->bemVindo();
+
+        $this->postJson('/api/beautykora/checkout/resumo', ['itens' => $this->itens(), 'cep' => self::CEP_FULL, 'cupom' => 'bemvindo'])
+            ->assertOk()
+            ->assertJsonPath('cupom.codigo', 'BEMVINDO')
+            ->assertJsonPath('desconto_cupom', 600)
+            ->assertJsonPath('total', 19400)
+            // 5% do "Desconto Checkout" sobre 200, como antes.
+            ->assertJsonPath('desconto_pix', 1000)
+            ->assertJsonPath('total_pix', 18400);
+    }
+
+    public function test_pedido_pix_com_o_bemvindo_cobra_com_desconto_e_sem_cupom_cobra_cheio(): void
+    {
+        $this->bemVindo();
+        $valores = [];
+        $this->mercadoPago(fn ($mock) => $mock->shouldReceive('createPixPayment')->twice()
+            ->withArgs(function ($valor) use (&$valores) {
+                $valores[] = $valor;
+
+                return true;
+            })
+            ->andReturn(['id' => 92, 'status' => 'pending'], ['id' => 93, 'status' => 'pending']));
+
+        $comCupom = $this->postJson('/api/beautykora/checkout/pedido', $this->pedido(['cupom' => 'BEMVINDO', 'total_esperado' => 18400]))->assertCreated();
+        $semCupom = $this->postJson('/api/beautykora/checkout/pedido', $this->pedido([
+            'total_esperado' => 20000,
+            'cliente' => ['email' => 'ana@exemplo.com', 'name' => 'Ana Paula Lima'],
+        ]))->assertCreated();
+
+        $this->assertSame([184.0, 200.0], $valores);
+        $this->assertSame('10.00', Order::findOrFail($comCupom->json('pedido.id'))->pix_discount_amount);
+        $this->assertSame('0.00', Order::findOrFail($semCupom->json('pedido.id'))->pix_discount_amount);
+        $this->assertSame('200.00', Order::findOrFail($semCupom->json('pedido.id'))->total);
+    }
+
+    public function test_pedido_pix_com_total_antigo_com_desconto_e_recusado(): void
+    {
+        $this->mercadoPago(fn ($mock) => $mock->shouldReceive('createPixPayment')->never());
+
+        $this->postJson('/api/beautykora/checkout/pedido', $this->pedido(['total_esperado' => 19000]))->assertStatus(409);
+
+        $this->assertSame(0, Order::count());
     }
 }

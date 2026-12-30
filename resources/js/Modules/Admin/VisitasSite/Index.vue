@@ -117,7 +117,8 @@ const diaMes = (iso) => (iso ? `${iso.slice(8, 10)}/${iso.slice(5, 7)}` : '');
 const periodoTexto = computed(() => `${diaMes(props.filtros.de)} a ${diaMes(props.filtros.ate)}`);
 
 const tituloCliente = (linha) => {
-    if (!linha.cliente) return 'Ninguém logado nessas visitas';
+    if (!linha.cliente) return 'Ninguém logado nessas visitas e nenhum pedido feito deste aparelho';
+    if (linha.pedido) return `${linha.cliente}: cliente do pedido #${linha.pedido} (sem login)`;
     return linha.equipe ? `Logado como ${linha.cliente} (equipe)` : `Logado como ${linha.cliente}`;
 };
 
@@ -561,6 +562,7 @@ const confirmarApagar = () => {
                                 <td class="whitespace-nowrap px-4 py-2 text-xs">
                                     <template v-if="v.cliente">
                                         {{ v.cliente }}
+                                        <span v-if="v.pedido" class="ml-1 text-[10px] text-slate-400" :title="`Sem login: cliente do pedido #${v.pedido}`">pedido #{{ v.pedido }}</span>
                                         <span v-if="v.equipe" class="ml-1 rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-600 dark:bg-slate-800 dark:text-slate-300">equipe</span>
                                     </template>
                                     <span v-else class="text-slate-400">—</span>

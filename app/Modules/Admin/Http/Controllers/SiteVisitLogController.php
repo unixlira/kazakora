@@ -11,6 +11,7 @@ use App\Modules\Analytics\Support\LocalDoIp;
 use App\Modules\Analytics\Support\LocalizacaoDaVisita;
 use App\Modules\Analytics\Support\OrigemVisita;
 use App\Modules\Audit\Models\AuditLog;
+use App\Modules\Checkout\Models\Order;
 use App\Support\Privacidade\Cookies;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
@@ -154,6 +155,7 @@ class SiteVisitLogController extends Controller
         $origens = $this->origensDeEntrada(clone $query, $linhas);
         $valores = $this->produtosVistos(clone $query, $linhas);
         $viramProduto = $this->abriramProduto(clone $query, $linhas, $site);
+        $compradores = $this->compradoresDaPagina(clone $query, $linhas, $site);
 
         $visitas = (new LengthAwarePaginator(
             $linhas->map(fn ($l) => [
@@ -162,7 +164,11 @@ class SiteVisitLogController extends Controller
                 'ip' => $l->ip,
                 'visitor_id' => $l->ip === null ? $l->anonimo : null,
                 'paginas' => (int) $l->paginas,
-                'cliente' => $l->user_id !== null ? ($nomes[$l->user_id] ?? 'Cliente') : null,
+                // Sem login, o cliente aparece pelo pedido que ele fez (caso 4637, 2026-12-30).
+                'cliente' => $l->user_id !== null
+                    ? ($nomes[$l->user_id] ?? 'Cliente')
+                    : ($compradores[$l->ip ?? 'v:'.$l->anonimo]['nome'] ?? null),
+                'pedido' => $l->user_id === null ? ($compradores[$l->ip ?? 'v:'.$l->anonimo]['pedido'] ?? null) : null,
                 'equipe' => $l->user_id !== null && in_array((int) $l->user_id, $equipe, true),
                 'apagaveis' => $apagaveis[$l->ip ?? 'v:'.$l->anonimo] ?? 0,
                 'origem' => $origens[$l->ip ?? 'v:'.$l->anonimo] ?? ['chave' => 'interno', 'rotulo' => OrigemVisita::rotulo('interno'), 'outras' => []],
@@ -238,6 +244,8 @@ class SiteVisitLogController extends Controller
         $equipe = $this->equipe();
         $site = $this->enderecoDoSite($doSite);
 
+        $compradores = $this->compradoresPeloCookie($doSite, (clone $query)->toBase()->distinct()->pluck('visitor_id')->all());
+
         $visitas = (clone $query)
             ->with('user:id,name,cpf')
             ->orderBy('created_at')
@@ -254,7 +262,8 @@ class SiteVisitLogController extends Controller
                 'frete' => $v->preco_visto !== null ? $v->frete_visto : null,
                 'sem_frete' => $v->preco_visto !== null && $v->frete_visto !== null ? round($v->preco_visto - $v->frete_visto, 2) : null,
                 'itens' => $v->itens_vistos ?? [],
-                'cliente' => $v->user?->name,
+                'cliente' => $v->user?->name ?? ($compradores[$v->visitor_id]['nome'] ?? null),
+                'pedido' => $v->user_id === null ? ($compradores[$v->visitor_id]['pedido'] ?? null) : null,
                 'cpf' => filled($v->user?->cpf),
                 'equipe' => $v->user_id !== null && in_array((int) $v->user_id, $equipe, true),
                 'dispositivo' => $v->dispositivo,
@@ -630,6 +639,101 @@ class SiteVisitLogController extends Controller
         abort_unless($site === SiteVisit::SITE_LOJA || array_key_exists($site, SiteVisit::OUTROS_SITES), 404);
 
         return $site;
+    }
+
+    /**
+     * Comprador de cada linha da lista que não tem ninguém logado (pedido
+     * 2026-12-30, caso do pedido 4637): desde 24/10 o checkout cria a conta
+     * sem logar, e a visita ficava "Não" mesmo de quem comprou. A linha vira
+     * cliente quando um dos cookies dela (visitor_id) abriu a tela de status
+     * de um pedido; ver compradoresPeloCookie.
+     *
+     * @return array<string, array{nome: string, pedido: int}>
+     */
+    private function compradoresDaPagina(Builder $query, Collection $linhas, string $site): array
+    {
+        $semLogin = $linhas->whereNull('user_id');
+        if ($semLogin->isEmpty()) {
+            return [];
+        }
+
+        $ips = $semLogin->pluck('ip')->filter()->values()->all();
+        $anonimos = $semLogin->whereNull('ip')->pluck('anonimo')->filter()->values()->all();
+
+        $cookies = $query->toBase()
+            ->where(fn ($q) => $q->whereIn('site_visits.ip', $ips)
+                ->orWhere(fn ($s) => $s->whereNull('site_visits.ip')->whereIn('site_visits.visitor_id', $anonimos)))
+            ->whereNotNull('site_visits.visitor_id')
+            ->distinct()
+            ->get(['site_visits.ip', 'site_visits.visitor_id']);
+
+        $doCookie = $this->compradoresPeloCookie($site, $cookies->pluck('visitor_id')->all());
+        if ($doCookie === []) {
+            return [];
+        }
+
+        $porLinha = [];
+        foreach ($cookies as $c) {
+            $chave = $c->ip ?? 'v:'.$c->visitor_id;
+            $comprador = $doCookie[$c->visitor_id] ?? null;
+            // Mais de um comprador no mesmo IP: fica o pedido mais novo.
+            if ($comprador !== null && ($comprador['pedido'] > ($porLinha[$chave]['pedido'] ?? 0))) {
+                $porLinha[$chave] = $comprador;
+            }
+        }
+
+        return $porLinha;
+    }
+
+    /**
+     * Cookie (visitor_id) → quem comprou com ele. Prova: o rastreador só grava
+     * resposta 200, e /finalizacao/{pedido}/status só responde 200 ao dono do
+     * pedido (CheckoutController::podeAcompanhar: logado ou o pedido na
+     * sessão do convidado). Vale para qualquer dia: o mesmo cookie voltando
+     * depois continua sendo o cliente. Com mais de um pedido, o mais novo.
+     *
+     * @param  array<int, string|null>  $visitorIds
+     * @return array<string, array{nome: string, pedido: int}>
+     */
+    private function compradoresPeloCookie(string $site, array $visitorIds): array
+    {
+        $visitorIds = array_values(array_unique(array_filter($visitorIds)));
+        if ($visitorIds === []) {
+            return [];
+        }
+
+        $pedidoDoCookie = [];
+        foreach (array_chunk($visitorIds, 500) as $lote) {
+            $this->doSite($site)
+                ->whereIn('visitor_id', $lote)
+                ->where('path', 'like', '/finalizacao/%/status')
+                ->toBase()
+                ->get(['visitor_id', 'path'])
+                ->each(function ($v) use (&$pedidoDoCookie) {
+                    if (preg_match('#^/finalizacao/(\d+)/status$#', (string) $v->path, $m) && (int) $m[1] > ($pedidoDoCookie[$v->visitor_id] ?? 0)) {
+                        $pedidoDoCookie[$v->visitor_id] = (int) $m[1];
+                    }
+                });
+        }
+        if ($pedidoDoCookie === []) {
+            return [];
+        }
+
+        $pedidos = Order::query()
+            ->whereIn('id', array_values(array_unique($pedidoDoCookie)))
+            ->whereNotNull('user_id')
+            ->pluck('user_id', 'id');
+        $usuarios = User::query()->whereIn('id', $pedidos->unique()->values()->all())->get(['id', 'name'])->keyBy('id');
+
+        $compradores = [];
+        foreach ($pedidoDoCookie as $cookie => $pedido) {
+            $usuario = $usuarios[$pedidos[$pedido] ?? 0] ?? null;
+            if ($usuario !== null) {
+                $compradores[$cookie] = ['nome' => $usuario->name ?: 'Cliente', 'pedido' => $pedido];
+            }
+        }
+
+        return $compradores;
     }
 
     private function doSite(string $site): Builder

@@ -29,6 +29,23 @@ class MarketplaceSkuAlias extends Model
             ?->product;
     }
 
+    /**
+     * Guarda o código extra para o próximo pedido já chegar com produto. Só
+     * para anúncio sem variação separada: quando o canal manda o código da
+     * variação (ML e Shopee), o do anúncio serve a vários produtos.
+     */
+    public static function guardar(string $channel, string $sku, ?string $variacao, Product $product): void
+    {
+        if (trim($sku) === '' || filled($variacao)) {
+            return;
+        }
+
+        static::query()->updateOrCreate(
+            ['channel' => $channel, 'external_sku' => trim($sku)],
+            ['product_id' => $product->id, 'obs' => 'Guardado ao vincular o item do pedido'],
+        );
+    }
+
     public function product(): BelongsTo
     {
         return $this->belongsTo(Product::class);

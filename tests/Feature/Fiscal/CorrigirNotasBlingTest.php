@@ -182,4 +182,27 @@ class CorrigirNotasBlingTest extends TestCase
         $outro->items()->create(['product_id' => Product::factory()->create()->id, 'external_item_id' => 'NIV-3', 'product_name' => 'Nível a laser', 'product_price' => 97, 'quantity' => 1, 'subtotal' => 97]);
         $this->artisan('bling:corrigir-notas')->expectsOutputToContain('sem NCM no nosso cadastro')->assertSuccessful();
     }
+
+    /** 2026-12-31, #6521: etiqueta do TikTok já baixada = nota série 6 já existe. */
+    public function test_etiqueta_ja_baixada_nao_transmite_a_nota_do_bling(): void
+    {
+        $this->fake();
+        \App\Modules\Marketplace\Models\ChannelShipment::forceCreate(['order_id' => $this->order->id, 'channel' => Order::ORIGIN_TIKTOK_SHOP, 'status' => 'label_ready', 'label_path' => 'labels/1/etiqueta.pdf']);
+
+        app(\App\Services\Bling\BlingInvoiceImporter::class)->syncForOrder($this->order->fresh());
+
+        Http::assertNotSent(fn (Request $r) => $r->method() === 'PUT' || str_contains($r->url(), '/enviar'));
+    }
+
+    /** O vínculo feito no KoraSync vale para os próximos pedidos, mesmo com outro código do canal já no produto. */
+    public function test_vinculo_no_korasync_guarda_o_codigo_extra(): void
+    {
+        config(['services.print_agent.token' => 'tk']);
+        $produto = Product::query()->where('sku', 'NIV-1')->firstOrFail();
+        $item = $this->order->items()->create(['external_item_id' => 'NIV-220V', 'product_name' => 'Nível', 'product_price' => 97, 'quantity' => 1, 'subtotal' => 97]);
+
+        $this->withToken('tk')->postJson("/api/print-agent/dashboard/queue/{$this->order->id}/itens/{$item->id}/vincular", ['product_id' => $produto->id])->assertOk();
+
+        $this->assertSame($produto->id, \App\Modules\Marketplace\Models\MarketplaceSkuAlias::produto(Order::ORIGIN_TIKTOK_SHOP, 'NIV-220V')?->id);
+    }
 }

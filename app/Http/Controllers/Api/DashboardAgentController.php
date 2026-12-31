@@ -1941,10 +1941,11 @@ class DashboardAgentController extends Controller
                 // estourava DEPOIS dos itens já terem sido gravados: o
                 // vínculo aplicava e a tela mostrava erro.
                 //
-                // O listing é só atalho pra próxima venda não recalcular
-                // nada. Não conseguir criá-lo não invalida o vínculo, que é
-                // o que importa. Mesmo tratamento de
-                // MercadoLivreDriver::autoImportProduct().
+                // Então o código fica guardado como código extra do produto
+                // (2026-12-31): antes a escolha era descartada em silêncio, e
+                // a máquina de algodão doce (MAQ-ALGODÃODOCE-120V) tinha de
+                // ser vinculada de novo a cada pedido.
+                \App\Modules\Marketplace\Models\MarketplaceSkuAlias::guardar((string) $order->origin, $externalItemId, $item->external_model_id, $product);
             }
         }
 

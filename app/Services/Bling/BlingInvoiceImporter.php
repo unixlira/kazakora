@@ -308,7 +308,7 @@ class BlingInvoiceImporter
             return $this->recuperarAutorizacaoPerdida($order, $nfeId, $nota) ?? $this->gravarInvoice($order, $nota);
         }
 
-        if ($this->deveTransmitir($nfeId, $nota)) {
+        if ($this->deveTransmitir($nfeId, $nota) && ! $this->tiktokJaEmitiu($order)) {
             $divergencias = $this->conferirContraNossoCadastro($order, $nota);
 
             // Correção automática (2026-10-11): nota de venda com valor, sem
@@ -777,6 +777,18 @@ class BlingInvoiceImporter
         return $produtos->count() === 1
             ? \App\Modules\Catalog\Models\Product::query()->with('fiscalData')->find($produtos->first())?->fiscalData ?? $fiscal
             : $fiscal;
+    }
+
+    /**
+     * O TikTok só libera a etiqueta com nota autorizada. Etiqueta já baixada
+     * e nota do Bling ainda parada = a nota saiu pelo próprio TikTok (série 6):
+     * transmitir a do Bling seria nota em dobro (2026-12-31, #6521, 3-1300 em
+     * dobro com a 6-589).
+     */
+    private function tiktokJaEmitiu(Order $order): bool
+    {
+        return $order->origin === Order::ORIGIN_TIKTOK_SHOP
+            && \App\Modules\Marketplace\Models\ChannelShipment::query()->where('order_id', $order->id)->whereNotNull('label_path')->exists();
     }
 
     private function conferirContraNossoCadastro(Order $order, array $nota): array

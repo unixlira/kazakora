@@ -194,7 +194,8 @@ class TikTokShopDriver extends AbstractMarketplaceDriver
                 ['product_id' => $product->id, 'is_enabled' => true, 'status' => ProductChannelListing::STATUS_PUBLISHED, 'last_synced_at' => now()],
             );
         } catch (\Illuminate\Database\UniqueConstraintViolationException) {
-            // Ignorado de propósito — ver comentário acima.
+            // Produto que já tem outro código no canal: guarda este como extra.
+            \App\Modules\Marketplace\Models\MarketplaceSkuAlias::guardar(MarketplaceAccount::CHANNEL_TIKTOK_SHOP, $externalId, null, $product);
         }
 
         return $product;

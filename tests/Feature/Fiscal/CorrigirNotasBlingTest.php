@@ -160,4 +160,26 @@ class CorrigirNotasBlingTest extends TestCase
 
         Http::assertNothingSent();
     }
+
+    /** 2026-12-31: a máquina de algodão doce sai do TikTok com um código por voltagem, que não está no cadastro. */
+    public function test_codigo_de_variacao_fora_do_cadastro_usa_o_produto_do_pedido(): void
+    {
+        $this->fake();
+        $produto = Product::query()->where('sku', 'NIV-1')->firstOrFail();
+        ProductChannelListing::query()->update(['external_id' => 'OUTRO']);
+        $produto->update(['sku' => 'OUTRO']);
+        $item = $this->order->items()->create(['product_id' => $produto->id, 'external_item_id' => 'NIV-1', 'product_name' => 'Nível a laser', 'product_price' => 97, 'quantity' => 1, 'subtotal' => 97]);
+        $this->artisan('bling:corrigir-notas')->expectsOutputToContain('9015.30.00')->assertSuccessful();
+
+        // Item solto: vale o produto das outras vendas do mesmo anúncio.
+        $outro = $this->order->replicate()->fill(['external_order_id' => 'TK8']);
+        $outro->save();
+        $outro->items()->create(['product_id' => $produto->id, 'external_item_id' => 'NIV-2', 'product_name' => 'Nível a laser', 'product_price' => 97, 'quantity' => 1, 'subtotal' => 97]);
+        $item->update(['product_id' => null]);
+        $this->artisan('bling:corrigir-notas')->expectsOutputToContain('9015.30.00')->assertSuccessful();
+
+        // Dois produtos com o mesmo nome: não adivinha.
+        $outro->items()->create(['product_id' => Product::factory()->create()->id, 'external_item_id' => 'NIV-3', 'product_name' => 'Nível a laser', 'product_price' => 97, 'quantity' => 1, 'subtotal' => 97]);
+        $this->artisan('bling:corrigir-notas')->expectsOutputToContain('sem NCM no nosso cadastro')->assertSuccessful();
+    }
 }

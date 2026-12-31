@@ -169,8 +169,7 @@ class BlingInvoiceImporter
 
         foreach ($nota['itens'] ?? [] as $i => $item) {
             $codigo = (string) ($item['codigo'] ?? '');
-            $fiscal = ProductChannelListing::query()->where('channel', $order->origin)->where('external_id', $codigo)->with('product.fiscalData')->first()?->product?->fiscalData
-                ?? \App\Modules\Catalog\Models\Product::query()->where('sku', $codigo)->with('fiscalData')->first()?->fiscalData;
+            $fiscal = $this->fiscalDoItem($order, $codigo);
 
             if (! $fiscal || ! $fiscal->ncm) {
                 $r['erro'] = "item {$codigo} sem NCM no nosso cadastro — não dá para alinhar";
@@ -743,6 +742,43 @@ class BlingInvoiceImporter
         return $ufEmitente !== '' && strcasecmp($ufDestino, $ufEmitente) !== 0;
     }
 
+    /**
+     * Dados fiscais do item da nota. O cadastro guarda um código por produto
+     * e canal, mas o TikTok manda um código por variação: a máquina de algodão
+     * doce sai como MAQ-ALGODÃODOCE-120V e -220V (2026-12-31, 7 pedidos sem
+     * nota, NCM vazio). Sem o código no cadastro, vale o produto já ligado ao
+     * item do pedido; se o item está solto, o das outras vendas do mesmo
+     * anúncio, desde que todas apontem para um produto só.
+     */
+    private function fiscalDoItem(Order $order, string $codigo): ?\App\Modules\Fiscal\Models\ProductFiscalData
+    {
+        if ($codigo === '') {
+            return null;
+        }
+
+        $fiscal = ProductChannelListing::query()->where('channel', $order->origin)->where('external_id', $codigo)->with('product.fiscalData')->first()?->product?->fiscalData
+            ?? \App\Modules\Catalog\Models\Product::query()->where('sku', $codigo)->with('fiscalData')->first()?->fiscalData;
+
+        if ($fiscal?->ncm) {
+            return $fiscal;
+        }
+
+        $itens = $order->items()->where('external_item_id', $codigo)->get();
+        $produtos = $itens->pluck('product_id')->filter()->unique();
+
+        if ($produtos->isEmpty() && $itens->isNotEmpty()) {
+            $produtos = \App\Modules\Checkout\Models\OrderItem::query()
+                ->whereIn('product_name', $itens->pluck('product_name')->filter()->unique())
+                ->whereNotNull('product_id')
+                ->whereHas('order', fn ($q) => $q->where('origin', $order->origin))
+                ->distinct()->pluck('product_id');
+        }
+
+        return $produtos->count() === 1
+            ? \App\Modules\Catalog\Models\Product::query()->with('fiscalData')->find($produtos->first())?->fiscalData ?? $fiscal
+            : $fiscal;
+    }
+
     private function conferirContraNossoCadastro(Order $order, array $nota): array
     {
         $interestadual = $this->interestadual($order, $nota);
@@ -750,11 +786,7 @@ class BlingInvoiceImporter
 
         foreach (($nota['itens'] ?? []) as $item) {
             $codigo = (string) ($item['codigo'] ?? '');
-            $fiscal = ProductChannelListing::query()
-                ->where('channel', $order->origin)
-                ->where('external_id', $codigo)
-                ->with('product.fiscalData')
-                ->first()?->product?->fiscalData;
+            $fiscal = $this->fiscalDoItem($order, $codigo);
 
             if (! $fiscal) {
                 continue;

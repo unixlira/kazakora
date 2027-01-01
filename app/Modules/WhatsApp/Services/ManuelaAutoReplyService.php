@@ -8,6 +8,7 @@ use App\Modules\WhatsApp\Support\ManuelaComoOLira;
 use App\Modules\WhatsApp\Support\ManuelaSaudacao;
 use App\Modules\WhatsApp\Support\ManuelaSemPreco;
 use App\Modules\WhatsApp\Support\ManuelaTom;
+use App\Modules\WhatsApp\Support\SuporteSemPedido;
 use App\Modules\WhatsApp\Support\WhatsAppNumeros;
 use App\Modules\WhatsApp\Support\WhatsAppSettings;
 use Illuminate\Support\Facades\Log;
@@ -79,7 +80,11 @@ class ManuelaAutoReplyService
                     'confidence' => 1.0,
                     // No máximo 1 pergunta por mensagem (pedido do Lira 26/11/2026).
                     'reply' => $remote['reply'] === '' ? '' : ContextoDoCliente::umaPerguntaSo(ManuelaSaudacao::semTudoBem($remote['reply'], $message)),
-                    'needs_human' => $remote['needs_human'] || $this->needsHuman(Str::lower(Str::ascii($message)), $this->settings->all()),
+                    // Sem pedido identificado, "defeito" ou "garantia" ainda não chama
+                    // o time: primeiro a pessoa manda o código (01/01/2027).
+                    'needs_human' => $remote['needs_human'] || (($remote['sem_pedido'] ?? false)
+                        ? Str::contains(Str::lower(Str::ascii($message)), ['procon', 'processo', 'advogado', 'reclame aqui', 'humano', 'atendente'])
+                        : $this->needsHuman(Str::lower(Str::ascii($message)), $this->settings->all())),
                     'alerta_atendimento' => $remote['alerta_atendimento'],
                     'gerencia' => $remote['gerencia'] ?? false,
                     'stop_bot' => $remote['gerencia'] ?? false,
@@ -180,6 +185,8 @@ class ManuelaAutoReplyService
             ? "Produto em conversa com este cliente (ficha completa, é daqui que saem as respostas):\n".json_encode($product, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRETTY_PRINT)
             : 'Nenhum produto aberto com este cliente ainda.';
         $contextoBlock = $conversation ? $this->contexto($conversation) : '';
+        $suporte = SuporteSemPedido::regra($tag);
+        $pedidoDoSuporte = $conversation?->exists ? SuporteSemPedido::situacao($conversation) : '';
 
         return <<<PROMPT
 {$s['agent_instructions']}
@@ -201,9 +208,12 @@ Você trabalha com vendas: o assunto da conversa são os produtos da loja. Siga 
 
 {$comoOLira}
 
+{$suporte}
+
 {$productBlock}
 
 {$contextoBlock}
+{$pedidoDoSuporte}
 
 {$this->continuidade()}
 

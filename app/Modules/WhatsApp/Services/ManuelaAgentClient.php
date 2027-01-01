@@ -6,6 +6,7 @@ use App\Modules\WhatsApp\Models\WhatsAppConversation;
 use App\Modules\WhatsApp\Models\WhatsAppMessage;
 use App\Modules\WhatsApp\Support\WhatsAppNumeros;
 use App\Modules\WhatsApp\Support\ManuelaSemPreco;
+use App\Modules\WhatsApp\Support\SuporteSemPedido;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Str;
 use RuntimeException;
@@ -74,7 +75,7 @@ class ManuelaAgentClient
 
     /**
      * @param  (callable(string): void)|null  $sendNow  manda uma mensagem pro cliente na hora (o "só um minutinho")
-     * @return array{reply: string, needs_human: bool, provider: string, alerta_atendimento: bool, rascunho: string, gerencia?: bool}
+     * @return array{reply: string, needs_human: bool, provider: string, alerta_atendimento: bool, rascunho: string, gerencia?: bool, sem_pedido?: bool}
      */
     public function reply(WhatsAppConversation $conversation, string $systemPrompt, ?callable $sendNow = null): array
     {
@@ -87,10 +88,19 @@ class ManuelaAgentClient
         $alerta = Str::contains($text, self::ALERT_TAG);
         $needsHuman = Str::contains($text, self::HANDOFF_TAG);
         $gerencia = Str::contains($text, self::GERENCIA_TAG);
-        $text = self::semRotulo(trim(str_replace([self::HANDOFF_TAG, self::ALERT_TAG, self::GERENCIA_TAG], '', self::semRotulo($text))));
+        $semPedido = Str::contains($text, SuporteSemPedido::TAG);
+        $text = self::semRotulo(trim(str_replace([self::HANDOFF_TAG, self::ALERT_TAG, self::GERENCIA_TAG, SuporteSemPedido::TAG], '', self::semRotulo($text))));
 
         if ($gerencia || ManuelaSemPreco::temPreco($text)) {
             return ['reply' => ManuelaSemPreco::RESPOSTA, 'needs_human' => true, 'provider' => $provider, 'alerta_atendimento' => false, 'rascunho' => $text, 'gerencia' => true];
+        }
+
+        // "Não encontrei o seu pedido" é a resposta certa aqui, não alerta
+        // (suporte de quem não comprou com a gente, 01/01/2027).
+        if ($semPedido && ! $alerta && $text !== '') {
+            SuporteSemPedido::marcarSemPedido($conversation);
+
+            return ['reply' => $text, 'needs_human' => $needsHuman, 'provider' => $provider, 'alerta_atendimento' => false, 'rascunho' => '', 'sem_pedido' => true];
         }
 
         $alerta = $alerta || self::respostaNegativa($text);
@@ -168,7 +178,15 @@ class ManuelaAgentClient
                 return $text;
             }
 
-            $contents[] = ['role' => 'model', 'parts' => $parts];
+            // Ferramenta chamada sem argumento volta do JSON como [] e o Gemini
+            // recusa a lista (HTTP 400, achado em 01/01/2027): devolve {}.
+            $contents[] = ['role' => 'model', 'parts' => array_map(function (array $parte) {
+                if (isset($parte['functionCall']) && empty($parte['functionCall']['args'])) {
+                    $parte['functionCall']['args'] = (object) [];
+                }
+
+                return $parte;
+            }, $parts)];
             $contents[] = ['role' => 'user', 'parts' => $calls->map(fn (array $call) => ['functionResponse' => array_filter([
                 'id' => $call['id'] ?? null,
                 'name' => $call['name'],
@@ -229,6 +247,17 @@ class ManuelaAgentClient
                     'required' => ['cep'],
                 ],
             ],
+            [
+                'name' => 'consultar_pedido',
+                'description' => 'Procura a compra de quem pede suporte de um produto que já tem. Sem código nem e-mail, procura pelo telefone da conversa. Use antes de dar qualquer suporte e toda vez que a pessoa mandar um código de pedido ou e-mail.',
+                'parameters' => [
+                    'type' => 'object',
+                    'properties' => [
+                        'codigo' => ['type' => 'string', 'description' => 'Código do pedido como a pessoa escreveu, ex: "2000020539541742", "270102FT4P7GMM", "702-3634529-0391433". Nunca invente.'],
+                        'email' => ['type' => 'string', 'description' => 'E-mail da compra, se a pessoa passou.'],
+                    ],
+                ],
+            ],
         ];
     }
 
@@ -263,6 +292,10 @@ class ManuelaAgentClient
 
                 return ['erro' => 'Não deu para consultar o prazo agora. Não chute: escreva só '.self::ALERT_TAG.' com o CEP e o produto.'];
             }
+        }
+
+        if ($name === 'consultar_pedido') {
+            return app(SuporteSemPedido::class)->consultar($conversation, $args['codigo'] ?? null, $args['email'] ?? null);
         }
 
         if ($name === 'sugerir_presente') {

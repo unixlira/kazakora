@@ -35,6 +35,9 @@ Schedule::command('loja:carrinho-abandonado-sequencia')->everyTenMinutes()->with
 // e manda o WhatsApp "saiu para entrega" e "foi entregue" (AcompanharRastreioLoja).
 // Rastreio internacional (dropshipping, 17TRACK, 28/11/2026): reserva do webhook 2x/dia; sem chave não faz nada.
 Schedule::command('rastreio:internacional')->twiceDaily(9, 18)->timezone('America/Sao_Paulo')->withoutOverlapping(30);
+// Suporte sem pedido identificado, parado há mais de 5 h: despedida da Manuela
+// (pedido do Lira 01/01/2027). Conferir antes com --simular.
+Schedule::command('whatsapp:despedida-sem-pedido')->everyTenMinutes()->withoutOverlapping(10);
 Schedule::command('loja:acompanhar-rastreio')->everyThirtyMinutes()->withoutOverlapping(25);
 // Pedido de avaliação 5 dias depois da entrega (pedido do Lira 2026-11-23):
 // e-mail + WhatsApp (com modelo aprovado), uma vez por pedido. Conferir com --simular.

@@ -7,6 +7,7 @@ use App\Modules\Checkout\Models\Order;
 use App\Modules\Operacional\Mail\ColetaParada;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -42,6 +43,8 @@ class VigiarColetasLojaTest extends TestCase
         return $this->withHeader('Authorization', 'Bearer segredo-de-teste')
             ->post('/api/tiktok/reports/import', ['file' => UploadedFile::fake()->createWithContent($nome, $conteudo)]);
     }
+
+    public ?\Closure $resposta = null;
 
     private function pedido(string $origem): Order
     {
@@ -136,6 +139,59 @@ class VigiarColetasLojaTest extends TestCase
         $this->artisan('loja:vigiar-coletas')->assertSuccessful();
         $this->assertSame(1, $this->avisosDe('Pedidos do TikTok Shop', true));
         $this->assertSame(0, $this->avisosDe('Pedidos do Mercado Livre', true));
+    }
+
+    /** Troca a consulta ao Mercado Livre por uma resposta conhecida. */
+    private function canalResponde(\Closure $resposta): void
+    {
+        $primeira = $this->resposta === null;
+        $this->resposta = $resposta;
+        if ($primeira) { // o console só aceita registrar o comando uma vez
+            $teste = $this;
+            Artisan::command('orders:sync-mercadolivre {--desde=} {--ate=}', function () use ($teste) {
+                $this->info(($teste->resposta)());
+            });
+        }
+    }
+
+    public function test_canal_sem_venda_nao_vira_alarme_e_falha_de_verdade_conta_o_motivo(): void
+    {
+        $this->enviarDemonstrativo('tiktok_demonstrativo_01-11-2026-21-11-2026.csv', 'x')->assertOk();
+        $this->pedido(Order::ORIGIN_MERCADO_LIVRE);
+        $this->travel(26)->hours();
+        $this->enviarDemonstrativo('tiktok_demonstrativo_01-11-2026-22-11-2026.csv', 'y')->assertOk();
+
+        // Estado deixado pelo alarme falso de antes: nem "parou", nem "voltou".
+        Cache::forever('loja:vigiar-coletas:estado:pedidos_'.Order::ORIGIN_MERCADO_LIVRE, 'parada');
+        $this->canalResponde(fn () => 'Concluído: 1 sincronizado(s), 0 com erro.');
+        $this->artisan('loja:vigiar-coletas')->assertSuccessful();
+        Mail::assertNothingSent();
+
+        $this->canalResponde(fn () => 'Concluído: 0 sincronizado(s), 2 com erro.');
+        $this->artisan('loja:vigiar-coletas')->assertSuccessful();
+        Mail::assertSent(ColetaParada::class, fn (ColetaParada $m) => ! $m->voltou && str_contains((string) $m->detalhe, '2 venda(s)'));
+
+        Cache::flush();
+        $this->canalResponde(fn () => throw new \RuntimeException('HTTP 500'));
+        $this->artisan('loja:vigiar-coletas')->assertSuccessful();
+        Mail::assertSent(ColetaParada::class, fn (ColetaParada $m) => str_contains((string) $m->detalhe, 'não respondeu') && str_contains((string) $m->detalhe, 'HTTP 500'));
+    }
+
+    public function test_venda_que_faltava_entra_na_conferencia_sem_alarme(): void
+    {
+        $this->enviarDemonstrativo('tiktok_demonstrativo_01-11-2026-21-11-2026.csv', 'x')->assertOk();
+        $this->pedido(Order::ORIGIN_MERCADO_LIVRE);
+        $this->travel(26)->hours();
+        $this->enviarDemonstrativo('tiktok_demonstrativo_01-11-2026-22-11-2026.csv', 'y')->assertOk();
+        $novo = fn () => $this->pedido(Order::ORIGIN_MERCADO_LIVRE);
+        $this->canalResponde(function () use ($novo) {
+            $novo();
+
+            return 'Concluído: 2 sincronizado(s), 0 com erro.';
+        });
+        $this->artisan('loja:vigiar-coletas')->assertSuccessful();
+        Mail::assertNothingSent();
+        $this->assertSame('ok', Cache::get('loja:vigiar-coletas:estado:pedidos_'.Order::ORIGIN_MERCADO_LIVRE));
     }
 
     public function test_taxas_da_amazon_paradas_mostram_o_erro(): void

@@ -7,6 +7,7 @@ use App\Modules\Marketplace\Support\RelatoriosTikTok;
 use App\Modules\Operacional\Mail\ColetaParada;
 use Illuminate\Console\Command;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Mail;
@@ -19,6 +20,11 @@ use Throwable;
  * da Manuela estava desligado. Agora cada fonte manda um e-mail quando passa
  * do limite sem chegar nada e outro quando volta; enquanto continua parada,
  * não repete (o estado fica no cache).
+ *
+ * 01/01/2027: no feriado o Mercado Livre ficou um dia sem vender e o e-mail
+ * disse que a coleta tinha parado. Tempo sem pedido não prova falha: antes de
+ * avisar, o vigia pergunta ao canal. Só vira e-mail se o canal não responder
+ * ou se houver venda que não entra.
  *
  * Fontes: demonstrativo do TikTok (agente da Cora Box), pedidos novos do
  * TikTok Shop, Shopee e Mercado Livre, e a coleta de taxas reais da Amazon
@@ -38,6 +44,13 @@ class VigiarColetasLoja extends Command
         Order::ORIGIN_MERCADO_LIVRE => 'Mercado Livre',
     ];
 
+    /** Busca no canal as vendas do período e importa o que faltar. */
+    private const COMANDOS = [
+        Order::ORIGIN_TIKTOK_SHOP => 'orders:sync-tiktok',
+        Order::ORIGIN_SHOPEE => 'orders:sync-shopee',
+        Order::ORIGIN_MERCADO_LIVRE => 'orders:sync-mercadolivre',
+    ];
+
     public function handle(RelatoriosTikTok $relatorios): int
     {
         $cfg = config('services.alerta_coleta_email');
@@ -53,11 +66,11 @@ class VigiarColetasLoja extends Command
         foreach ($this->fontes($relatorios, $cfg['horas'] ?? []) as $fonte) {
             $chave = self::CACHE_ESTADO.$fonte['chave'];
             $anterior = Cache::get($chave);
-            $situacao = $fonte['parada'] ? 'parada' : 'ok';
+            $situacao = $fonte['parada'] ? 'parada' : ($fonte['sem_venda'] ?? false ? 'sem_venda' : 'ok');
             $this->line("{$fonte['nome']}: {$situacao} (última chegada: ".($fonte['ultima']?->format('d/m H:i') ?? 'nunca').')');
 
             // Primeira vez que vê a fonte funcionando: só grava, sem e-mail.
-            $avisar = $situacao === 'parada' ? $anterior !== 'parada' : $anterior === 'parada';
+            $avisar = $situacao === 'parada' ? $anterior !== 'parada' : $situacao === 'ok' && $anterior === 'parada'; // canal sem venda não é queda nem volta
             if ($seco || ! $avisar) {
                 if (! $seco && $anterior !== $situacao) {
                     Cache::forever($chave, $situacao);
@@ -105,10 +118,16 @@ class VigiarColetasLoja extends Command
             }
             $limite = (int) ($horas['pedidos'] ?? 24);
             $ultima = Carbon::parse($ultima);
+            $quieto = $ultima->lt(now()->subHours($limite));
+            $falha = $quieto ? $this->perguntarAoCanal($origem, $nome, $ultima) : null;
+            if ($quieto && $falha === null) { // o que faltava pode ter entrado agora
+                $ultima = Carbon::parse(Order::query()->where('origin', $origem)->max('created_at'));
+                $quieto = $ultima->lt(now()->subHours($limite));
+            }
             $fontes[] = [
                 'chave' => "pedidos_{$origem}", 'nome' => "Pedidos do {$nome}", 'ultima' => $ultima, 'limite' => $limite,
-                'parada' => $ultima->lt(now()->subHours($limite)), 'detalhe' => null,
-                'dica' => "Confira a integração do {$nome} (Integrações no admin), o agendador e o storage/logs/laravel.log. Se o canal só está sem venda, ignore.",
+                'parada' => $falha !== null, 'sem_venda' => $falha === null && $quieto, 'detalhe' => $falha,
+                'dica' => "Confira a integração do {$nome} (Integrações no admin), o agendador e o storage/logs/laravel.log.",
             ];
         }
 
@@ -117,6 +136,23 @@ class VigiarColetasLoja extends Command
         }
 
         return $fontes;
+    }
+
+    /** null: o canal respondeu e está tudo na loja. Senão, o motivo verdadeiro. */
+    private function perguntarAoCanal(string $origem, string $nome, Carbon $desde): ?string
+    {
+        try {
+            $codigo = Artisan::call(self::COMANDOS[$origem], ['--desde' => $desde->toDateString()]);
+            $saida = trim(Artisan::output());
+        } catch (Throwable $e) {
+            return "O {$nome} não respondeu à consulta de pedidos: ".Str::limit($e->getMessage(), 200);
+        }
+        if ($codigo !== self::SUCCESS) {
+            return "A consulta de pedidos do {$nome} falhou: ".Str::limit($saida ?: 'sem detalhe', 200);
+        }
+
+        return preg_match('/(\d+) com erro/', $saida, $m) && (int) $m[1] > 0
+            ? "Há {$m[1]} venda(s) no {$nome} que não entram na loja." : null;
     }
 
     /**

@@ -164,16 +164,16 @@ class VigiarColetasLojaTest extends TestCase
         // Estado deixado pelo alarme falso de antes: nem "parou", nem "voltou".
         Cache::forever('loja:vigiar-coletas:estado:pedidos_'.Order::ORIGIN_MERCADO_LIVRE, 'parada');
         $this->canalResponde(fn () => 'Concluído: 1 sincronizado(s), 0 com erro.');
-        $this->artisan('loja:vigiar-coletas')->assertSuccessful();
+        $this->assertSame(0, Artisan::call('loja:vigiar-coletas')); // pelo kernel: o console de teste engole a saída do comando de dentro
         Mail::assertNothingSent();
 
         $this->canalResponde(fn () => 'Concluído: 0 sincronizado(s), 2 com erro.');
-        $this->artisan('loja:vigiar-coletas')->assertSuccessful();
+        $this->assertSame(0, Artisan::call('loja:vigiar-coletas'));
         Mail::assertSent(ColetaParada::class, fn (ColetaParada $m) => ! $m->voltou && str_contains((string) $m->detalhe, '2 venda(s)'));
 
         Cache::flush();
         $this->canalResponde(fn () => throw new \RuntimeException('HTTP 500'));
-        $this->artisan('loja:vigiar-coletas')->assertSuccessful();
+        $this->assertSame(0, Artisan::call('loja:vigiar-coletas'));
         Mail::assertSent(ColetaParada::class, fn (ColetaParada $m) => str_contains((string) $m->detalhe, 'não respondeu') && str_contains((string) $m->detalhe, 'HTTP 500'));
     }
 
@@ -189,7 +189,7 @@ class VigiarColetasLojaTest extends TestCase
 
             return 'Concluído: 2 sincronizado(s), 0 com erro.';
         });
-        $this->artisan('loja:vigiar-coletas')->assertSuccessful();
+        $this->assertSame(0, Artisan::call('loja:vigiar-coletas'));
         Mail::assertNothingSent();
         $this->assertSame('ok', Cache::get('loja:vigiar-coletas:estado:pedidos_'.Order::ORIGIN_MERCADO_LIVRE));
     }
